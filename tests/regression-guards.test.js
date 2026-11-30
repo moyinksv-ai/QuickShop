@@ -1358,3 +1358,14 @@ test('changed browser JavaScript files parse without syntax errors', () => {
     assert.doesNotThrow(() => new vm.Script(source, { filename: file }), file + ' must parse');
   }
 });
+
+
+test('coalesced offline product edits upload only the newest images and clean every superseded Blob after apply', () => {
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(sync, /latestProductImageEntryById/);
+  assert.match(sync, /mergedSupersededRefs/);
+  assert.match(sync, /olderImageEntry\.supersededRefs/);
+  assert.match(sync, /var refsToClear = \[\]/);
+  assert.match(sync, /refsToClear = refsToClear\.concat\(appliedImageRef\.supersededRefs\)/);
+  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+});
