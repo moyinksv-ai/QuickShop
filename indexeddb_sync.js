@@ -390,6 +390,26 @@
       });
     },
 
+    markPendingConflict: async function (id, details) {
+      var db = await getDb();
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([STORE_NAME], 'readwrite');
+        var store = tx.objectStore(STORE_NAME);
+        var req = store.get(id);
+        req.onsuccess = function () {
+          var action = req.result;
+          if (!action) { resolve(false); return; }
+          action.conflict = true;
+          action.conflictAt = Date.now();
+          action.conflictDetails = details || null;
+          var put = store.put(action);
+          put.onsuccess = function () { resolve(true); };
+          put.onerror = function (ev) { reject(ev.target.error); };
+        };
+        req.onerror = function (ev) { reject(ev.target.error); };
+      });
+    },
+
     claimPendingForUser: async function (id, userId) {
       if (!userId) return false;
       var db = await getDb();
@@ -539,7 +559,7 @@
       var supabase = sb.client;
       var allPending = await window.qsdb.getAllPending();
       var pending = (allPending || []).filter(function (action) {
-        return action && action.userId === userId;
+        return action && action.userId === userId && !action.conflict;
       });
 
       // Safely migrate legacy rows only when their entity is present in the
@@ -768,15 +788,27 @@
             }).map(function (row) { return String(row.id); }));
             if (conflictIds.size) {
               failedBatches.push('product-conflicts');
-              for (var cpi = productUpsertActIds.length - 1; cpi >= 0; cpi--) {
-                if (conflictIds.has(String(productUpsertRows[cpi].id))) {
-                  // Do not clear stale writes. The caller can surface the
-                  // conflict and the queue remains available for explicit
-                  // retry/merge after the user reviews the newer server row.
-                  productUpsertActIds.splice(cpi, 1);
-                  productUpsertRows.splice(cpi, 1);
+              for (var cpi = productUpsertRows.length - 1; cpi >= 0; cpi--) {
+                if (!conflictIds.has(String(productUpsertRows[cpi].id))) continue;
+                var conflictActId = productUpsertActIds[cpi];
+                var conflictRow = rpcRows.find(function (row) {
+                  return row && String(row.id) === String(productUpsertRows[cpi].id);
+                });
+                try {
+                  await window.qsdb.markPendingConflict(conflictActId, {
+                    serverUpdatedAt: conflictRow && conflictRow.server_updated_at || null
+                  });
+                } catch (markConflictError) {
+                  warn('Could not mark product conflict id=' + conflictActId + ':', markConflictError);
                 }
+                productUpsertActIds.splice(cpi, 1);
+                productUpsertRows.splice(cpi, 1);
               }
+              try {
+                if (window.__QS_APP && typeof window.__QS_APP.toast === 'function') {
+                  window.__QS_APP.toast('A product changed on another device. Your edit was kept locally and needs review before it can replace the newer version.', 'warning', 6000);
+                }
+              } catch (_) {}
             }
             // The RPC transaction is authoritative for both the product row
             // and its public vendor listing. Mirror only those confirmed rows
