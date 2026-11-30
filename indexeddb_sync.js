@@ -940,7 +940,12 @@
                 for (var appliedSlot of ['img1', 'img2']) {
                   var appliedRefId = appliedImageRef.refs[appliedSlot];
                   if (appliedRefId) {
-                    try { await clearPendingImage(appliedRefId); } catch (clearImageError) {
+                    try {
+                      await clearPendingImage(appliedRefId);
+                      if (typeof window.__QS_RELEASE_PENDING_IMAGE_PREVIEW === 'function') {
+                        window.__QS_RELEASE_PENDING_IMAGE_PREVIEW(appliedRefId);
+                      }
+                    } catch (clearImageError) {
                       warn('Could not clear confirmed offline image ' + appliedRefId + ':', clearImageError);
                     }
                   }
