@@ -1026,7 +1026,7 @@ test('confirmed product upserts atomically patch only the matching vendor storef
   const upsertStart = idbSource.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v2'");
   const upsertEnd = idbSource.indexOf('// ── Product deletes', upsertStart);
   const upsert = idbSource.slice(upsertStart, upsertEnd);
-  assert.ok(upsert.indexOf('if (r1.error)') < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, productUpsertRows)'));
+  assert.ok(upsert.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'") < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, productUpsertRows)'));
   assert.match(upsert, /else\s*\{[\s\S]*?patchCatalogSnapshotsForVendor\(userId, productUpsertRows\)/);
   assert.match(idbSource, /Number\(row\.qty \|\| 0\) > 0/);
 });
@@ -1101,7 +1101,7 @@ test('offline image queue persists binary image data outside the product JSON qu
   assert.match(source, /putPendingImage/);
   assert.match(source, /getPendingImage/);
   assert.match(source, /clearPendingImage/);
-  assert.match(source, /blob: blob/);
+  assert.match(source, /objectStore\(IMAGE_STORE_NAME\)\.put\(record\)/);
   assert.match(source, /localImageRefs/);
   assert.match(source, /qsdb\.markPendingConflict/);
   assert.match(source, /!action\.conflict/);
