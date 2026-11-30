@@ -1162,3 +1162,43 @@ test('image upload never discards a selected image after a transient online Stor
   assert.match(source, /Image saved locally/);
   assert.match(source, /Image saved offline/);
 });
+
+
+test('stock undo intents use a validated semantic action type and survive offline queueing', () => {
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+
+  assert.match(syncSource, /'addStock', 'adjustStock'/,
+    'the offline queue validator must accept both current and legacy stock-intent names');
+  assert.match(syncSource, /\['addProduct','updateProduct','removeProduct','addStock','adjustStock'\]/);
+  assert.match(syncSource, /case 'addStock':\s*case 'adjustStock':\s*return contains\(localState\.products, item\.productId\)/);
+  assert.match(appSource, /type: 'adjustStock'/);
+  assert.match(syncSource, /case 'addStock':\s*case 'adjustStock':[\s\S]*?stockSerial\.push\(act\)/,
+    'stock undo actions must reach the atomic stock-delta path');
+});
+
+test('offline image blobs are retained until the product write is confirmed', () => {
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+
+  const imageUploadStart = syncSource.indexOf('Resolve offline image blobs before the product RPC');
+  const productRpcStart = syncSource.indexOf("supabase.rpc('qs_upsert_products_and_listings_v3'");
+  const imageSection = syncSource.slice(imageUploadStart, productRpcStart);
+
+  assert.match(imageSection, /upsert: true/,
+    'a retry after an upload succeeded but the product RPC failed must not die on Storage 409');
+  assert.doesNotMatch(imageSection, /clearPendingImage\(imageRefId\)/,
+    'the durable local image must remain until the product RPC is confirmed');
+  assert.match(syncSource, /appliedImageRef/);
+  assert.match(syncSource, /clearPendingImage\(appliedRefId\)/,
+    'confirmed product rows may finally release their local image blobs');
+});
+
+test('sale and reversal request IDs cannot be reused across unrelated stock operations', () => {
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+  assert.match(migrationSource, /request_id already used by another stock mutation/);
+  assert.match(migrationSource, /v_stock\.product_id <> v_sale\.product_id/);
+  assert.match(migrationSource, /v_stock\.delta <> v_sale\.qty/);
+});
