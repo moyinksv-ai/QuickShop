@@ -217,7 +217,7 @@ grant execute on function public.qs_upsert_products_and_listings_v3(jsonb) to au
 create table if not exists public.product_stock_mutations_v3 (
   request_id uuid primary key,
   user_id uuid not null references public.profiles(id),
-  product_id text not null references public.products(id),
+  product_id text not null,
   delta integer not null check (delta <> 0 and delta between -1000000 and 1000000),
   resulting_qty integer not null,
   created_at timestamptz not null default now()
