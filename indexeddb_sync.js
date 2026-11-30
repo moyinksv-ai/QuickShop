@@ -31,8 +31,9 @@
   'use strict';
 
   var DB_NAME    = 'quickshop_db';
-  var DB_VERSION = 1;
+  var DB_VERSION = 2;
   var STORE_NAME = 'pending_sync';
+  var IMAGE_STORE_NAME = 'pending_images';
 
   var VALID_ACTION_TYPES = Object.freeze([
     'addProduct', 'updateProduct', 'removeProduct',
@@ -88,11 +89,21 @@
         dbPromise = null; // FIXED: clear cached rejected promise so next call retries
         reject(ev.target.error);
       };
-      request.onsuccess = function (ev) { resolve(ev.target.result); };
+      request.onsuccess = function (ev) {
+        var db = ev.target.result;
+        db.onversionchange = function () {
+          try { db.close(); } catch (_) {}
+          dbPromise = null;
+        };
+        resolve(db);
+      };
       request.onupgradeneeded = function (ev) {
         var db = ev.target.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains(IMAGE_STORE_NAME)) {
+          db.createObjectStore(IMAGE_STORE_NAME, { keyPath: 'id' });
         }
       };
     });
@@ -158,6 +169,14 @@
       category:  safeStr(p.category || 'Others', 50),
       image:     p.image    != null ? safeStr(p.image,  4096)   : null,
       image2:    p.image2   != null ? safeStr(p.image2, 4096)   : null,
+      localImageRefs: p.localImageRefs && typeof p.localImageRefs === 'object'
+        ? {
+            img1: safeStr(p.localImageRefs.img1 || '', 128) || null,
+            img2: safeStr(p.localImageRefs.img2 || '', 128) || null
+          }
+        : null,
+      expectedUpdatedAt: typeof p.expectedUpdatedAt === 'number' && isFinite(p.expectedUpdatedAt)
+        ? p.expectedUpdatedAt : null,
       icon:      p.icon     != null ? safeStr(p.icon,   10)     : null,
       canonicalId: (typeof p.canonicalId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.canonicalId)) ? p.canonicalId : null,
       createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
@@ -267,8 +286,62 @@
     return claimed;
   }
 
+  // ── Offline image blobs ───────────────────────────────────────────────
+  // Product images are binary data and must not be forced through localStorage
+  // or the pending action JSON. IndexedDB can persist Blob/File values, so an
+  // image gets a durable local reference and the queued product carries only
+  // that reference. The blob is uploaded when connectivity returns.
+  async function putPendingImage(record) {
+    if (!record || !record.id || !record.blob) throw new Error('Invalid pending image');
+    var db = await getDb();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction([IMAGE_STORE_NAME], 'readwrite');
+      tx.objectStore(IMAGE_STORE_NAME).put(record);
+      tx.oncomplete = function () { resolve(record.id); };
+      tx.onerror = function (ev) { reject(ev.target.error); };
+      tx.onabort = function (ev) { reject(ev.target.error || new Error('Image storage transaction aborted')); };
+    });
+  }
+
+  async function getPendingImage(id) {
+    if (!id) return null;
+    var db = await getDb();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction([IMAGE_STORE_NAME], 'readonly');
+      var req = tx.objectStore(IMAGE_STORE_NAME).get(id);
+      req.onsuccess = function () { resolve(req.result || null); };
+      req.onerror = function (ev) { reject(ev.target.error); };
+    });
+  }
+
+  async function clearPendingImage(id) {
+    if (!id) return;
+    var db = await getDb();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction([IMAGE_STORE_NAME], 'readwrite');
+      var req = tx.objectStore(IMAGE_STORE_NAME).delete(id);
+      req.onsuccess = function () { resolve(); };
+      req.onerror = function (ev) { reject(ev.target.error); };
+    });
+  }
+
+  async function getAllPendingImages() {
+    var db = await getDb();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction([IMAGE_STORE_NAME], 'readonly');
+      var req = tx.objectStore(IMAGE_STORE_NAME).getAll();
+      req.onsuccess = function () { resolve(req.result || []); };
+      req.onerror = function (ev) { reject(ev.target.error); };
+    });
+  }
+
   // ── Public API ───────────────────────────────────────────────────────
   var qsdb = {
+
+    putPendingImage: putPendingImage,
+    getPendingImage: getPendingImage,
+    getAllPendingImages: getAllPendingImages,
+    clearPendingImage: clearPendingImage,
 
     addPendingChange: async function (action) {
       var err = validateAction(action);
@@ -514,6 +587,7 @@
 
       // ── Group by type ──────────────────────────────────────────────
       var productUpsertRows   = []; var productUpsertActIds = [];
+      var productImageRefs  = [];
       var productDeleteIds    = []; var productDeleteActIds = [];
       var saleInsertRows      = []; var saleInsertActIds    = [];
       var saleDeleteIds       = []; var saleDeleteActIds    = [];
@@ -541,7 +615,14 @@
               icon: p.icon || null,
               canonical_id: p.canonicalId || null,
               created_at: new Date(p.createdAt).toISOString(),
-              updated_at: new Date(p.updatedAt || p.createdAt).toISOString()
+              updated_at: new Date(p.updatedAt || p.createdAt).toISOString(),
+              expected_updated_at: p.expectedUpdatedAt != null
+                ? new Date(p.expectedUpdatedAt).toISOString() : null
+            });
+            productImageRefs.push({
+              actionId: act.id,
+              productId: p.id,
+              refs: p.localImageRefs || null
             });
             productUpsertActIds.push(act.id);
             break;
@@ -612,6 +693,54 @@
 
       // ── Product upserts ──────────────────────────────────────────
       if (productUpsertRows.length > 0) {
+        // Resolve any offline image blobs before the product RPC. If an image
+        // cannot be uploaded, keep the entire product action queued; never
+        // publish a product row that silently loses its selected image.
+        for (var iri = 0; iri < productImageRefs.length; iri++) {
+          var imageRefEntry = productImageRefs[iri];
+          var refs = imageRefEntry.refs || {};
+          for (var imageSlot of ['img1', 'img2']) {
+            var imageRefId = refs[imageSlot];
+            if (!imageRefId) continue;
+            try {
+              var pendingImage = await getPendingImage(imageRefId);
+              if (!pendingImage || !pendingImage.blob) {
+                throw new Error('Offline image data is no longer available on this device.');
+              }
+              var imagePath = pendingImage.path;
+              var uploadResult = await supabase.storage.from('user_images').upload(
+                imagePath, pendingImage.blob,
+                { contentType: pendingImage.contentType || 'image/jpeg', upsert: false }
+              );
+              if (uploadResult.error) throw uploadResult.error;
+              var publicUrlResult = supabase.storage.from('user_images').getPublicUrl(imagePath);
+              var publicUrl = publicUrlResult && publicUrlResult.data && publicUrlResult.data.publicUrl;
+              if (!publicUrl) throw new Error('Image upload succeeded but no public URL was returned.');
+              var rowIndex = productUpsertRows.findIndex(function (row) {
+                return String(row.id) === String(imageRefEntry.productId);
+              });
+              if (rowIndex !== -1) {
+                if (imageSlot === 'img1') productUpsertRows[rowIndex].image_url = publicUrl;
+                else productUpsertRows[rowIndex].image_url2 = publicUrl;
+              }
+              await clearPendingImage(imageRefId);
+            } catch (imageError) {
+              console.error('[qsdb] Offline image upload failed:', imageError);
+              failedBatches.push('product-images');
+              // Remove this product from the batch so it cannot be committed
+              // with a missing image. Its action remains queued for retry.
+              var failedRowIndex = productUpsertRows.findIndex(function (row) {
+                return String(row.id) === String(imageRefEntry.productId);
+              });
+              if (failedRowIndex !== -1) {
+                productUpsertRows.splice(failedRowIndex, 1);
+                productUpsertActIds.splice(failedRowIndex, 1);
+              }
+              imageRefEntry.refs[imageSlot] = imageRefId;
+              break;
+            }
+          }
+        }
         // Deduplicate by id — if the same product was queued multiple times,
         // Postgres throws "cannot affect row a second time" on batch upsert.
         // Keep the last entry for each id (most recent change wins).
@@ -630,9 +759,25 @@
           // One DB transaction now owns both product truth and its marketplace
           // mapping. A successful sync can no longer leave one side updated
           // while the other side silently fails.
-          var r1 = await supabase.rpc('qs_upsert_products_and_listings_v2', { rows: productUpsertRows });
+          var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3', { rows: productUpsertRows });
           if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); failedBatches.push('products'); }
           else {
+            var rpcRows = Array.isArray(r1.data) ? r1.data : [];
+            var conflictIds = new Set(rpcRows.filter(function (row) {
+              return row && row.status === 'conflict';
+            }).map(function (row) { return String(row.id); }));
+            if (conflictIds.size) {
+              failedBatches.push('product-conflicts');
+              for (var cpi = productUpsertActIds.length - 1; cpi >= 0; cpi--) {
+                if (conflictIds.has(String(productUpsertRows[cpi].id))) {
+                  // Do not clear stale writes. The caller can surface the
+                  // conflict and the queue remains available for explicit
+                  // retry/merge after the user reviews the newer server row.
+                  productUpsertActIds.splice(cpi, 1);
+                  productUpsertRows.splice(cpi, 1);
+                }
+              }
+            }
             // The RPC transaction is authoritative for both the product row
             // and its public vendor listing. Mirror only those confirmed rows
             // into same-device storefront snapshots before clearing the queue.
