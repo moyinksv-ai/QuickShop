@@ -55,16 +55,14 @@ begin
       raise exception 'Invalid expected_updated_at';
     end;
 
-    select exists(
-      select 1 from public.products p
-      where p.id = v_product_id and p.user_id = v_uid
-    ), max(p.updated_at)
-      into v_existing_product, v_existing_updated_at
+    select p.updated_at into v_existing_updated_at
     from public.products p
     where p.id = v_product_id
       and p.user_id = v_uid
+    limit 1
     for update;
 
+    v_existing_product := found;
     v_was_insert := not v_existing_product;
 
     if not v_was_insert then
