@@ -435,6 +435,25 @@
       });
     },
 
+    setPendingRequestId: async function (id, requestId) {
+      if (!id || !requestId) return false;
+      var db = await getDb();
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([STORE_NAME], 'readwrite');
+        var store = tx.objectStore(STORE_NAME);
+        var req = store.get(id);
+        req.onsuccess = function () {
+          var action = req.result;
+          if (!action) { resolve(false); return; }
+          action.item = Object.assign({}, action.item, { requestId: requestId });
+          var put = store.put(action);
+          put.onsuccess = function () { resolve(true); };
+          put.onerror = function (ev) { reject(ev.target.error); };
+        };
+        req.onerror = function (ev) { reject(ev.target.error); };
+      });
+    },
+
     clearPending: async function (id) {
       var db = await getDb();
       return new Promise(function (resolve, reject) {
@@ -979,8 +998,13 @@
       for (var sai = 0; sai < saleIntentSerial.length; sai++) {
         var saleAct = saleIntentSerial[sai];
         try {
-          var saleItem = sanitiseSale(saleAct.item);
-          var saleRequestId = String(saleItem.requestId || saleItem.id || '');
+          var saleRequestId = String(saleAct.item && saleAct.item.requestId || '');
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saleRequestId)) {
+            saleRequestId = crypto.randomUUID();
+            saleAct.item = Object.assign({}, saleAct.item, { requestId: saleRequestId });
+            await window.qsdb.setPendingRequestId(saleAct.id, saleRequestId);
+          }
+          var saleItem = sanitiseSale(Object.assign({}, saleAct.item, { requestId: saleRequestId }));
           var saleRpc = await supabase.rpc('qs_record_sale_v3', {
             p_sale: {
               id: saleItem.id, product_id: saleItem.productId, qty: saleItem.qty,
@@ -1016,8 +1040,13 @@
       for (var sri = 0; sri < saleReverseSerial.length; sri++) {
         var reverseAct = saleReverseSerial[sri];
         try {
-          var reverseItem = sanitiseSale(reverseAct.item);
-          var reverseRequestId = String(reverseItem.requestId || '');
+          var reverseRequestId = String(reverseAct.item && reverseAct.item.requestId || '');
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reverseRequestId)) {
+            reverseRequestId = crypto.randomUUID();
+            reverseAct.item = Object.assign({}, reverseAct.item, { requestId: reverseRequestId });
+            await window.qsdb.setPendingRequestId(reverseAct.id, reverseRequestId);
+          }
+          var reverseItem = sanitiseSale(Object.assign({}, reverseAct.item, { requestId: reverseRequestId }));
           var reverseRpc = await supabase.rpc('qs_reverse_sale_v3', {
             p_sale_id: reverseItem.id, p_request_id: reverseRequestId
           });
