@@ -780,6 +780,10 @@
             // already-mutated live object and merged patch onto it again — a
             // double-apply. We snapshot first so the sync payload is clean.
             const _existing = state().products.find(p => p.id === editingId);
+            if (_existing && _existing.syncConflict) {
+              toast('This product changed on another device. Your local changes are preserved; review the latest version before saving again.', 'warning');
+              return;
+            }
             const expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
               ? _existing.serverUpdatedAt : _existing.updatedAt);
             const patch = {
