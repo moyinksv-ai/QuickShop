@@ -813,6 +813,32 @@
             // The RPC transaction is authoritative for both the product row
             // and its public vendor listing. Mirror only those confirmed rows
             // into same-device storefront snapshots before clearing the queue.
+            // Advance the local product to the server version returned by
+            // the atomic RPC. This also replaces any temporary offline object URL
+            // with the durable Storage URL and makes the next edit use the correct
+            // optimistic-concurrency base.
+            for (var sri = 0; sri < rpcRows.length; sri++) {
+              var appliedRow = rpcRows[sri];
+              if (!appliedRow || appliedRow.status !== 'applied') continue;
+              var localProduct = productUpsertRows.find(function (row) {
+                return row && String(row.id) === String(appliedRow.id);
+              });
+              var serverMs = appliedRow.server_updated_at
+                ? Date.parse(appliedRow.server_updated_at) : null;
+              try {
+                if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
+                  window.__QS_APP.updateProduct(appliedRow.id, {
+                    serverUpdatedAt: serverMs,
+                    updatedAt: serverMs || (localProduct && Date.parse(localProduct.updated_at) || Date.now()),
+                    image: localProduct && localProduct.image_url ? localProduct.image_url : null,
+                    image2: localProduct && localProduct.image_url2 ? localProduct.image_url2 : null,
+                    localImageRefs: null
+                  });
+                }
+              } catch (localPatchError) {
+                warn('Could not advance local server version for product ' + appliedRow.id + ':', localPatchError);
+              }
+            }
             patchCatalogSnapshotsForVendor(userId, productUpsertRows);
             doneActIds = doneActIds.concat(productUpsertActIds, productSupersededActIds);
             log('Product + marketplace upsert OK; storefront snapshots patched.');
