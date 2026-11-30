@@ -1131,6 +1131,29 @@ test('product updates carry a server version and use the concurrency-safe RPC', 
   assert.match(migrationSource, /date_trunc\('milliseconds'/);
 });
 
+test('stock and sale mutations are semantic atomic intents, never client-computed absolute quantities', () => {
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+
+  assert.match(appSource, /type: 'addStock'/);
+  assert.match(appSource, /requestId: uid\(\)/);
+  assert.doesNotMatch(appSource, /doAddStock[\\s\\S]{0,1200}type: 'updateProduct'/,
+    'restock must not queue a whole-product absolute quantity write');
+  assert.match(appSource, /type: 'addSale'/);
+  assert.doesNotMatch(appSource, /addSale'[\\s\\S]{0,500}updateProduct/,
+    'sale must not queue a second independent product-quantity write');
+  assert.match(syncSource, /qs_apply_stock_delta_v3/);
+  assert.match(syncSource, /qs_record_sale_v3/);
+  assert.match(syncSource, /qs_reverse_sale_v3/);
+  assert.match(migrationSource, /FOR UPDATE/);
+  assert.match(migrationSource, /product_stock_mutations_v3/);
+  assert.match(migrationSource, /Insufficient stock/);
+});
+
 test('image upload never discards a selected image after a transient online Storage failure', () => {
   const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
   assert.match(source, /for \(let attempt = 0; attempt < 3; attempt\+\+\)/);
