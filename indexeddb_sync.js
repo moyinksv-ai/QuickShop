@@ -481,6 +481,25 @@
       });
     },
 
+    setPendingExpectedUpdatedAt: async function (id, expectedUpdatedAt) {
+      if (!id || expectedUpdatedAt == null || !isFinite(Number(expectedUpdatedAt))) return false;
+      var db = await getDb();
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction([STORE_NAME], 'readwrite');
+        var store = tx.objectStore(STORE_NAME);
+        var req = store.get(id);
+        req.onsuccess = function () {
+          var action = req.result;
+          if (!action) { resolve(false); return; }
+          action.item = Object.assign({}, action.item, { expectedUpdatedAt: Number(expectedUpdatedAt) });
+          var put = store.put(action);
+          put.onsuccess = function () { resolve(true); };
+          put.onerror = function (ev) { reject(ev.target.error); };
+        };
+        req.onerror = function (ev) { reject(ev.target.error); };
+      });
+    },
+
     clearPending: async function (id) {
       var db = await getDb();
       return new Promise(function (resolve, reject) {
