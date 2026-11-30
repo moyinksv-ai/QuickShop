@@ -798,6 +798,15 @@
                   await window.qsdb.markPendingConflict(conflictActId, {
                     serverUpdatedAt: conflictRow && conflictRow.server_updated_at || null
                   });
+                  var conflictServerMs = conflictRow && conflictRow.server_updated_at
+                    ? Date.parse(conflictRow.server_updated_at) : null;
+                  if (conflictServerMs && window.__QS_APP &&
+                      typeof window.__QS_APP.updateProduct === 'function') {
+                    window.__QS_APP.updateProduct(productUpsertRows[cpi].id, {
+                      serverUpdatedAt: conflictServerMs,
+                      syncConflict: true
+                    });
+                  }
                 } catch (markConflictError) {
                   warn('Could not mark product conflict id=' + conflictActId + ':', markConflictError);
                 }
