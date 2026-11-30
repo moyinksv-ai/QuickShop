@@ -789,15 +789,31 @@
         // Deduplicate by product id before touching Storage. Only the newest
       // queued edit for a product is allowed to upload/commit; older queued
       // images must not be uploaded and then orphaned.
-      var seenProductIds = {};
+      var seenProductIds = Object.create(null);
+      var latestProductIndexById = Object.create(null);
       for (var pi = productUpsertRows.length - 1; pi >= 0; pi--) {
-        if (seenProductIds[productUpsertRows[pi].id]) {
+        var dedupeProductId = String(productUpsertRows[pi].id);
+        if (seenProductIds[dedupeProductId]) {
           productSupersededActIds.push(productUpsertActIds[pi]);
+          // Preserve cleanup references from every superseded offline edit. The
+          // newest row is the only one uploaded, but older blobs must be released
+          // after that newest row is confirmed.
+          var olderImageEntry = productImageRefs[pi] || {};
+          var latestImageEntry = productImageRefs[latestProductIndexById[dedupeProductId]] || {};
+          var mergedSupersededRefs = (latestImageEntry.supersededRefs || []).slice();
+          var olderRefs = olderImageEntry.refs || {};
+          mergedSupersededRefs.push(olderRefs.img1, olderRefs.img2);
+          mergedSupersededRefs = mergedSupersededRefs.concat(olderImageEntry.supersededRefs || []);
+          var finalRefs = latestImageEntry.refs || {};
+          latestImageEntry.supersededRefs = Array.from(new Set(mergedSupersededRefs.filter(function (ref) {
+            return ref && ref !== finalRefs.img1 && ref !== finalRefs.img2;
+          })));
           productUpsertRows.splice(pi, 1);
           productUpsertActIds.splice(pi, 1);
           productImageRefs.splice(pi, 1);
         } else {
-          seenProductIds[productUpsertRows[pi].id] = true;
+          seenProductIds[dedupeProductId] = true;
+          latestProductIndexById[dedupeProductId] = pi;
         }
       }
 
