@@ -1202,3 +1202,53 @@ test('sale and reversal request IDs cannot be reused across unrelated stock oper
   assert.match(migrationSource, /v_stock\.product_id <> v_sale\.product_id/);
   assert.match(migrationSource, /v_stock\.delta <> v_sale\.qty/);
 });
+
+
+test('new-product offline images keep their durable refs when the add form is cleared', () => {
+  const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
+  const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
+  assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
+  const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
+  assert.match(addBeforeQueue, /const _queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  assert.doesNotMatch(addBeforeQueue, /_pendingLocalImageRefs\.img1 = null/);
+  assert.doesNotMatch(addBeforeQueue, /_pendingLocalImageRefs\.img2 = null/);
+  assert.match(inventorySource, /syncType === 'addProduct'\s*\?\s*_queuedLocalImageRefs/);
+  assert.match(inventorySource, /if \(syncType === 'addProduct'\) \{[\s\S]*_pendingLocalImageRefs\.img1 = null[\s\S]*_pendingLocalImageRefs\.img2 = null/);
+});
+
+test('legacy sale and reversal queue rows receive one durable UUID request id before v3 RPCs', () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(source, /setPendingRequestId: async function \(id, requestId\)/);
+  const saleStart = source.indexOf('for (var sai = 0; sai < saleIntentSerial.length');
+  const saleEnd = source.indexOf('for (var sri = 0; sri < saleReverseSerial.length', saleStart);
+  const sale = source.slice(saleStart, saleEnd);
+  assert.match(sale, /crypto\.randomUUID\(\)/);
+  assert.match(sale, /setPendingRequestId\(saleAct\.id, saleRequestId\)/);
+  assert.match(sale, /qs_record_sale_v3/);
+
+  const reverseStart = source.indexOf('for (var sri = 0; sri < saleReverseSerial.length');
+  const reverseEnd = source.indexOf('// ── Mark done', reverseStart);
+  const reverse = source.slice(reverseStart, reverseEnd);
+  assert.match(reverse, /crypto\.randomUUID\(\)/);
+  assert.match(reverse, /setPendingRequestId\(reverseAct\.id, reverseRequestId\)/);
+  assert.match(reverse, /qs_reverse_sale_v3/);
+});
+
+test('sale reversal migration is syntactically coherent and applies the stock delta exactly once', () => {
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+  const start = migrationSource.indexOf('create or replace function public.qs_reverse_sale_v3');
+  const end = migrationSource.indexOf('revoke all on function public.qs_reverse_sale_v3', start);
+  assert.ok(start >= 0 && end > start);
+  const fn = migrationSource.slice(start, end);
+  assert.equal((fn.match(/qs_apply_stock_delta_v3\(/g) || []).length, 1,
+    'sale reversal must restore stock exactly once');
+  assert.doesNotMatch(fn, /delete from public\.sales\s+from public\.sales/,
+    'reversal must not contain the invalid duplicate-target DELETE form');
+  assert.doesNotMatch(fn, /delete from public\.sales[\s\S]*\blimit\s+1/,
+    'PostgreSQL DELETE has no LIMIT clause');
+  assert.match(fn, /delete from public\.sales\s+where id = p_sale_id and user_id = v_uid/);
+});
