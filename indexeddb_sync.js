@@ -716,7 +716,9 @@
             productImageRefs.push({
               actionId: act.id,
               productId: p.id,
-              refs: p.localImageRefs || null
+              refs: p.localImageRefs || null,
+              supersededRefs: Array.isArray(act.item.supersededLocalImageRefs)
+                ? act.item.supersededLocalImageRefs.filter(Boolean) : []
             });
             productUpsertActIds.push(act.id);
             break;
@@ -936,19 +938,24 @@
               var appliedImageRef = productImageRefs.find(function (entry) {
                 return entry && String(entry.productId) === String(appliedRow.id);
               });
+              var refsToClear = [];
               if (appliedImageRef && appliedImageRef.refs) {
-                for (var appliedSlot of ['img1', 'img2']) {
-                  var appliedRefId = appliedImageRef.refs[appliedSlot];
-                  if (appliedRefId) {
-                    try {
-                      await clearPendingImage(appliedRefId);
-                      if (typeof window.__QS_RELEASE_PENDING_IMAGE_PREVIEW === 'function') {
-                        window.__QS_RELEASE_PENDING_IMAGE_PREVIEW(appliedRefId);
-                      }
-                    } catch (clearImageError) {
-                      warn('Could not clear confirmed offline image ' + appliedRefId + ':', clearImageError);
-                    }
+                refsToClear = refsToClear.concat(['img1','img2'].map(function (slot) {
+                  return appliedImageRef.refs[slot];
+                }).filter(Boolean));
+              }
+              if (appliedImageRef && Array.isArray(appliedImageRef.supersededRefs)) {
+                refsToClear = refsToClear.concat(appliedImageRef.supersededRefs);
+              }
+              for (var clearRefIndex = 0; clearRefIndex < refsToClear.length; clearRefIndex++) {
+                var appliedRefId = refsToClear[clearRefIndex];
+                try {
+                  await clearPendingImage(appliedRefId);
+                  if (typeof window.__QS_RELEASE_PENDING_IMAGE_PREVIEW === 'function') {
+                    window.__QS_RELEASE_PENDING_IMAGE_PREVIEW(appliedRefId);
                   }
+                } catch (clearImageError) {
+                  warn('Could not clear confirmed offline image ' + appliedRefId + ':', clearImageError);
                 }
               }
             }
