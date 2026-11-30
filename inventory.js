@@ -1058,7 +1058,13 @@
 
     if (window.qsdb && window.qsdb.addPendingChange) {
       try {
-        await window.qsdb.addPendingChange({ type: 'removeProduct', item: productToRemove });
+        const deleteExpectedUpdatedAt = _snapshot.serverUpdatedAt != null
+          ? Number(_snapshot.serverUpdatedAt) : (_snapshot.updatedAt != null ? Number(_snapshot.updatedAt) : null);
+        const deleteItem = Object.assign({}, productToRemove, {
+          expectedUpdatedAt: deleteExpectedUpdatedAt,
+          requestId: app().newRequestId()
+        });
+        await window.qsdb.addPendingChange({ type: 'removeProduct', item: deleteItem });
         for (const saleId of orphanedSaleIds) {
           await window.qsdb.addPendingChange({ type: 'removeSale', item: { id: saleId } });
         }
