@@ -1093,5 +1093,50 @@ test('marketplace offer details are fetched only after a product card is opened,
   assert.match(marketHtml, /card\.addEventListener\('click', open\)/);
   assert.match(marketHtml, /\.select\('product_id, vendor_id, storefront_name, storefront_tagline, storefront_avatar_url, price'\)/);
   assert.match(marketHtml, /_prefetchProduct\(item\);\s*\/\/ only after an actual product-card open/);
+
+test('offline image queue persists binary image data outside the product JSON queue', () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(source, /DB_VERSION = 2/);
+  assert.match(source, /IMAGE_STORE_NAME = 'pending_images'/);
+  assert.match(source, /putPendingImage/);
+  assert.match(source, /getPendingImage/);
+  assert.match(source, /clearPendingImage/);
+  assert.match(source, /blob: blob/);
+  assert.match(source, /localImageRefs/);
+  assert.match(source, /qsdb\.markPendingConflict/);
+  assert.match(source, /!action\.conflict/);
+});
+
+test('product updates carry a server version and use the concurrency-safe RPC', () => {
+  const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+
+  assert.match(inventorySource, /serverUpdatedAt/);
+  assert.match(inventorySource, /expectedUpdatedAt/);
+  assert.match(syncSource, /qs_upsert_products_and_listings_v3/);
+  assert.match(syncSource, /product-conflicts/);
+  assert.match(syncSource, /markPendingConflict/);
+  assert.match(syncSource, /server_updated_at/);
+  assert.match(appSource, /serverUpdatedAt/);
+  assert.match(migrationSource, /qs_upsert_products_and_listings_v3/);
+  assert.match(migrationSource, /expected_updated_at/);
+  assert.match(migrationSource, /status := 'conflict'/);
+  assert.match(migrationSource, /date_trunc\('milliseconds'/);
+});
+
+test('image upload never discards a selected image after a transient online Storage failure', () => {
+  const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  assert.match(source, /for \(let attempt = 0; attempt < 3; attempt\+\+\)/);
+  assert.match(source, /putPendingImage/);
+  assert.match(source, /Image saved locally/);
+  assert.match(source, /Image saved offline/);
+  assert.match(source, /Failed to fetch/);
+});
+
 });
 
