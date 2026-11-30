@@ -809,8 +809,14 @@
             syncType = 'addProduct';
             addActivityLog('Create', 'Created product: ' + name);
             toast('Product saved successfully.', 'success');
-            _pendingLocalImageRefs.img1 = null;
-            _pendingLocalImageRefs.img2 = null;
+            // Capture durable offline-image references before clearing the add
+            // workspace. Without this snapshot, an offline image selected for a
+            // brand-new product was shown locally but its queued mutation lost
+            // the IndexedDB Blob reference, so the image could never reach Storage.
+            const _queuedLocalImageRefs = {
+              img1: _pendingLocalImageRefs.img1 || null,
+              img2: _pendingLocalImageRefs.img2 || null
+            };
             removeAddProductDraft();
             // Persist last-used values so the next add starts pre-filled
             try { localStorage.setItem('qs_last_cost', cost > 0 ? String(cost) : ''); } catch(e) {}
@@ -834,13 +840,23 @@
             if (syncType === 'updateProduct' && expectedUpdatedAt != null) {
               queuedProduct.expectedUpdatedAt = Number(expectedUpdatedAt);
             }
-            if (_pendingLocalImageRefs.img1 || _pendingLocalImageRefs.img2) {
-              queuedProduct.localImageRefs = {
-                img1: _pendingLocalImageRefs.img1 || null,
-                img2: _pendingLocalImageRefs.img2 || null
-              };
+            const _localRefsForQueue = syncType === 'addProduct'
+              ? _queuedLocalImageRefs
+              : {
+                  img1: _pendingLocalImageRefs.img1 || null,
+                  img2: _pendingLocalImageRefs.img2 || null
+                };
+            if (_localRefsForQueue.img1 || _localRefsForQueue.img2) {
+              queuedProduct.localImageRefs = _localRefsForQueue;
             }
             await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
+            // Only clear the add-workspace refs after the queue has durably
+            // captured them. The edit path keeps its refs until sync confirms
+            // the product write.
+            if (syncType === 'addProduct') {
+              _pendingLocalImageRefs.img1 = null;
+              _pendingLocalImageRefs.img2 = null;
+            }
           }
           saveState().catch(e => errlog('addProduct sync', e));
         } finally {
