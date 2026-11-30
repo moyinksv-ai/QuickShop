@@ -933,6 +933,11 @@ function handleTouchEnd() {
       createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
       updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
       serverUpdatedAt: typeof p.serverUpdatedAt === 'number' ? p.serverUpdatedAt : null,
+      localImageRefs: p.localImageRefs && typeof p.localImageRefs === 'object'
+        ? {
+            img1: typeof p.localImageRefs.img1 === 'string' ? safeStr(p.localImageRefs.img1, 128) : null,
+            img2: typeof p.localImageRefs.img2 === 'string' ? safeStr(p.localImageRefs.img2, 128) : null
+          } : null,
       syncConflict: p.syncConflict === true
     })) : [];
 
