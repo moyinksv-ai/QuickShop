@@ -695,3 +695,60 @@ The regression suite passed **51/51** on runtime commit `07d8c6f6eab6ea4f6391b9f
 
 - `qs_delete_products_v2` is still an unconditional product-ID delete. A stale offline delete can therefore remove a newer cross-device edit. Treat this as a separate release decision, not as fixed by PR #15.
 - Notes use ID-based upsert without a version guard; simultaneous note edits remain last-write-wins.
+
+
+## 2026-11-30 PR #15 follow-on acceptance matrix
+
+Run this against the exact current PR #15 Vercel preview, with two devices signed into the same vendor account. Do not use production.
+
+### Two-device product concurrency
+
+1. Open the same product on Android A and Android B; verify both start from the same server version.
+2. Edit and save on A; wait for sync to complete.
+3. Save B's stale edit. Expected: B receives a conflict; A's server version is not overwritten; B's local edit is preserved and not retried indefinitely.
+4. Repeat with B offline during A's edit, then reconnect B.
+5. Edit a product on A while B deletes its stale copy. Expected: B's delete conflicts and the newer server product remains.
+6. Delete an unchanged product. Expected: product, vendor listing and associated sales history disappear together; no orphaned `removeSale` action remains.
+
+### Atomic stock and sale operations
+
+1. Start with known stock. On A and B, apply distinct restock deltas concurrently. Expected final quantity equals initial + both deltas exactly once.
+2. Record concurrent sales near the available-stock limit. Expected: server rejects any sale that would make stock negative; sale insert and stock decrement either both commit or neither commits.
+3. Reverse the same sale on both devices. Expected: one stock restoration only; the second caller is treated as already reversed.
+4. Retry after interrupting the response. Expected: the same persisted request ID is reused; no duplicate stock delta.
+5. Verify an unrelated stock request ID cannot be reused as a sale-reversal ID.
+
+### Notes concurrency
+
+1. Edit the same note independently on both devices from the same server version.
+2. Sync one, then sync the stale edit. Expected: server note is not overwritten; local stale version is quarantined with a conflict indicator.
+3. Delete a note on one device while editing it on the other. Expected: stale delete conflicts and the latest server note is restored.
+4. Verify a cloud pull does not replace a note with a pending local mutation.
+
+### Android offline image and draft tests
+
+1. Turn on airplane mode. Add a product and choose an image from Gallery/Files.
+2. Confirm the preview appears, enter product details, then reload the PWA.
+3. Resume the saved draft. Expected: image preview is rebuilt from IndexedDB and remains attached.
+4. Save the product while still offline. Expected: product and image references remain queued; image Blob remains in IndexedDB.
+5. Reconnect. Expected: image uploads first, product RPC applies, then and only then the Blob is cleared.
+6. Repeat with two images, with the second slot only, and with a replacement image during an edit.
+7. Repeat by briefly disabling network access while the browser still reports online. Expected: no image loss; durable local fallback.
+8. Edit the same product several times offline with different images. Expected: only the newest image set is uploaded; superseded local Blobs are cleared only after the product write succeeds.
+9. Background and resume the PWA during upload. Expected: queued Blob survives and sync retries on foreground/reconnect.
+
+### iPhone Safari / PWA tests
+
+Run the same offline-image and draft cases on a real iPhone, not only desktop responsive mode:
+
+1. Choose a large photo from Photos (including a camera-original JPEG/HEIC if available). Expected: source up to 20 MB is accepted, optimized JPEG is at most 5 MB, preview is correct.
+2. Choose from Files and from Camera where available. Confirm selection works without relying on drag/drop.
+3. Go offline before selecting the image. Confirm the Blob persists in IndexedDB and preview restores after a reload.
+4. Save as a draft, close/reopen the standalone PWA, resume, and confirm the image remains attached.
+5. Background the PWA while offline, resume online, and confirm the queued image syncs.
+6. Verify the image is not cleared from IndexedDB until the product RPC confirms success.
+7. Repeat on a normal Safari tab as well as installed PWA if both are supported in the user's iOS version.
+
+### What automated CI does and does not prove
+
+The regression suite now includes source guards for compare-and-delete, notes CAS, sale reversal idempotency, local image Blob restoration, draft compatibility, iOS large-source image sizing, and JavaScript syntax parsing. It does not emulate Safari's real IndexedDB quota/eviction behavior, camera/photo provider behavior, iOS PWA suspension, or two physical devices. Those are manual release gates and must be recorded separately.
