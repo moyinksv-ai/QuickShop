@@ -202,6 +202,33 @@
     };
   }
 
+  function createDurableRequestId() {
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    } catch (_) {}
+    var bytes = new Uint8Array(16);
+    try { window.crypto.getRandomValues(bytes); }
+    catch (_) { for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    var hex = Array.from(bytes, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+  }
+
+  function isUuid(value) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
+  }
+
+  async function ensureActionRequestId(action) {
+    var requestId = action && action.item && action.item.requestId;
+    if (!isUuid(requestId)) {
+      requestId = createDurableRequestId();
+      action.item = Object.assign({}, action.item, { requestId: requestId });
+      await window.qsdb.setPendingRequestId(action.id, requestId);
+    }
+    return requestId;
+  }
+
   function getQueueOwnerId() {
     // Queue ownership must come only from the authenticated app identity.
     // Cached last-user hints are display/bootstrap aids, not authorization
@@ -633,11 +660,12 @@
       // ── Group by type ──────────────────────────────────────────────
       var productUpsertRows   = []; var productUpsertActIds = [];
       var productImageRefs  = [];
-      var productDeleteIds    = []; var productDeleteActIds = [];
+      var productDeleteActions = []; var productDeleteActIds = [];
       var saleInsertRows      = []; var saleInsertActIds    = [];
       var saleDeleteIds       = []; var saleDeleteActIds    = [];
       var noteUpsertRows      = []; var noteUpsertActIds    = [];
-      var noteDeleteIds       = []; var noteDeleteActIds    = [];
+      var noteDeleteActions  = []; var noteDeleteActIds    = [];
+      var noteUpsertActionIdsByNote = Object.create(null);
       var stockSerial         = [];
       var saleIntentSerial    = [];
       var saleReverseSerial   = [];
@@ -675,7 +703,7 @@
             break;
           }
           case 'removeProduct': {
-            productDeleteIds.push(act.item.id);
+            productDeleteActions.push(act);
             productDeleteActIds.push(act.id);
             break;
           }
@@ -691,18 +719,24 @@
           case 'addNote':
           case 'updateNote': {
             var n = act.item;
+            var noteId = String(n.id || '').slice(0, 64);
             noteUpsertRows.push({
-              id:         String(n.id || '').slice(0, 64),
+              id:         noteId,
               user_id:    userId,
               title:      n.title ? String(n.title).slice(0, 200) : null,
               content:    String(n.content || '').slice(0, 10000),
-              created_at: n.ts ? new Date(n.ts).toISOString() : new Date().toISOString()
+              created_at: n.ts ? new Date(n.ts).toISOString() : new Date().toISOString(),
+              expected_updated_at: n.expectedUpdatedAt != null
+                ? new Date(Number(n.expectedUpdatedAt)).toISOString() : null,
+              request_id: null
             });
             noteUpsertActIds.push(act.id);
+            if (!noteUpsertActionIdsByNote[noteId]) noteUpsertActionIdsByNote[noteId] = [];
+            noteUpsertActionIdsByNote[noteId].push(act.id);
             break;
           }
           case 'removeNote': {
-            noteDeleteIds.push(String(act.item.id).slice(0, 64));
+            noteDeleteActions.push(act);
             noteDeleteActIds.push(act.id);
             break;
           }
@@ -890,17 +924,52 @@
         } catch (e) { console.error('[qsdb] Product upsert threw:', e); failedBatches.push('products'); }
       }
 
-      // ── Product deletes ──────────────────────────────────────────
-      if (productDeleteIds.length > 0) {
-        log('Product delete batch:', productDeleteIds.length);
+      // ── Version-aware product deletes ──────────────────────────────
+      for (var pdi = 0; pdi < productDeleteActions.length; pdi++) {
+        var deleteAct = productDeleteActions[pdi];
         try {
-          var r2 = await supabase.rpc('qs_delete_products_v2', { product_ids: productDeleteIds });
-          if (r2.error) { console.error('[qsdb] Product delete failed:', r2.error); failedBatches.push('product-deletes'); }
-          else {
-            doneActIds = doneActIds.concat(productDeleteActIds);
-            log('Product + marketplace delete OK.');
+          var deleteRequestId = await ensureActionRequestId(deleteAct);
+          var deleteExpectedAt = deleteAct.item.expectedUpdatedAt != null
+            ? new Date(Number(deleteAct.item.expectedUpdatedAt)).toISOString() : null;
+          var deleteResult = await supabase.rpc('qs_delete_product_v3', {
+            p_product_id: String(deleteAct.item.id),
+            p_expected_updated_at: deleteExpectedAt,
+            p_request_id: deleteRequestId
+          });
+          if (deleteResult.error) throw deleteResult.error;
+          var deleteRow = Array.isArray(deleteResult.data) ? deleteResult.data[0] : deleteResult.data;
+          if (!deleteRow || deleteRow.status === 'conflict') {
+            await window.qsdb.markPendingConflict(deleteAct.id, {
+              kind: 'product-delete',
+              serverUpdatedAt: deleteRow && deleteRow.server_updated_at || null
+            });
+            try {
+              var remoteProductResult = await supabase.from('products').select('*')
+                .eq('id', String(deleteAct.item.id)).eq('user_id', userId).maybeSingle();
+              var remoteProduct = remoteProductResult.data;
+              if (remoteProduct && window.__QS_APP) {
+                var restoredProduct = {
+                  id: remoteProduct.id, name: remoteProduct.name, barcode: remoteProduct.barcode,
+                  description: remoteProduct.description, price: remoteProduct.price, cost: remoteProduct.cost,
+                  qty: remoteProduct.qty, category: remoteProduct.category || 'Others',
+                  image: remoteProduct.image_url, image2: remoteProduct.image_url2 || null,
+                  icon: remoteProduct.icon, createdAt: remoteProduct.created_at ? Date.parse(remoteProduct.created_at) : Date.now(),
+                  updatedAt: remoteProduct.updated_at ? Date.parse(remoteProduct.updated_at) : Date.now(),
+                  serverUpdatedAt: remoteProduct.updated_at ? Date.parse(remoteProduct.updated_at) : null
+                };
+                var localProductExists = window.__QS_APP.getState().products.some(function (p) { return String(p.id) === String(restoredProduct.id); });
+                if (localProductExists) window.__QS_APP.updateProduct(restoredProduct.id, restoredProduct);
+                else window.__QS_APP.addProduct(restoredProduct);
+              }
+            } catch (restoreProductError) { warn('Could not restore product after delete conflict:', restoreProductError); }
+            try { window.__QS_APP.toast('This product changed on another device, so the delete was stopped. The latest product has been restored.', 'warning', 6500); } catch (_) {}
+            continue;
           }
-        } catch (e) { console.error('[qsdb] Product delete threw:', e); failedBatches.push('product-deletes'); }
+          doneActIds.push(deleteAct.id);
+        } catch (deleteError) {
+          console.error('[qsdb] Version-aware product delete failed:', deleteError);
+          failedBatches.push('product-delete:' + String(deleteAct.item.id));
+        }
       }
 
       // ── Sale inserts (upsert so retries are idempotent) ──────────
@@ -925,37 +994,91 @@
         } catch (e) { console.error('[qsdb] Sale delete threw:', e); failedBatches.push('sale-deletes'); }
       }
 
-      // ── Note upserts ─────────────────────────────────────────────
+      // ── Version-aware note upserts ──────────────────────────────────
       if (noteUpsertRows.length > 0) {
-        // Deduplicate by id — same reason as products above
-        var seenNoteIds = {};
+        var seenNoteIds = Object.create(null);
         for (var ni = noteUpsertRows.length - 1; ni >= 0; ni--) {
           if (seenNoteIds[noteUpsertRows[ni].id]) {
-            noteSupersededActIds.push(noteUpsertActIds[ni]);
             noteUpsertRows.splice(ni, 1);
             noteUpsertActIds.splice(ni, 1);
           } else {
             seenNoteIds[noteUpsertRows[ni].id] = true;
           }
         }
-        log('Note upsert batch:', noteUpsertRows.length);
         try {
-          var rn1 = await supabase.from('notes')
-            .upsert(noteUpsertRows, { onConflict: 'id', ignoreDuplicates: false });
-          if (rn1.error) { console.error('[qsdb] Note upsert failed:', rn1.error); failedBatches.push('notes'); }
-          else { doneActIds = doneActIds.concat(noteUpsertActIds, noteSupersededActIds); log('Note upsert OK.'); }
-        } catch (e) { console.error('[qsdb] Note upsert threw:', e); failedBatches.push('notes'); }
+          for (var npi = 0; npi < noteUpsertRows.length; npi++) {
+            var noteActionId = noteUpsertActIds[npi];
+            var noteAction = pending.find(function (candidate) { return candidate.id === noteActionId; });
+            if (!noteAction) throw new Error('Missing queued note action');
+            noteUpsertRows[npi].request_id = await ensureActionRequestId(noteAction);
+          }
+          var rn1 = await supabase.rpc('qs_sync_notes_v3', { rows: noteUpsertRows });
+          if (rn1.error) throw rn1.error;
+          var noteResults = Array.isArray(rn1.data) ? rn1.data : [];
+          for (var nri = 0; nri < noteResults.length; nri++) {
+            var noteResult = noteResults[nri];
+            var groupedIds = noteUpsertActionIdsByNote[String(noteResult.id)] || [];
+            if (noteResult.status === 'conflict') {
+              var noteServerMs = noteResult.server_updated_at ? Date.parse(noteResult.server_updated_at) : null;
+              for (var nci = 0; nci < groupedIds.length; nci++) {
+                await window.qsdb.markPendingConflict(groupedIds[nci], {
+                  kind: 'note-update', serverUpdatedAt: noteResult.server_updated_at || null
+                });
+              }
+              if (window.__QS_APP) window.__QS_APP.updateNote(noteResult.id, {
+                syncConflict: true, serverUpdatedAt: noteServerMs
+              });
+              try { window.__QS_APP.toast('A note changed on another device. Your local version is preserved for review.', 'warning', 6500); } catch (_) {}
+              continue;
+            }
+            var appliedNoteMs = noteResult.server_updated_at ? Date.parse(noteResult.server_updated_at) : null;
+            if (window.__QS_APP) window.__QS_APP.updateNote(noteResult.id, {
+              updatedAt: appliedNoteMs, serverUpdatedAt: appliedNoteMs, syncConflict: false
+            });
+            doneActIds = doneActIds.concat(groupedIds);
+          }
+          doneActIds = doneActIds.concat(noteSupersededActIds);
+        } catch (e) { console.error('[qsdb] Version-aware note upsert failed:', e); failedBatches.push('notes'); }
       }
 
-      // ── Note deletes ──────────────────────────────────────────────
-      if (noteDeleteIds.length > 0) {
-        log('Note delete batch:', noteDeleteIds.length);
+      // ── Version-aware note deletes ─────────────────────────────────
+      for (var ndi = 0; ndi < noteDeleteActions.length; ndi++) {
+        var noteDeleteAct = noteDeleteActions[ndi];
         try {
-          var rn2 = await supabase.from('notes').delete()
-            .in('id', noteDeleteIds).eq('user_id', userId);
-          if (rn2.error) { console.error('[qsdb] Note delete failed:', rn2.error); failedBatches.push('note-deletes'); }
-          else { doneActIds = doneActIds.concat(noteDeleteActIds); log('Note delete OK.'); }
-        } catch (e) { console.error('[qsdb] Note delete threw:', e); failedBatches.push('note-deletes'); }
+          var noteDeleteRequestId = await ensureActionRequestId(noteDeleteAct);
+          var noteDeleteExpectedAt = noteDeleteAct.item.expectedUpdatedAt != null
+            ? new Date(Number(noteDeleteAct.item.expectedUpdatedAt)).toISOString() : null;
+          var noteDeleteResult = await supabase.rpc('qs_delete_note_v3', {
+            p_note_id: String(noteDeleteAct.item.id),
+            p_expected_updated_at: noteDeleteExpectedAt,
+            p_request_id: noteDeleteRequestId
+          });
+          if (noteDeleteResult.error) throw noteDeleteResult.error;
+          var noteDeleteRow = Array.isArray(noteDeleteResult.data) ? noteDeleteResult.data[0] : noteDeleteResult.data;
+          if (!noteDeleteRow || noteDeleteRow.status === 'conflict') {
+            await window.qsdb.markPendingConflict(noteDeleteAct.id, {
+              kind: 'note-delete', serverUpdatedAt: noteDeleteRow && noteDeleteRow.server_updated_at || null
+            });
+            try {
+              var remoteNoteResult = await supabase.from('notes').select('*')
+                .eq('id', String(noteDeleteAct.item.id)).eq('user_id', userId).maybeSingle();
+              var remoteNote = remoteNoteResult.data;
+              if (remoteNote && window.__QS_APP) window.__QS_APP.restoreNote({
+                id: remoteNote.id, title: remoteNote.title, content: remoteNote.content,
+                ts: remoteNote.created_at ? Date.parse(remoteNote.created_at) : Date.now(),
+                updatedAt: remoteNote.updated_at ? Date.parse(remoteNote.updated_at) : null,
+                serverUpdatedAt: remoteNote.updated_at ? Date.parse(remoteNote.updated_at) : null,
+                syncConflict: true
+              });
+            } catch (restoreNoteError) { warn('Could not restore note after delete conflict:', restoreNoteError); }
+            try { window.__QS_APP.toast('This note changed on another device, so the delete was stopped and the latest note was restored.', 'warning', 6500); } catch (_) {}
+            continue;
+          }
+          doneActIds.push(noteDeleteAct.id);
+        } catch (noteDeleteError) {
+          console.error('[qsdb] Version-aware note delete failed:', noteDeleteError);
+          failedBatches.push('note-delete:' + String(noteDeleteAct.item.id));
+        }
       }
 
       // ── Atomic stock/sale intents ────────────────────────────────
