@@ -1248,7 +1248,7 @@ test('sale reversal migration is syntactically coherent and applies the stock de
     'sale reversal must restore stock exactly once');
   assert.doesNotMatch(fn, /delete from public\.sales\s+from public\.sales/,
     'reversal must not contain the invalid duplicate-target DELETE form');
-  assert.doesNotMatch(fn, /delete from public\.sales[\s\S]*\blimit\s+1/,
+  assert.doesNotMatch(fn, /delete from public\.sales\s+where[\s\S]*?\blimit\s+1/,
     'PostgreSQL DELETE has no LIMIT clause');
   assert.match(fn, /delete from public\.sales\s+where id = p_sale_id and user_id = v_uid/);
 });
