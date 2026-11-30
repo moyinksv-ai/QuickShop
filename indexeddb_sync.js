@@ -790,7 +790,7 @@
       // queued edit for a product is allowed to upload/commit; older queued
       // images must not be uploaded and then orphaned.
       var seenProductIds = Object.create(null);
-      var latestProductIndexById = Object.create(null);
+      var latestProductImageEntryById = Object.create(null);
       for (var pi = productUpsertRows.length - 1; pi >= 0; pi--) {
         var dedupeProductId = String(productUpsertRows[pi].id);
         if (seenProductIds[dedupeProductId]) {
@@ -799,7 +799,7 @@
           // newest row is the only one uploaded, but older blobs must be released
           // after that newest row is confirmed.
           var olderImageEntry = productImageRefs[pi] || {};
-          var latestImageEntry = productImageRefs[latestProductIndexById[dedupeProductId]] || {};
+          var latestImageEntry = latestProductImageEntryById[dedupeProductId] || {};
           var mergedSupersededRefs = (latestImageEntry.supersededRefs || []).slice();
           var olderRefs = olderImageEntry.refs || {};
           mergedSupersededRefs.push(olderRefs.img1, olderRefs.img2);
@@ -813,7 +813,7 @@
           productImageRefs.splice(pi, 1);
         } else {
           seenProductIds[dedupeProductId] = true;
-          latestProductIndexById[dedupeProductId] = pi;
+          latestProductImageEntryById[dedupeProductId] = productImageRefs[pi] || {};
         }
       }
 
