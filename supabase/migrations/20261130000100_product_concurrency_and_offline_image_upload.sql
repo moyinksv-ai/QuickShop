@@ -87,7 +87,7 @@ begin
           image_url = nullif(r->>'image_url',''),
           image_url2 = nullif(r->>'image_url2',''),
           icon = nullif(r->>'icon',''),
-          updated_at = coalesce((r->>'updated_at')::timestamptz, now())
+          updated_at = clock_timestamp()
       where id = v_product_id
         and user_id = v_uid
         and date_trunc('milliseconds', updated_at)
@@ -123,7 +123,7 @@ begin
         coalesce((r->>'cost')::numeric,0),coalesce((r->>'qty')::integer,0),
         v_category,nullif(r->>'image_url',''),nullif(r->>'image_url2',''),
         nullif(r->>'icon',''),coalesce((r->>'created_at')::timestamptz,now()),
-        coalesce((r->>'updated_at')::timestamptz,now())
+        clock_timestamp()
       )
       on conflict (id) do nothing;
 
