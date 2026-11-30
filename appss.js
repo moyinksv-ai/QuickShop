@@ -2340,7 +2340,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     const p = state.products.find(x => x.id === productId);
     if (!p) return;
     p.qty = (typeof p.qty === 'number' ? p.qty : 0) + qty;
-    const change = { type: 'updateProduct', item: p };
+    const change = {
+      type: 'addStock',
+      item: { productId: productId, qty: qty, requestId: uid() }
+    };
     state.changes.push({ type: 'add', productId, qty, ts: Date.now() });
     addActivityLog('Restock', `Added ${qty} to ${p.name}`);
     // Optimistic: render immediately, sync in background
@@ -2393,8 +2396,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     // ── Queue to IndexedDB for cloud sync (non-blocking) ─────────────
     if (window.qsdb && window.qsdb.addPendingChange) {
       try {
-        await window.qsdb.addPendingChange({ type: 'addSale', item: newSale });
-        await window.qsdb.addPendingChange({ type: 'updateProduct', item: p });
+        await window.qsdb.addPendingChange({ type: 'addSale', item: Object.assign({}, newSale, { requestId: newSale.id }) });
       } catch (e) {
         errlog('sell queue failed', e);
         // Sale is already in localStorage — it will not be lost.
@@ -2420,7 +2422,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         state.changes.splice(i,1);
         renderInventory(); renderProducts(); renderDashboard();
         toast(`Reverted add of ${ch.qty}`);
-        if (p && window.qsdb && window.qsdb.addPendingChange) await window.qsdb.addPendingChange({ type: 'updateProduct', item: p });
+        if (p && window.qsdb && window.qsdb.addPendingChange) {
+          await window.qsdb.addPendingChange({
+            type: 'adjustStock',
+            item: { productId: productId, qty: -ch.qty, requestId: uid() }
+          });
+        }
         saveState().catch(e => errlog('undo sync', e));
         return;
       }
@@ -2437,8 +2444,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             state.changes.splice(i,1);
             renderInventory(); renderProducts(); renderDashboard();
             toast(`Reverted sale of ${ch.qty}`);
-            if (saleToRemove && window.qsdb && window.qsdb.addPendingChange) await window.qsdb.addPendingChange({ type: 'removeSale', item: saleToRemove });
-            if (p && window.qsdb && window.qsdb.addPendingChange) await window.qsdb.addPendingChange({ type: 'updateProduct', item: p });
+            if (saleToRemove && window.qsdb && window.qsdb.addPendingChange) {
+              await window.qsdb.addPendingChange({
+                type: 'removeSale',
+                item: Object.assign({}, saleToRemove, { requestId: uid() })
+              });
+            }
             saveState().catch(e => errlog('undo sync', e));
             return;
           }
