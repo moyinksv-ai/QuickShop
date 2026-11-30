@@ -1253,3 +1253,67 @@ test('sale reversal migration is syntactically coherent and applies the stock de
     'PostgreSQL DELETE has no LIMIT clause');
   assert.match(fn, /delete from public\.sales\s+where id = p_sale_id and user_id = v_uid/);
 });
+
+
+test('product deletion is compare-and-delete and cannot erase a newer cross-device edit', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000400_versioned_product_deletes_and_notes.sql'),
+    'utf8'
+  );
+  assert.match(inventory, /deleteExpectedUpdatedAt[\s\S]*requestId: app\(\)\.newRequestId\(\)/);
+  assert.match(sync, /qs_delete_product_v3/);
+  assert.doesNotMatch(sync, /qs_delete_products_v2/);
+  assert.match(sync, /markPendingConflict\(deleteAct\.id/);
+  assert.match(sync, /remoteProductResult[\s\S]*restoreProduct/);
+  assert.match(migration, /where p\.id = p_product_id and p\.user_id = v_uid[\s\S]*for update/i);
+  assert.match(migration, /date_trunc\('milliseconds',v_existing_updated_at\) is distinct from/i);
+  assert.match(migration, /delete from public\.qs_vendor_listings/);
+  assert.match(migration, /grant execute on function public\.qs_delete_product_v3\(text,timestamptz,uuid\) to authenticated/);
+});
+
+test('notes use versioned RPCs; saveState cannot bypass the queue with an unconditional upsert', () => {
+  const app = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000400_versioned_product_deletes_and_notes.sql'),
+    'utf8'
+  );
+  const saveStateStart = app.indexOf('async function saveState()');
+  const saveStateEnd = app.indexOf('// ── LOCAL STATE SCHEMA VALIDATOR', saveStateStart);
+  const saveState = app.slice(saveStateStart, saveStateEnd);
+  assert.doesNotMatch(saveState, /from\('notes'\)\.upsert/);
+  assert.match(app, /editingNoteExpectedUpdatedAt/);
+  assert.match(app, /expectedUpdatedAt: expectedUpdatedAt != null/);
+  assert.match(app, /pendingNoteIds/);
+  assert.match(sync, /qs_sync_notes_v3/);
+  assert.match(sync, /qs_delete_note_v3/);
+  assert.match(sync, /noteUpsertActionIdsByNote/);
+  assert.match(sync, /setPendingExpectedUpdatedAt/);
+  assert.match(migration, /date_trunc\('milliseconds',v_existing_updated_at\) is distinct from/i);
+  assert.match(migration, /entity_type <> 'note_upsert'/);
+  assert.match(migration, /grant execute on function public\.qs_sync_notes_v3\(jsonb\) to authenticated/);
+  assert.match(migration, /grant execute on function public\.qs_delete_note_v3\(uuid,timestamptz,uuid\) to authenticated/);
+});
+
+test('offline edits followed by deletes use the just-applied server version in queue order', () => {
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(sync, /followupDelete\.item = Object\.assign\(\{\}, followupDelete\.item, \{ expectedUpdatedAt: serverMs \}\)/);
+  assert.match(sync, /followupNoteDelete\.item = Object\.assign\(\{\}, followupNoteDelete\.item, \{ expectedUpdatedAt: appliedNoteMs \}\)/);
+  assert.match(sync, /setPendingExpectedUpdatedAt\(followupDelete\.id, serverMs\)/);
+  assert.match(sync, /setPendingExpectedUpdatedAt\(followupNoteDelete\.id, appliedNoteMs\)/);
+});
+
+test('iOS Safari and Android share the durable IndexedDB image queue path', () => {
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  assert.match(sync, /IMAGE_STORE_NAME = 'pending_images'/);
+  assert.match(sync, /objectStore\(IMAGE_STORE_NAME\)\.put\(record\)/);
+  assert.match(sync, /getPendingImage/);
+  assert.match(sync, /clearPendingImage/);
+  assert.match(inventory, /putPendingImage/);
+  assert.match(inventory, /URL\.createObjectURL/);
+  assert.match(inventory, /URL\.revokeObjectURL/);
+  assert.match(sync, /createDurableRequestId/);
+});
