@@ -937,7 +937,8 @@ function handleTouchEnd() {
       image2: typeof p.image2 === 'string' ? safeStr(p.image2, 4096) : null,
       icon:   typeof p.icon   === 'string' ? safeStr(p.icon,   10)   : null,
       createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
-      updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now()
+      updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
+      serverUpdatedAt: typeof p.serverUpdatedAt === 'number' ? p.serverUpdatedAt : null
     })) : [];
 
     const sales = Array.isArray(raw.sales) ? raw.sales.filter(s =>
