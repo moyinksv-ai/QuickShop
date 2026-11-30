@@ -661,3 +661,37 @@ The regression suite passed **51/51** on runtime commit `07d8c6f6eab6ea4f6391b9f
 - Cache writes are delayed until all network requests succeed. If a write fails, the worker attempts to restore prior responses or delete newly introduced keys before rejecting installation. Cache API writes are not a transactional multi-entry commit, and rollback can itself fail under severe storage/quota errors; browser quota/write-failure behaviour remains a residual risk to test.
 - No production release until exact-head CI, preview deployment, and Android lifecycle QA pass.
 
+
+
+## PR #15 — 2026-11-30 concurrency/offline-image release gate
+
+- Exact tested head before this documentation-only commit: `610dd34febdcabbc522565c0447b77d9b938310a`.
+- CI run #676: **72/72 regression guards passed**.
+- Preview for exact code head: READY.
+- No production merge/deploy.
+
+### Required concurrency cases
+
+- Same account, two phones edit the same existing product from the same server version: first successful write applies; stale second write becomes a conflict and is not silently retried.
+- Same account, phone A online and phone B offline edit the same product: offline edit remains local until reconnect; it must conflict if A changed the server version first.
+- Two simultaneous restocks must add both deltas exactly once.
+- Two simultaneous sales must serialize against current stock; insufficient stock must fail server-side rather than producing negative inventory.
+- Sale retry after a lost response must not create a second sale or second stock decrement.
+- Sale undo retry after a lost response must not restore stock twice.
+- Legacy sale/reversal queue actions must be upgraded to one persisted UUID request ID before the v3 RPC.
+- Legacy unassigned queue rows must never be assigned solely from the currently logged-in account.
+
+### Required image cases
+
+- New product + image while fully offline: image Blob and product mutation both survive reload/app switch and sync later.
+- New product + image while `navigator.onLine === true` but Storage upload fails: Blob is retained and product mutation remains pending.
+- Existing product image replacement fails: old image remains visible; replacement is retained locally for retry.
+- Upload succeeds but product RPC fails: local Blob remains; retry must use the same Storage path safely.
+- Upload succeeds and product RPC succeeds: only then may the local pending Blob be cleared.
+- Two image slots must retain their correct product/slot mapping.
+- Same image can be selected again after a failed attempt.
+
+### Known residual concurrency gaps
+
+- `qs_delete_products_v2` is still an unconditional product-ID delete. A stale offline delete can therefore remove a newer cross-device edit. Treat this as a separate release decision, not as fixed by PR #15.
+- Notes use ID-based upsert without a version guard; simultaneous note edits remain last-write-wins.
