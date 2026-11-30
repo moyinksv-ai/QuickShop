@@ -230,6 +230,10 @@
   // ══════════════════════════════════════════════════════════════════════════
   function clearInvImage() {
     try { const el = $('invImg'); if (el) { el.removeAttribute('multiple'); el.value = ''; } } catch(e) {}
+    if (_pendingLocalImageRefs.img1 && window.qsdb && window.qsdb.clearPendingImage) {
+      window.qsdb.clearPendingImage(_pendingLocalImageRefs.img1).catch(() => {});
+    }
+    _pendingLocalImageRefs.img1 = null;
     const img  = $('invImgPreviewImg');
     const clr  = $('invImgClear');
     const icon = $('invImg1BtnIcon');
@@ -240,6 +244,10 @@
 
   function clearInvImage2() {
     try { const el = $('invImg2'); if (el) el.value = ''; } catch(e) {}
+    if (_pendingLocalImageRefs.img2 && window.qsdb && window.qsdb.clearPendingImage) {
+      window.qsdb.clearPendingImage(_pendingLocalImageRefs.img2).catch(() => {});
+    }
+    _pendingLocalImageRefs.img2 = null;
     const img  = $('invImgPreviewImg2');
     const clr  = $('invImgClear2');
     const icon = $('invImg2BtnIcon');
@@ -262,6 +270,10 @@
   }
 
   const _uploadInProgress = { img1: false, img2: false };
+  // A selected image can be durable locally even when Storage is unreachable.
+  // These refs are attached to the next queued product mutation and are
+  // uploaded by indexeddb_sync.js when connectivity is available.
+  const _pendingLocalImageRefs = { img1: null, img2: null };
 
   function setSlotUploading(slot, uploading) {
     _uploadInProgress[slot] = uploading;
@@ -291,24 +303,76 @@
   async function uploadImageToSlot(file, slot) {
     const sb = client();
     const u  = user();
-    if (!sb || !u) { toast('Not logged in.', 'error'); return null; }
+    if (!u) { toast('Not logged in.', 'error'); return null; }
     if (file.size > 5 * 1024 * 1024) { toast('Image too large (max 5 MB).', 'error'); return null; }
 
     setSlotUploading(slot, true);
     try {
-      const blob     = await compressImage(file);
-      const prefix   = slot === 'img2' ? '2_' : '';
-      const fileName = u.id + '/' + prefix + Date.now() + '_' + Math.random().toString(36).slice(2,6) + '.jpg';
-      const { error } = await sb.storage.from('user_images').upload(fileName, blob, { contentType: 'image/jpeg', upsert: false });
-      if (error) throw error;
-      const { data: urlData } = sb.storage.from('user_images').getPublicUrl(fileName);
-      return urlData.publicUrl;
+      const blob = await compressImage(file);
+      const prefix = slot === 'img2' ? '2_' : '';
+      const fileName = u.id + '/' + prefix + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '.jpg';
+
+      // navigator.onLine is only a hint; it can say "online" while the
+      // destination is unreachable. We therefore always treat a failed
+      // Storage request as retryable/offline-capable instead of making the
+      // selected image disappear.
+      if (sb && navigator.onLine) {
+        let lastError = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const { error } = await sb.storage.from('user_images').upload(
+              fileName, blob, { contentType: 'image/jpeg', upsert: false }
+            );
+            if (!error) {
+              const { data: urlData } = sb.storage.from('user_images').getPublicUrl(fileName);
+              if (urlData && urlData.publicUrl) {
+                if (_pendingLocalImageRefs[slot] && window.qsdb && window.qsdb.clearPendingImage) {
+                  await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
+                }
+                _pendingLocalImageRefs[slot] = null;
+                return { url: urlData.publicUrl, localImageRef: null };
+              }
+              lastError = new Error('Image upload succeeded but no public URL was returned.');
+            } else {
+              lastError = error;
+            }
+          } catch (e) {
+            lastError = e;
+          }
+          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * Math.pow(2, attempt)));
+        }
+        // A transient "Failed to fetch" / connection reset must not destroy
+        // the selected image. Fall through to the durable local queue.
+        if (lastError) errlog('Image upload attempt failed (' + slot + ')', lastError);
+      }
+
+      if (window.qsdb && typeof window.qsdb.putPendingImage === 'function') {
+        const localImageRef = 'img_' + uid() + '_' + Date.now();
+        await window.qsdb.putPendingImage({
+          id: localImageRef,
+          userId: u.id,
+          slot: slot,
+          path: fileName,
+          blob: blob,
+          contentType: 'image/jpeg',
+          createdAt: Date.now()
+        });
+        if (_pendingLocalImageRefs[slot] && window.qsdb.clearPendingImage) {
+          await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
+        }
+        _pendingLocalImageRefs[slot] = localImageRef;
+        const localUrl = URL.createObjectURL(blob);
+        toast(navigator.onLine ? 'Image saved locally — it will upload automatically.' : 'Image saved offline — it will upload when you are online.', 'info');
+        return { url: localUrl, localImageRef: localImageRef };
+      }
+
+      throw new Error('Offline image storage is unavailable on this device.');
     } catch (err) {
-      errlog('Image upload failed (' + slot + ')', err);
+      errlog('Image preparation/upload failed (' + slot + ')', err);
       const reason = err && typeof err.message === 'string' && err.message.trim()
         ? err.message
         : 'The image could not be prepared or uploaded. Choose a JPG, PNG or WebP image under 5 MB.';
-      toast('Upload failed: ' + reason, 'error');
+      toast('Image could not be saved: ' + reason, 'error');
       return null;
     } finally {
       setSlotUploading(slot, false);
@@ -318,9 +382,10 @@
   function initImageUploadHandler() {
     async function handleFileForSlot(file, slot) {
       if (!file) return;
-      const url = await uploadImageToSlot(file, slot);
-      if (url) {
-        showImageInSlot(url, slot);
+      const result = await uploadImageToSlot(file, slot);
+      if (result && result.url) {
+        showImageInSlot(result.url, slot);
+        _pendingLocalImageRefs[slot] = result.localImageRef || null;
         scheduleAddProductDraftSave();
       }
       // A failed replacement must not erase the image already attached to an
@@ -715,6 +780,8 @@
             // already-mutated live object and merged patch onto it again — a
             // double-apply. We snapshot first so the sync payload is clean.
             const _existing = state().products.find(p => p.id === editingId);
+            const expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
+              ? _existing.serverUpdatedAt : _existing.updatedAt);
             const patch = {
               name, barcode: barcode || null, price, cost, qty, category,
               image, image2: image2 || null, description: desc || null,
@@ -738,6 +805,8 @@
             syncType = 'addProduct';
             addActivityLog('Create', 'Created product: ' + name);
             toast('Product saved successfully.', 'success');
+            _pendingLocalImageRefs.img1 = null;
+            _pendingLocalImageRefs.img2 = null;
             removeAddProductDraft();
             // Persist last-used values so the next add starts pre-filled
             try { localStorage.setItem('qs_last_cost', cost > 0 ? String(cost) : ''); } catch(e) {}
@@ -758,6 +827,15 @@
           if (window.qsdb && window.qsdb.addPendingChange) {
             const queuedProduct = Object.assign({}, product);
             if (canonicalId) queuedProduct.canonicalId = canonicalId;
+            if (syncType === 'updateProduct' && expectedUpdatedAt != null) {
+              queuedProduct.expectedUpdatedAt = Number(expectedUpdatedAt);
+            }
+            if (_pendingLocalImageRefs.img1 || _pendingLocalImageRefs.img2) {
+              queuedProduct.localImageRefs = {
+                img1: _pendingLocalImageRefs.img1 || null,
+                img2: _pendingLocalImageRefs.img2 || null
+              };
+            }
             await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
           }
           saveState().catch(e => errlog('addProduct sync', e));
@@ -907,6 +985,8 @@
 
     if (p.image) { showImageInSlot(p.image, 'img1'); } else { clearInvImage(); }
     if (p.image2) { showImageInSlot(p.image2, 'img2'); } else { clearInvImage2(); }
+    _pendingLocalImageRefs.img1 = null;
+    _pendingLocalImageRefs.img2 = null;
 
     // Expand "Cost & stock" row if the product has either value set
     const moreRow    = $('invMoreDetailsRow');
