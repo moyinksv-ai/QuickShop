@@ -1063,8 +1063,10 @@
 
     _pendingLocalImageRefs.img1 = p.localImageRefs && p.localImageRefs.img1 || null;
     _pendingLocalImageRefs.img2 = p.localImageRefs && p.localImageRefs.img2 || null;
-    if (p.image) { showImageInSlot(p.image, 'img1'); } else { clearInvImage(); }
-    if (p.image2) { showImageInSlot(p.image2, 'img2'); } else { clearInvImage2(); }
+    if (p.image) { showImageInSlot(p.image, 'img1'); }
+    else if (!_pendingLocalImageRefs.img1) { clearInvImage(); }
+    if (p.image2) { showImageInSlot(p.image2, 'img2'); }
+    else if (!_pendingLocalImageRefs.img2) { clearInvImage2(); }
     if (_pendingLocalImageRefs.img1) {
       const ref = _pendingLocalImageRefs.img1;
       resolvePendingImagePreview(ref, user() && user().id)
@@ -1400,6 +1402,7 @@
   window.__QS_INVENTORY = Object.freeze({
     initAll,
     renderInventory,
+    restorePendingProductImagePreviews,
     showAddForm,
     hideAddForm,
     clearAddForm,
