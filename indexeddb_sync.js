@@ -37,7 +37,7 @@
 
   var VALID_ACTION_TYPES = Object.freeze([
     'addProduct', 'updateProduct', 'removeProduct',
-    'addSale', 'removeSale', 'addStock',
+    'addSale', 'removeSale', 'addStock', 'adjustStock',
     'addNote', 'updateNote', 'removeNote'
   ]);
 
@@ -138,7 +138,7 @@
     if (!action.item || typeof action.item !== 'object')
       return 'Action must have an item object';
     var item = action.item;
-    if (['addProduct','updateProduct','removeProduct','addStock'].includes(action.type)) {
+    if (['addProduct','updateProduct','removeProduct','addStock','adjustStock'].includes(action.type)) {
       var id = item.id || item.productId;
       if (typeof id !== 'string' || !/^[a-zA-Z0-9_\-]{1,64}$/.test(id))
         return 'Item has invalid or missing id';
@@ -232,6 +232,7 @@
       case 'updateProduct':
         return contains(localState.products, item.id);
       case 'addStock':
+      case 'adjustStock':
         return contains(localState.products, item.productId);
       case 'addSale':
         return contains(localState.sales, item.id);
@@ -711,67 +712,68 @@
 
       // ── Product upserts ──────────────────────────────────────────
       if (productUpsertRows.length > 0) {
-        // Resolve any offline image blobs before the product RPC. If an image
-        // cannot be uploaded, keep the entire product action queued; never
-        // publish a product row that silently loses its selected image.
-        for (var iri = 0; iri < productImageRefs.length; iri++) {
-          var imageRefEntry = productImageRefs[iri];
-          var refs = imageRefEntry.refs || {};
-          for (var imageSlot of ['img1', 'img2']) {
-            var imageRefId = refs[imageSlot];
-            if (!imageRefId) continue;
-            try {
-              var pendingImage = await getPendingImage(imageRefId);
-              if (!pendingImage || !pendingImage.blob) {
-                throw new Error('Offline image data is no longer available on this device.');
-              }
-              var imagePath = pendingImage.path;
-              var uploadResult = await supabase.storage.from('user_images').upload(
-                imagePath, pendingImage.blob,
-                { contentType: pendingImage.contentType || 'image/jpeg', upsert: false }
-              );
-              if (uploadResult.error) throw uploadResult.error;
-              var publicUrlResult = supabase.storage.from('user_images').getPublicUrl(imagePath);
-              var publicUrl = publicUrlResult && publicUrlResult.data && publicUrlResult.data.publicUrl;
-              if (!publicUrl) throw new Error('Image upload succeeded but no public URL was returned.');
-              var rowIndex = productUpsertRows.findIndex(function (row) {
-                return String(row.id) === String(imageRefEntry.productId);
-              });
-              if (rowIndex !== -1) {
-                if (imageSlot === 'img1') productUpsertRows[rowIndex].image_url = publicUrl;
-                else productUpsertRows[rowIndex].image_url2 = publicUrl;
-              }
-              await clearPendingImage(imageRefId);
-            } catch (imageError) {
-              console.error('[qsdb] Offline image upload failed:', imageError);
-              failedBatches.push('product-images');
-              // Remove this product from the batch so it cannot be committed
-              // with a missing image. Its action remains queued for retry.
-              var failedRowIndex = productUpsertRows.findIndex(function (row) {
-                return String(row.id) === String(imageRefEntry.productId);
-              });
-              if (failedRowIndex !== -1) {
-                productUpsertRows.splice(failedRowIndex, 1);
-                productUpsertActIds.splice(failedRowIndex, 1);
-              }
-              imageRefEntry.refs[imageSlot] = imageRefId;
-              break;
+        // Deduplicate by product id before touching Storage. Only the newest
+      // queued edit for a product is allowed to upload/commit; older queued
+      // images must not be uploaded and then orphaned.
+      var seenProductIds = {};
+      for (var pi = productUpsertRows.length - 1; pi >= 0; pi--) {
+        if (seenProductIds[productUpsertRows[pi].id]) {
+          productSupersededActIds.push(productUpsertActIds[pi]);
+          productUpsertRows.splice(pi, 1);
+          productUpsertActIds.splice(pi, 1);
+          productImageRefs.splice(pi, 1);
+        } else {
+          seenProductIds[productUpsertRows[pi].id] = true;
+        }
+      }
+
+      // Resolve offline image blobs before the product RPC. Keep the Blob in
+      // IndexedDB until the product RPC confirms this exact row was applied.
+      // This prevents a conflict/network error from leaving the queued product
+      // pointing at an already-deleted local image.
+      for (var iri = 0; iri < productImageRefs.length; iri++) {
+        var imageRefEntry = productImageRefs[iri];
+        var refs = imageRefEntry.refs || {};
+        for (var imageSlot of ['img1', 'img2']) {
+          var imageRefId = refs[imageSlot];
+          if (!imageRefId) continue;
+          try {
+            var pendingImage = await getPendingImage(imageRefId);
+            if (!pendingImage || !pendingImage.blob) {
+              throw new Error('Offline image data is no longer available on this device.');
             }
+            var imagePath = pendingImage.path;
+            var uploadResult = await supabase.storage.from('user_images').upload(
+              imagePath, pendingImage.blob,
+              { contentType: pendingImage.contentType || 'image/jpeg', upsert: true }
+            );
+            if (uploadResult.error) throw uploadResult.error;
+            var publicUrlResult = supabase.storage.from('user_images').getPublicUrl(imagePath);
+            var publicUrl = publicUrlResult && publicUrlResult.data && publicUrlResult.data.publicUrl;
+            if (!publicUrl) throw new Error('Image upload succeeded but no public URL was returned.');
+            var rowIndex = productUpsertRows.findIndex(function (row) {
+              return String(row.id) === String(imageRefEntry.productId);
+            });
+            if (rowIndex !== -1) {
+              if (imageSlot === 'img1') productUpsertRows[rowIndex].image_url = publicUrl;
+              else productUpsertRows[rowIndex].image_url2 = publicUrl;
+            }
+          } catch (imageError) {
+            console.error('[qsdb] Offline image upload failed:', imageError);
+            if (failedBatches.indexOf('product-images') === -1) failedBatches.push('product-images');
+            var failedRowIndex = productUpsertRows.findIndex(function (row) {
+              return String(row.id) === String(imageRefEntry.productId);
+            });
+            if (failedRowIndex !== -1) {
+              productUpsertRows.splice(failedRowIndex, 1);
+              productUpsertActIds.splice(failedRowIndex, 1);
+              productImageRefs.splice(iri, 1);
+              iri--;
+            }
+            break;
           }
         }
-        // Deduplicate by id — if the same product was queued multiple times,
-        // Postgres throws "cannot affect row a second time" on batch upsert.
-        // Keep the last entry for each id (most recent change wins).
-        var seenProductIds = {};
-        for (var pi = productUpsertRows.length - 1; pi >= 0; pi--) {
-          if (seenProductIds[productUpsertRows[pi].id]) {
-            productSupersededActIds.push(productUpsertActIds[pi]);
-            productUpsertRows.splice(pi, 1);
-            productUpsertActIds.splice(pi, 1);
-          } else {
-            seenProductIds[productUpsertRows[pi].id] = true;
-          }
-        }
+      }
         log('Product upsert batch:', productUpsertRows.length);
         try {
           // One DB transaction now owns both product truth and its marketplace
@@ -844,6 +846,22 @@
                 }
               } catch (localPatchError) {
                 warn('Could not advance local server version for product ' + appliedRow.id + ':', localPatchError);
+              }
+
+              // The Storage object is now referenced by the confirmed product
+              // row. Only now is it safe to delete the durable offline Blob.
+              var appliedImageRef = productImageRefs.find(function (entry) {
+                return entry && String(entry.productId) === String(appliedRow.id);
+              });
+              if (appliedImageRef && appliedImageRef.refs) {
+                for (var appliedSlot of ['img1', 'img2']) {
+                  var appliedRefId = appliedImageRef.refs[appliedSlot];
+                  if (appliedRefId) {
+                    try { await clearPendingImage(appliedRefId); } catch (clearImageError) {
+                      warn('Could not clear confirmed offline image ' + appliedRefId + ':', clearImageError);
+                    }
+                  }
+                }
               }
             }
             patchCatalogSnapshotsForVendor(userId, productUpsertRows);
