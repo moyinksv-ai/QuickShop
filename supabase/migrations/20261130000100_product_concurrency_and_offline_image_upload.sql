@@ -2,7 +2,7 @@ create or replace function public.qs_upsert_products_and_listings_v3(rows jsonb)
 returns table(id text, status text, server_updated_at timestamptz)
 language plpgsql
 security definer
-set search_path to 'public', 'pg_temp'
+set search_path = ''
 as $function$
 declare
   v_uid uuid := auth.uid();
@@ -211,3 +211,177 @@ $function$;
 
 revoke all on function public.qs_upsert_products_and_listings_v3(jsonb) from public, anon;
 grant execute on function public.qs_upsert_products_and_listings_v3(jsonb) to authenticated;
+
+-- Atomic, idempotent stock intent for restocks, sales and reversals.
+-- The client never computes a new absolute quantity for these operations.
+create table if not exists public.product_stock_mutations_v3 (
+  request_id uuid primary key,
+  user_id uuid not null references public.profiles(id),
+  product_id text not null references public.products(id),
+  delta integer not null check (delta <> 0 and delta between -1000000 and 1000000),
+  resulting_qty integer not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.product_stock_mutations_v3 enable row level security;
+
+revoke all on table public.product_stock_mutations_v3 from anon, authenticated, public;
+
+create or replace function public.qs_apply_stock_delta_v3(
+  p_product_id text,
+  p_delta integer,
+  p_request_id uuid
+)
+returns table(resulting_qty integer, server_updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_uid uuid := auth.uid();
+  v_existing public.product_stock_mutations_v3%rowtype;
+  v_qty integer;
+  v_updated_at timestamptz;
+begin
+  if v_uid is null then raise exception 'Authentication required'; end if;
+  if p_request_id is null then raise exception 'request_id is required'; end if;
+  if p_product_id is null or p_product_id !~ '^[A-Za-z0-9_-]{1,64}$' then
+    raise exception 'Invalid product id';
+  end if;
+  if p_delta is null or p_delta = 0 or abs(p_delta) > 1000000 then
+    raise exception 'Invalid stock delta';
+  end if;
+
+  select m.* into v_existing
+  from public.product_stock_mutations_v3 m
+  where m.request_id = p_request_id
+    and m.user_id = v_uid
+  limit 1;
+
+  if found then
+    if v_existing.product_id <> p_product_id or v_existing.delta <> p_delta then
+      raise exception 'request_id payload mismatch';
+    end if;
+    resulting_qty := v_existing.resulting_qty;
+    select p.updated_at into server_updated_at
+    from public.products p
+    where p.id = p_product_id and p.user_id = v_uid;
+    return next;
+    return;
+  end if;
+
+  -- The row lock serializes competing stock intents. The quantity check is
+  -- evaluated after the lock, so two sellers cannot both spend the same units.
+  select p.qty, p.updated_at into v_qty, v_updated_at
+  from public.products p
+  where p.id = p_product_id and p.user_id = v_uid
+  for update;
+
+  if not found then raise exception 'Product not found'; end if;
+
+  if v_qty + p_delta < 0 then
+    raise exception 'Insufficient stock';
+  end if;
+
+  v_qty := v_qty + p_delta;
+  update public.products
+  set qty = v_qty, updated_at = now()
+  where id = p_product_id and user_id = v_uid
+  returning updated_at into v_updated_at;
+
+  insert into public.product_stock_mutations_v3(
+    request_id,user_id,product_id,delta,resulting_qty
+  ) values (
+    p_request_id,v_uid,p_product_id,p_delta,v_qty
+  );
+
+  resulting_qty := v_qty;
+  server_updated_at := v_updated_at;
+  return next;
+end;
+$function$;
+
+revoke all on function public.qs_apply_stock_delta_v3(text,integer,uuid) from public, anon;
+grant execute on function public.qs_apply_stock_delta_v3(text,integer,uuid) to authenticated;
+
+-- Sale is a stock mutation plus a sale record in one transaction. The sale id
+-- is the idempotency key, so retrying after a dropped response cannot deduct
+-- stock twice.
+create or replace function public.qs_record_sale_v3(p_sale jsonb, p_request_id uuid)
+returns table(resulting_qty integer, server_updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_uid uuid := auth.uid();
+  v_existing public.sales%rowtype;
+  v_sale_id text;
+  v_product_id text;
+  v_qty integer;
+  v_price numeric;
+  v_cost numeric;
+  v_sale_date timestamptz;
+  v_product_name text;
+  v_barcode text;
+  v_category text;
+  v_payment_method text;
+  v_stock public.product_stock_mutations_v3%rowtype;
+begin
+  if v_uid is null then raise exception 'Authentication required'; end if;
+  if p_request_id is null then raise exception 'request_id is required'; end if;
+
+  v_sale_id := nullif(btrim(p_sale->>'id'),'');
+  v_product_id := nullif(btrim(p_sale->>'product_id'),'');
+  v_qty := (p_sale->>'qty')::integer;
+  v_price := (p_sale->>'price')::numeric;
+  v_cost := (p_sale->>'cost')::numeric;
+  v_sale_date := coalesce((p_sale->>'sale_date')::timestamptz, now());
+  v_product_name := nullif(p_sale->>'product_name','');
+  v_barcode := nullif(p_sale->>'barcode','');
+  v_category := nullif(p_sale->>'category','');
+  v_payment_method := nullif(p_sale->>'payment_method','');
+
+  if v_sale_id is null or v_product_id is null or v_qty is null or v_qty <= 0 then
+    raise exception 'Invalid sale payload';
+  end if;
+
+  select s.* into v_existing
+  from public.sales s
+  where s.id = v_sale_id and s.user_id = v_uid
+  limit 1;
+
+  if found then
+    if v_existing.product_id <> v_product_id or v_existing.qty <> v_qty then
+      raise exception 'sale id payload mismatch';
+    end if;
+    select p.qty, p.updated_at into resulting_qty, server_updated_at
+    from public.products p
+    where p.id = v_product_id and p.user_id = v_uid;
+    return next;
+    return;
+  end if;
+
+  -- Apply the stock mutation first. If the sale insert below fails, the
+  -- transaction rolls the stock change back as well.
+  select * into v_stock
+  from public.qs_apply_stock_delta_v3(
+    v_product_id, -v_qty, p_request_id
+  );
+
+  insert into public.sales(
+    id,user_id,product_id,qty,price,cost,sale_date,
+    product_name,barcode,category,payment_method
+  ) values (
+    v_sale_id,v_uid,v_product_id,v_qty,v_price,v_cost,v_sale_date,
+    v_product_name,v_barcode,v_category,v_payment_method
+  );
+
+  resulting_qty := v_stock.resulting_qty;
+  server_updated_at := v_stock.server_updated_at;
+  return next;
+end;
+$function$;
+
+revoke all on function public.qs_record_sale_v3(jsonb,uuid) from public, anon;
+grant execute on function public.qs_record_sale_v3(jsonb,uuid) to authenticated;
