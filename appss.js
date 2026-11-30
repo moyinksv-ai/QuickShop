@@ -953,7 +953,10 @@ function handleTouchEnd() {
       id: typeof n.id === 'string' ? safeStr(n.id, MAX_ID) : noteUid(),
       title: safeStr(n.title || '', MAX_NAME),
       content: safeStr(n.content || '', 10000),
-      ts: typeof n.ts === 'number' ? n.ts : Date.now()
+      ts: typeof n.ts === 'number' ? n.ts : Date.now(),
+      updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : null,
+      serverUpdatedAt: typeof n.serverUpdatedAt === 'number' ? n.serverUpdatedAt : null,
+      syncConflict: n.syncConflict === true
     })) : [];
 
     const categories = Array.isArray(raw.categories)
@@ -1141,6 +1144,18 @@ function handleTouchEnd() {
       const localOnlyNotes = (state.notes || []).filter(n =>
         !cloudNoteIds.has(String(n.id)) && !pendingNoteIds.has(String(n.id)));
       state.notes = [...cloudNotesToUse, ...localPendingNotes, ...localOnlyNotes];
+      // Upgrade legacy local-only notes into the durable queue. This is insert-only
+      // on the server (expectedUpdatedAt=null); an existing cloud ID conflicts
+      // rather than being overwritten by stale local content.
+      if (window.qsdb && typeof window.qsdb.addPendingChange === 'function') {
+        for (const localNote of localOnlyNotes) {
+          if (pendingNoteIds.has(String(localNote.id))) continue;
+          await window.qsdb.addPendingChange({
+            type: 'addNote',
+            item: Object.assign({}, localNote, { expectedUpdatedAt: null, requestId: noteUid() })
+          });
+        }
+      }
       state.categories = cloudCategories.length > 0 ? cloudCategories : (state.categories.length > 0 ? state.categories : [...DEFAULT_CATEGORIES]);
       if (cloudLogs.length > 0) {
         const cloudLogIds = new Set(cloudLogs.map(l => l.id));
