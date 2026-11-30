@@ -367,7 +367,7 @@
             if (!error) {
               const { data: urlData } = sb.storage.from('user_images').getPublicUrl(fileName);
               if (urlData && urlData.publicUrl) {
-                if (_pendingLocalImageRefs[slot] && window.qsdb && window.qsdb.clearPendingImage) {
+                if (_pendingLocalImageRefs[slot] && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
                   await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
                   revokePendingImagePreview(_pendingLocalImageRefs[slot]);
                 }
@@ -399,7 +399,7 @@
           contentType: 'image/jpeg',
           createdAt: Date.now()
         });
-        if (_pendingLocalImageRefs[slot] && window.qsdb.clearPendingImage) {
+        if (_pendingLocalImageRefs[slot] && !getEditingProductId() && window.qsdb.clearPendingImage) {
           await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
           revokePendingImagePreview(_pendingLocalImageRefs[slot]);
         }
@@ -830,6 +830,7 @@
 
         try {
           let product, syncType;
+          let _supersededLocalImageRefs = null;
           const canonicalId = selectedCanonicalId();
 
           if (editingId) {
@@ -838,6 +839,8 @@
             // already-mutated live object and merged patch onto it again — a
             // double-apply. We snapshot first so the sync payload is clean.
             const _existing = state().products.find(p => p.id === editingId);
+            _supersededLocalImageRefs = _existing && _existing.localImageRefs
+              ? Object.assign({}, _existing.localImageRefs) : null;
             if (_existing && _existing.syncConflict) {
               toast('This product changed on another device. Your local changes are preserved; review the latest version before saving again.', 'warning');
               return;
@@ -910,6 +913,10 @@
                 };
             queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
               ? _localRefsForQueue : null;
+            const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
+            queuedProduct.supersededLocalImageRefs = _supersededLocalImageRefs
+              ? Object.values(_supersededLocalImageRefs).filter(ref => ref && !_currentRefs.includes(ref))
+              : [];
             // Persist the refs on the local product as well as in the queue. The
             // app can then rebuild blob: preview URLs after a Safari/Chrome reload.
             app().updateProduct(product.id, { localImageRefs: queuedProduct.localImageRefs });
