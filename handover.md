@@ -944,3 +944,53 @@ Before merge, apply `supabase/migrations/20261130000300_harden_sale_reversal_ide
 - confirm no full catalogue rewrite is triggered by these flows.
 
 Do not merge or deploy production until the user explicitly approves after this gate.
+
+
+## 2026-11-30 follow-on concurrency and mobile image audit
+
+Latest follow-on release branch: `fix/concurrency-offline-image-reliability-2026-11-30` (PR #15). Check the current PR head before testing; the branch has continued past the original 72-guard checkpoint.
+
+### Live Supabase migrations applied and verified
+
+The following additive migrations are now recorded in the live project `wicpvvypqpaljuexmczi`:
+
+- `20261130085331` — `harden_sale_reversal_idempotency`
+- `20261130090623` — `versioned_product_deletes_and_notes`
+- `20261130091259` — `bind_sale_reversal_request_ids`
+- `20261130091412` — `fix_sale_reversal_result_record`
+- `20261130091818` — `delete_product_sales_atomically`
+
+The sale-reversal function is SECURITY DEFINER with an empty search_path; only authenticated can execute it. Sale reversal request IDs are now bound to a specific sale in `product_sale_reversals_v3`. A transactional test caught and fixed a result-record type mismatch in the earlier function body. A same-request retry was then verified to return the same quantity without applying stock twice; an ID already used by another stock mutation is rejected.
+
+The versioned delete/note functions are SECURITY DEFINER with an empty search_path; execute is authenticated-only. `qs_mutation_requests_v3` has RLS enabled and no anon/authenticated table grants.
+
+Transactional SQL tests were run inside BEGIN/ROLLBACK for:
+- note insert/update/retry, stale note update conflict, and note deletion retry;
+- product delete compare-and-delete, stale-version rejection, and cross-owner rejection;
+- product deletion with sales-history deletion in the same transaction;
+- sale reversal success/retry, stock quantity exactly once, and unrelated stock request ID rejection.
+
+These tests rolled back their test rows. No vendor records were intentionally changed by the tests.
+
+### Additional code fixes in PR #15
+
+- Product deletion now uses `qs_delete_product_v3` with expected `updated_at` and a durable request ID. A stale delete conflicts instead of deleting a newer edit.
+- Product deletion removes that product's sales history, vendor listing and product in one transaction. The old client-side fan-out of `removeSale` reversal actions has been removed; reversing sales while deleting the product was an invalid ordering.
+- Legacy sale-reversal queue entries whose sale is already gone are treated as completed, preventing endless retries and duplicate stock adjustments.
+- Notes no longer write directly through `saveState`. They use versioned upsert/delete RPCs; stale edits are quarantined and local content is preserved.
+- Pending note mutations are protected from cloud-pull overwrite. Local-only legacy notes are migrated into the queue as insert-only attempts; an existing cloud ID conflicts rather than being overwritten.
+- Follow-up delete actions in the same offline batch adopt the server version returned by the preceding applied edit/create.
+- Offline image references are retained in validated local state and in Add Product draft v2; v1 drafts remain readable.
+- On reload, product and draft image previews are reconstructed from the IndexedDB Blob, not a stale `blob:` URL.
+- A new product's image Blob is not cleared when the form is reset before the queue write. Product state stores its local image refs so previews can be restored.
+- Repeated offline edits coalesce to the newest product image set; superseded Blob references are retained until the newest product write is confirmed, then cleaned.
+- When editing, replacing/clearing a pending image no longer destroys the old Blob before the edited product write is confirmed.
+- Source photos up to 20 MB are accepted before optimization; the optimized JPEG is still capped at 5 MB. This is important for larger iPhone camera originals.
+
+### Remaining release constraints
+
+- CI source regression guards are not a substitute for physical device tests.
+- Android two-device concurrency and offline image scenarios still require a real-device pass on the exact latest Vercel preview.
+- iPhone Safari/PWA must also be tested physically: photo library/camera selection (including large JPEG/HEIC originals), draft resume, app background/resume, IndexedDB Blob restoration, and upload retry after reconnect.
+- No merge or production frontend deployment has been authorized. The backend migrations above are additive and already applied; do not re-run them.
+- Do not describe the system as conflict-free. Conflicting product/note writes are safely quarantined, but a user-facing three-way merge/resolution workflow remains a separate enhancement.
