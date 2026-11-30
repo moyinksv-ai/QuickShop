@@ -1093,6 +1093,7 @@ test('marketplace offer details are fetched only after a product card is opened,
   assert.match(marketHtml, /card\.addEventListener\('click', open\)/);
   assert.match(marketHtml, /\.select\('product_id, vendor_id, storefront_name, storefront_tagline, storefront_avatar_url, price'\)/);
   assert.match(marketHtml, /_prefetchProduct\(item\);\s*\/\/ only after an actual product-card open/);
+});
 
 test('offline image queue persists binary image data outside the product JSON queue', () => {
   const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
