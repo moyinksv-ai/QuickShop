@@ -61,7 +61,7 @@ begin
   end if;
 
   if p_expected_updated_at is null
-     or date_trunc('milliseconds',v_existing_updated_at) <> date_trunc('milliseconds',p_expected_updated_at) then
+     or date_trunc('milliseconds',v_existing_updated_at) is distinct from date_trunc('milliseconds',p_expected_updated_at) then
     status := 'conflict'; server_updated_at := v_existing_updated_at; return next; return;
   end if;
 
@@ -142,7 +142,7 @@ begin
       end if;
       insert into public.notes(id,user_id,title,content,created_at,updated_at)
       values(v_id,v_uid,v_title,v_content,v_created_at,clock_timestamp())
-      returning public.notes.updated_at into v_existing_updated_at;
+      returning updated_at into v_existing_updated_at;
     end if;
 
     insert into public.qs_mutation_requests_v3(request_id,user_id,entity_type,entity_id,expected_updated_at,server_updated_at)
@@ -198,7 +198,7 @@ begin
   end if;
 
   if p_expected_updated_at is null
-     or date_trunc('milliseconds',v_existing_updated_at) <> date_trunc('milliseconds',p_expected_updated_at) then
+     or date_trunc('milliseconds',v_existing_updated_at) is distinct from date_trunc('milliseconds',p_expected_updated_at) then
     status := 'conflict'; server_updated_at := v_existing_updated_at; return next; return;
   end if;
 
