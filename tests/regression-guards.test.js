@@ -595,7 +595,7 @@ test('Add Product draft lifecycle prevents phantom drafts and cancels stale auto
   assert.match(indexHtml, /id="discardAddProductDraftBtn"/);
   const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
   assert.match(source, /ADD_PRODUCT_DRAFT_PREFIX \+ u\.id/);
-  assert.match(source, /localStorage\.setItem\(key, JSON\.stringify\(\{ version: 1, savedAt: Date\.now\(\), fields \}\)\)/);
+  assert.match(source, /localStorage\.setItem\(key, JSON\.stringify\(\{ version: 2, savedAt: Date\\.now\\(\\), fields \}\)\)/);
   assert.match(source, /function restoreAddProductDraft/);
   assert.match(source, /function cancelAddProductDraftSave\(\)/);
   assert.match(source, /function isAddProductWorkspaceOpen\(\)/);
