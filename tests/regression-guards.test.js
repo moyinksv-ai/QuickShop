@@ -1204,17 +1204,21 @@ test('sale and reversal request IDs cannot be reused across unrelated stock oper
 });
 
 
-test('new-product offline images keep their durable refs when the add form is cleared', () => {
+test('new-product offline images keep their durable refs and Blobs when the add form is cleared', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
   const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
   const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
   assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
   const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
   assert.match(addBeforeQueue, /const _queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
-  assert.doesNotMatch(addBeforeQueue, /_pendingLocalImageRefs\.img1 = null/);
-  assert.doesNotMatch(addBeforeQueue, /_pendingLocalImageRefs\.img2 = null/);
-  assert.match(inventorySource, /syncType === 'addProduct'\s*\?\s*_queuedLocalImageRefs/);
-  assert.match(inventorySource, /if \(syncType === 'addProduct'\) \{[\s\S]*_pendingLocalImageRefs\.img1 = null[\s\S]*_pendingLocalImageRefs\.img2 = null/);
+  const snapshotAt = addBeforeQueue.indexOf('const _queuedLocalImageRefs');
+  const clearRefsAt = addBeforeQueue.indexOf('_pendingLocalImageRefs.img1 = null');
+  const clearFormAt = addBeforeQueue.indexOf('clearAddForm()');
+  assert.ok(snapshotAt >= 0 && clearRefsAt > snapshotAt && clearFormAt > clearRefsAt,
+    'the queue refs must be snapshotted before clearAddForm can touch the image inputs');
+  assert.match(inventorySource, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
+  assert.match(inventorySource, /app\(\)\.updateProduct\(product\.id, \{ localImageRefs: queuedProduct\.localImageRefs \}\)/);
+  assert.match(inventorySource, /await window\.qsdb\.addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
 });
 
 test('legacy sale and reversal queue rows receive one durable UUID request id before v3 RPCs', () => {
