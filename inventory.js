@@ -1136,7 +1136,6 @@
     // cloud delete using our snapshot — otherwise Supabase keeps a stale row.
     const deleted = app().deleteProduct(id);
     const productToRemove = deleted ? deleted.productCopy : _snapshot;
-    const orphanedSaleIds = deleted ? deleted.orphanedSaleIds : [];
 
     renderInventory(); renderProducts(); renderDashboard(); renderChips();
     toast('Product deleted');
@@ -1151,9 +1150,6 @@
           requestId: app().newRequestId()
         });
         await window.qsdb.addPendingChange({ type: 'removeProduct', item: deleteItem });
-        for (const saleId of orphanedSaleIds) {
-          await window.qsdb.addPendingChange({ type: 'removeSale', item: { id: saleId } });
-        }
       } catch (e) {
         errlog('delete queue failed', e);
       }
