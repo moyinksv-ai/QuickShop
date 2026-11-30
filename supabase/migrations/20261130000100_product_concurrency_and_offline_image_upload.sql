@@ -18,6 +18,7 @@ declare
   v_normalized text;
   v_existing_updated_at timestamptz;
   v_expected_updated_at timestamptz;
+  v_existing_product boolean;
   v_was_insert boolean;
 begin
   if v_uid is null then
@@ -54,13 +55,17 @@ begin
       raise exception 'Invalid expected_updated_at';
     end;
 
-    select p.updated_at into v_existing_updated_at
+    select exists(
+      select 1 from public.products p
+      where p.id = v_product_id and p.user_id = v_uid
+    ), max(p.updated_at)
+      into v_existing_product, v_existing_updated_at
     from public.products p
     where p.id = v_product_id
       and p.user_id = v_uid
     for update;
 
-    v_was_insert := v_existing_updated_at is null;
+    v_was_insert := not v_existing_product;
 
     if not v_was_insert then
       if v_expected_updated_at is null
