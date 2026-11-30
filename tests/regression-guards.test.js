@@ -1163,5 +1163,4 @@ test('image upload never discards a selected image after a transient online Stor
   assert.match(source, /Image saved offline/);
 });
 
-});
-
+}
