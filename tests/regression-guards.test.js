@@ -1118,11 +1118,13 @@ test('product updates carry a server version and use the concurrency-safe RPC', 
 
   assert.match(inventorySource, /serverUpdatedAt/);
   assert.match(inventorySource, /expectedUpdatedAt/);
+  assert.match(inventorySource, /syncConflict/);
   assert.match(syncSource, /qs_upsert_products_and_listings_v3/);
   assert.match(syncSource, /product-conflicts/);
   assert.match(syncSource, /markPendingConflict/);
   assert.match(syncSource, /server_updated_at/);
   assert.match(appSource, /serverUpdatedAt/);
+  assert.match(appSource, /syncConflict/);
   assert.match(migrationSource, /qs_upsert_products_and_listings_v3/);
   assert.match(migrationSource, /expected_updated_at/);
   assert.match(migrationSource, /status := 'conflict'/);
