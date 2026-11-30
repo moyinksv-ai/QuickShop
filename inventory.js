@@ -230,7 +230,7 @@
   // ══════════════════════════════════════════════════════════════════════════
   function clearInvImage() {
     try { const el = $('invImg'); if (el) { el.removeAttribute('multiple'); el.value = ''; } } catch(e) {}
-    if (_pendingLocalImageRefs.img1 && window.qsdb && window.qsdb.clearPendingImage) {
+    if (_pendingLocalImageRefs.img1 && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
       window.qsdb.clearPendingImage(_pendingLocalImageRefs.img1).catch(() => {});
       revokePendingImagePreview(_pendingLocalImageRefs.img1);
     }
@@ -245,7 +245,7 @@
 
   function clearInvImage2() {
     try { const el = $('invImg2'); if (el) el.value = ''; } catch(e) {}
-    if (_pendingLocalImageRefs.img2 && window.qsdb && window.qsdb.clearPendingImage) {
+    if (_pendingLocalImageRefs.img2 && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
       window.qsdb.clearPendingImage(_pendingLocalImageRefs.img2).catch(() => {});
       revokePendingImagePreview(_pendingLocalImageRefs.img2);
     }
@@ -875,6 +875,10 @@
               img1: _pendingLocalImageRefs.img1 || null,
               img2: _pendingLocalImageRefs.img2 || null
             };
+            // Clear only the workspace pointers before clearing the form. The
+            // IndexedDB Blobs now belong to the queued product and must survive.
+            _pendingLocalImageRefs.img1 = null;
+            _pendingLocalImageRefs.img2 = null;
             removeAddProductDraft();
             // Persist last-used values so the next add starts pre-filled
             try { localStorage.setItem('qs_last_cost', cost > 0 ? String(cost) : ''); } catch(e) {}
@@ -904,13 +908,16 @@
                   img1: _pendingLocalImageRefs.img1 || null,
                   img2: _pendingLocalImageRefs.img2 || null
                 };
-            if (_localRefsForQueue.img1 || _localRefsForQueue.img2) {
-              queuedProduct.localImageRefs = _localRefsForQueue;
+            queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
+              ? _localRefsForQueue : null;
+            // Persist the refs on the local product as well as in the queue. The
+            // app can then rebuild blob: preview URLs after a Safari/Chrome reload.
+            app().updateProduct(product.id, { localImageRefs: queuedProduct.localImageRefs });
+            const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
+            if (queuedActionId == null) {
+              toast('Product is saved on this device, but its sync queue could not be saved. Please retry sync before signing out.', 'error');
+              throw new Error('Product mutation was not persisted to the offline sync queue.');
             }
-            await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
-            // Only clear the add-workspace refs after the queue has durably
-            // captured them. The edit path keeps its refs until sync confirms
-            // the product write.
             if (syncType === 'addProduct') {
               _pendingLocalImageRefs.img1 = null;
               _pendingLocalImageRefs.img2 = null;
