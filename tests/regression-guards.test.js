@@ -1370,3 +1370,36 @@ test('coalesced offline product edits upload only the newest images and clean ev
   assert.match(sync, /refsToClear = refsToClear\.concat\(appliedImageRef\.supersededRefs\)/);
   assert.match(sync, /clearPendingImage\(appliedRefId\)/);
 });
+
+
+test('product deletion removes its sales history atomically and never queues stock reversals for deleted products', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000700_delete_product_sales_atomically.sql'),
+    'utf8'
+  );
+  const deleteStart = inventory.indexOf('async function removeProduct');
+  const deleteEnd = inventory.indexOf('function initToggleAddFormHandler', deleteStart);
+  const deleteFlow = inventory.slice(deleteStart, deleteEnd);
+  assert.doesNotMatch(deleteFlow, /type: 'removeSale'/);
+  assert.match(migration, /delete from public\.sales s[\s\S]*?s\.product_id = p_product_id[\s\S]*?delete from public\.products/i);
+  assert.match(sync, /Sale not found[\s\S]*?doneActIds\.push\(reverseAct\.id\)/);
+});
+
+test('sale reversal request IDs are bound to one sale and use the stock RPC result shape', () => {
+  const mapping = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000500_bind_sale_reversal_request_ids.sql'),
+    'utf8'
+  );
+  const typing = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000600_fix_sale_reversal_result_record.sql'),
+    'utf8'
+  );
+  assert.match(mapping, /product_sale_reversals_v3/);
+  assert.match(mapping, /request_id already used by another stock mutation/);
+  assert.match(mapping, /v_reversal\.sale_id <> p_sale_id/);
+  assert.match(typing, /v_stock_result record/);
+  assert.match(typing, /v_stock_result\.resulting_qty/);
+  assert.doesNotMatch(typing, /v_stock public\.product_stock_mutations_v3%rowtype/);
+});
