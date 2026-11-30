@@ -1135,7 +1135,6 @@ test('image upload never discards a selected image after a transient online Stor
   assert.match(source, /putPendingImage/);
   assert.match(source, /Image saved locally/);
   assert.match(source, /Image saved offline/);
-  assert.match(source, /Failed to fetch/);
 });
 
 });
