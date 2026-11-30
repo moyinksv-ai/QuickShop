@@ -193,7 +193,12 @@
       qty:       Math.max(1, Math.floor(safeNum(s.qty))),
       price:     safeNum(s.price),
       cost:      safeNum(s.cost),
-      ts:        typeof s.ts === 'number' ? s.ts : Date.now()
+      ts:        typeof s.ts === 'number' ? s.ts : Date.now(),
+      requestId: safeStr(s.requestId || s.id || '', 64),
+      productName: safeStr(s.productName || '', 200) || null,
+      barcode: safeStr(s.barcode || '', 100) || null,
+      category: safeStr(s.category || '', 50) || null,
+      paymentMethod: safeStr(s.paymentMethod || '', 50) || null
     };
   }
 
