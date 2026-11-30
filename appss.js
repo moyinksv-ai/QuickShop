@@ -1120,7 +1120,8 @@ function handleTouchEnd() {
       }));
       const pendingChanges = (window.qsdb && await window.qsdb.getAllPending(user.id)) || [];
       const pendingProductIds = new Set(
-        pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' || c.type === 'addStock')
+        pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' ||
+          c.type === 'addStock' || c.type === 'adjustStock' || c.type === 'removeProduct')
           .map(c => c.item.id || c.item.productId)
       );
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
@@ -1176,6 +1177,9 @@ function handleTouchEnd() {
       _lastSyncAt = Date.now();
     }
     initAppUI();
+    if (window.__QS_INVENTORY && typeof window.__QS_INVENTORY.restorePendingProductImagePreviews === 'function') {
+      await window.__QS_INVENTORY.restorePendingProductImagePreviews();
+    }
     await saveState();
 
     // A product can be edited while the cloud pull is running. Re-check this
