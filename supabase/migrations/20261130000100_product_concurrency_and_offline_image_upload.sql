@@ -417,60 +417,28 @@ begin
   if p_sale_id is null or btrim(p_sale_id) = '' then raise exception 'sale_id is required'; end if;
   if p_request_id is null then raise exception 'request_id is required'; end if;
 
-  -- First locate and lock the sale. If it still exists, this request id
-  -- belongs to this reversal attempt and must be validated against that sale.
-  -- If the sale is already gone, the existing stock mutation is the safe
-  -- idempotent completion record for a prior successful reversal.
-  select s.* into v_sale
-  from public.sales s
-  where s.id = p_sale_id and s.user_id = v_uid
-  limit 1
-  for update;
+  -- If the reversal request already completed, return its durable stock
+  -- mutation result. Otherwise lock the sale, restore stock atomically, then
+  -- delete the sale. A retry after a lost response therefore cannot restore
+  -- the stock twice.
+  select m.* into v_stock
+  from public.product_stock_mutations_v3 m
+  where m.request_id = p_request_id and m.user_id = v_uid
+  limit 1;
 
   if found then
-    select m.* into v_stock
-    from public.product_stock_mutations_v3 m
-    where m.request_id = p_request_id and m.user_id = v_uid
-    limit 1;
-
-    if found then
-      if v_stock.product_id <> v_sale.product_id or v_stock.delta <> v_sale.qty then
-        raise exception 'request_id payload mismatch';
-      end if;
-      resulting_qty := v_stock.resulting_qty;
-      select p.updated_at into server_updated_at
-      from public.products p
-      where p.id = v_sale.product_id and p.user_id = v_uid;
-      return next;
-      return;
+    if v_stock.product_id is null or v_stock.delta <= 0 then
+      raise exception 'request_id payload mismatch';
     end if;
-  else
-    select m.* into v_stock
-    from public.product_stock_mutations_v3 m
-    where m.request_id = p_request_id and m.user_id = v_uid
-    limit 1;
-
-    if found then
-      if v_stock.product_id is null or v_stock.delta <= 0 then
-        raise exception 'request_id payload mismatch';
-      end if;
-      resulting_qty := v_stock.resulting_qty;
-      select p.updated_at into server_updated_at
-      from public.products p
-      where p.id = v_stock.product_id and p.user_id = v_uid;
-      return next;
-      return;
-    end if;
-
-    raise exception 'Sale not found';
+    resulting_qty := v_stock.resulting_qty;
+    select p.updated_at into server_updated_at
+    from public.products p
+    where p.id = v_stock.product_id and p.user_id = v_uid;
+    return next;
+    return;
   end if;
 
-  select * into v_stock
-  from public.qs_apply_stock_delta_v3(
-    v_sale.product_id, v_sale.qty, p_request_id
-  );
-
-  delete from public.sales
+  select s.* into v_sale
   from public.sales s
   where s.id = p_sale_id and s.user_id = v_uid
   limit 1
