@@ -614,6 +614,8 @@
       var noteUpsertRows      = []; var noteUpsertActIds    = [];
       var noteDeleteIds       = []; var noteDeleteActIds    = [];
       var stockSerial         = [];
+      var saleIntentSerial    = [];
+      var saleReverseSerial   = [];
       var invalidActIds       = [];
 
       pending.forEach(function (act) {
@@ -654,21 +656,11 @@
           }
           case 'addSale': {
             var s = sanitiseSale(act.item);
-            saleInsertRows.push({
-              id: s.id, user_id: userId, product_id: s.productId,
-              qty: s.qty, price: s.price, cost: s.cost,
-              sale_date: new Date(s.ts).toISOString(),
-              product_name: s.productName || null,
-              barcode: s.barcode || null,
-              category: s.category || null,
-              payment_method: s.paymentMethod || null
-            });
-            saleInsertActIds.push(act.id);
+            saleIntentSerial.push(act);
             break;
           }
           case 'removeSale': {
-            saleDeleteIds.push(act.item.id);
-            saleDeleteActIds.push(act.id);
+            saleReverseSerial.push(act);
             break;
           }
           case 'addNote':
@@ -689,7 +681,8 @@
             noteDeleteActIds.push(act.id);
             break;
           }
-          case 'addStock': {
+          case 'addStock':
+          case 'adjustStock': {
             var addProductId = String(act.item.productId || '').slice(0, 64);
             if (!/^[a-zA-Z0-9_\-]{1,64}$/.test(addProductId)) {
               warn('addStock: invalid productId, skipping action id=' + act.id);
@@ -923,74 +916,105 @@
         } catch (e) { console.error('[qsdb] Note delete threw:', e); failedBatches.push('note-deletes'); }
       }
 
-      // ── addStock: serial with optimistic locking ─────────────────
-      // A plain read-modify-write is a race — two devices or two tabs can
-      // read the same qty, both increment, and one increment is silently lost.
-      //
-      // The UPDATE is guarded with .eq('qty', currentQty) so it only affects
-      // a row if qty has not changed since we read it. When another writer
-      // changes qty between our read and write, Supabase updates 0 rows and
-      // returns error=null (Supabase v2 does not expose rowsAffected directly).
-      //
-      // FIX: after a null-error update we re-fetch qty and compare it to the
-      // newQty we intended to write. If they match, the update landed. If they
-      // differ, a concurrent writer changed qty under us — treat as a lock-miss
-      // and retry. This is the only reliable way to detect a zero-row update
-      // in Supabase v2 without enabling Prefer:return=representation (which
-      // would double the response payload on every stock update).
+      // ── Atomic stock/sale intents ────────────────────────────────
+      // Quantity mutations are semantic deltas, not absolute values. The
+      // database owns the row lock and idempotency key, so two devices can
+      // restock/sell the same product without lost updates or double retries.
       for (var si = 0; si < stockSerial.length; si++) {
         var act = stockSerial[si];
-        var stockOk = false;
-        for (var attempt = 0; attempt < 3; attempt++) {
-          try {
-            var productId = String(act.item.productId || '').slice(0, 64);
-            var addQty    = Math.max(1, Math.floor(Number(act.item.qty) || 1));
-
-            // Step 1: read current qty
-            var fetchRes = await supabase.from('products').select('qty')
-              .eq('id', productId).eq('user_id', userId).single();
-            if (fetchRes.error) throw fetchRes.error;
-
-            var currentQty = Number(fetchRes.data.qty) || 0;
-            var newQty     = Math.max(0, currentQty + addQty);
-
-            // Step 2: conditional update — only applies if qty still matches
-            var updRes = await supabase.from('products')
-              .update({ qty: newQty, updated_at: new Date().toISOString() })
-              .eq('id', productId).eq('user_id', userId).eq('qty', currentQty);
-            if (updRes.error) throw updRes.error;
-
-            // Step 3: verify the update actually landed by re-reading qty.
-            // If qty equals newQty, our write won. If it differs, a concurrent
-            // writer changed it between our read and write (lock-miss) — retry.
-            var verifyRes = await supabase.from('products').select('qty')
-              .eq('id', productId).eq('user_id', userId).single();
-            if (verifyRes.error) throw verifyRes.error;
-
-            var confirmedQty = Number(verifyRes.data.qty);
-            if (confirmedQty !== newQty) {
-              warn('[qsdb] addStock lock-miss on attempt ' + (attempt + 1) +
-                   ' for ' + productId +
-                   ' (expected ' + newQty + ', got ' + confirmedQty + ') — retrying.');
-              continue;
-            }
-
-            stockOk = true;
-            doneActIds.push(act.id);
-            log('addStock OK (attempt ' + (attempt + 1) + '):', productId);
-            break;
-
-          } catch (e) {
-            if (attempt === 2) {
-              console.error('[qsdb] addStock failed after 3 attempts for action', act.id, e);
-            } else {
-              warn('[qsdb] addStock attempt ' + (attempt + 1) + ' failed, retrying:', e.message || e);
-            }
+        try {
+          var productId = String(act.item.productId || '').slice(0, 64);
+          var deltaQty = Math.floor(Number(act.item.qty) || 0);
+          var requestId = String(act.item.requestId || '');
+          if (!deltaQty || !/^[a-zA-Z0-9_\-]{1,64}$/.test(productId) ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+            throw new Error('Invalid stock intent');
           }
-        }
-        if (!stockOk) {
-          warn('[qsdb] addStock action id=' + act.id + ' left in queue for next sync.');
+          var stockRpc = await supabase.rpc('qs_apply_stock_delta_v3', {
+            p_product_id: productId, p_delta: deltaQty, p_request_id: requestId
+          });
+          if (stockRpc.error) throw stockRpc.error;
+          var stockResult = Array.isArray(stockRpc.data) ? stockRpc.data[0] : stockRpc.data;
+          if (!stockResult || typeof stockResult.resulting_qty !== 'number') {
+            throw new Error('Stock RPC returned no authoritative quantity.');
+          }
+          if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
+            window.__QS_APP.updateProduct(productId, {
+              qty: Number(stockResult.resulting_qty),
+              serverUpdatedAt: stockResult.server_updated_at
+                ? Date.parse(stockResult.server_updated_at) : null,
+              syncConflict: false
+            });
+          }
+          doneActIds.push(act.id);
+        } catch (e) {
+          warn('[qsdb] atomic stock intent failed for action ' + act.id + ':', e.message || e);
           if (failedBatches.indexOf('stock-adjustments') === -1) failedBatches.push('stock-adjustments');
+        }
+      }
+
+      for (var sai = 0; sai < saleIntentSerial.length; sai++) {
+        var saleAct = saleIntentSerial[sai];
+        try {
+          var saleItem = sanitiseSale(saleAct.item);
+          var saleRequestId = String(saleItem.requestId || saleItem.id || '');
+          var saleRpc = await supabase.rpc('qs_record_sale_v3', {
+            p_sale: {
+              id: saleItem.id, product_id: saleItem.productId, qty: saleItem.qty,
+              price: saleItem.price, cost: saleItem.cost,
+              sale_date: new Date(saleItem.ts).toISOString(),
+              product_name: saleItem.productName || null,
+              barcode: saleItem.barcode || null,
+              category: saleItem.category || null,
+              payment_method: saleItem.paymentMethod || null
+            },
+            p_request_id: saleRequestId
+          });
+          if (saleRpc.error) throw saleRpc.error;
+          var saleResult = Array.isArray(saleRpc.data) ? saleRpc.data[0] : saleRpc.data;
+          if (!saleResult || typeof saleResult.resulting_qty !== 'number') {
+            throw new Error('Sale RPC returned no authoritative quantity.');
+          }
+          if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
+            window.__QS_APP.updateProduct(saleItem.productId, {
+              qty: Number(saleResult.resulting_qty),
+              serverUpdatedAt: saleResult.server_updated_at
+                ? Date.parse(saleResult.server_updated_at) : null,
+              syncConflict: false
+            });
+          }
+          doneActIds.push(saleAct.id);
+        } catch (e) {
+          warn('[qsdb] atomic sale failed for action ' + saleAct.id + ':', e.message || e);
+          if (failedBatches.indexOf('sales') === -1) failedBatches.push('sales');
+        }
+      }
+
+      for (var sri = 0; sri < saleReverseSerial.length; sri++) {
+        var reverseAct = saleReverseSerial[sri];
+        try {
+          var reverseItem = sanitiseSale(reverseAct.item);
+          var reverseRequestId = String(reverseItem.requestId || '');
+          var reverseRpc = await supabase.rpc('qs_reverse_sale_v3', {
+            p_sale_id: reverseItem.id, p_request_id: reverseRequestId
+          });
+          if (reverseRpc.error) throw reverseRpc.error;
+          var reverseResult = Array.isArray(reverseRpc.data) ? reverseRpc.data[0] : reverseRpc.data;
+          if (!reverseResult || typeof reverseResult.resulting_qty !== 'number') {
+            throw new Error('Sale reversal RPC returned no authoritative quantity.');
+          }
+          if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
+            window.__QS_APP.updateProduct(reverseItem.productId, {
+              qty: Number(reverseResult.resulting_qty),
+              serverUpdatedAt: reverseResult.server_updated_at
+                ? Date.parse(reverseResult.server_updated_at) : null,
+              syncConflict: false
+            });
+          }
+          doneActIds.push(reverseAct.id);
+        } catch (e) {
+          warn('[qsdb] atomic sale reversal failed for action ' + reverseAct.id + ':', e.message || e);
+          if (failedBatches.indexOf('sale-reversals') === -1) failedBatches.push('sale-reversals');
         }
       }
 
