@@ -1150,7 +1150,7 @@ test('stock and sale mutations are semantic atomic intents, never client-compute
   assert.match(syncSource, /qs_apply_stock_delta_v3/);
   assert.match(syncSource, /qs_record_sale_v3/);
   assert.match(syncSource, /qs_reverse_sale_v3/);
-  assert.match(migrationSource, /FOR UPDATE/);
+  assert.match(migrationSource, /FOR UPDATE/i);
   assert.match(migrationSource, /product_stock_mutations_v3/);
   assert.match(migrationSource, /Insufficient stock/);
 });
