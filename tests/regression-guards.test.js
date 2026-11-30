@@ -1249,7 +1249,7 @@ test('sale reversal migration is syntactically coherent and applies the stock de
   assert.doesNotMatch(fn, /delete from public\.sales\s+from public\.sales/,
     'reversal must not contain the invalid duplicate-target DELETE form');
   const deleteStmt = fn.slice(fn.indexOf('delete from public.sales'), fn.indexOf(';', fn.indexOf('delete from public.sales')) + 1);
-  assert.doesNotMatch(deleteStmt, /\\blimit\\s+1/,
+  assert.doesNotMatch(deleteStmt, /\blimit\s+1/,
     'PostgreSQL DELETE has no LIMIT clause');
   assert.match(fn, /delete from public\.sales\s+where id = p_sale_id and user_id = v_uid/);
 });
