@@ -906,6 +906,17 @@
               });
               var serverMs = appliedRow.server_updated_at
                 ? Date.parse(appliedRow.server_updated_at) : null;
+              // If this same queue batch edits and then deletes a product, the
+              // delete must compare against the version created by the edit.
+              if (serverMs) {
+                for (var pdv = 0; pdv < productDeleteActions.length; pdv++) {
+                  var followupDelete = productDeleteActions[pdv];
+                  if (String(followupDelete.item.id) === String(appliedRow.id)) {
+                    followupDelete.item = Object.assign({}, followupDelete.item, { expectedUpdatedAt: serverMs });
+                    await window.qsdb.setPendingExpectedUpdatedAt(followupDelete.id, serverMs);
+                  }
+                }
+              }
               try {
                 if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
                   window.__QS_APP.updateProduct(appliedRow.id, {
@@ -1054,6 +1065,17 @@
             if (window.__QS_APP) window.__QS_APP.updateNote(noteResult.id, {
               updatedAt: appliedNoteMs, serverUpdatedAt: appliedNoteMs, syncConflict: false
             });
+            // A note created/updated and then deleted in the same offline batch
+            // must delete the just-written server version, not its local timestamp.
+            if (appliedNoteMs) {
+              for (var ndv = 0; ndv < noteDeleteActions.length; ndv++) {
+                var followupNoteDelete = noteDeleteActions[ndv];
+                if (String(followupNoteDelete.item.id) === String(noteResult.id)) {
+                  followupNoteDelete.item = Object.assign({}, followupNoteDelete.item, { expectedUpdatedAt: appliedNoteMs });
+                  await window.qsdb.setPendingExpectedUpdatedAt(followupNoteDelete.id, appliedNoteMs);
+                }
+              }
+            }
             doneActIds = doneActIds.concat(groupedIds);
           }
           doneActIds = doneActIds.concat(noteSupersededActIds);
