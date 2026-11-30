@@ -1257,8 +1257,16 @@
           }
           doneActIds.push(reverseAct.id);
         } catch (e) {
-          warn('[qsdb] atomic sale reversal failed for action ' + reverseAct.id + ':', e.message || e);
-          if (failedBatches.indexOf('sale-reversals') === -1) failedBatches.push('sale-reversals');
+          // A second device may already have reversed this sale, or a legacy
+          // product-delete queue may target a sale now removed with its product.
+          // "Not found" means no sale remains to restore; never retry forever.
+          if (String(e && e.message || e).includes('Sale not found')) {
+            doneActIds.push(reverseAct.id);
+            warn('[qsdb] sale reversal already completed elsewhere for action ' + reverseAct.id);
+          } else {
+            warn('[qsdb] atomic sale reversal failed for action ' + reverseAct.id + ':', e.message || e);
+            if (failedBatches.indexOf('sale-reversals') === -1) failedBatches.push('sale-reversals');
+          }
         }
       }
 
