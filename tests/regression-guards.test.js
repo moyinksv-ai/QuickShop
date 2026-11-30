@@ -1317,3 +1317,40 @@ test('iOS Safari and Android share the durable IndexedDB image queue path', () =
   assert.match(inventory, /URL\.revokeObjectURL/);
   assert.match(sync, /createDurableRequestId/);
 });
+
+
+test('offline image references survive local-state validation, reload, and Add Product draft resume', () => {
+  const app = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(app, /localImageRefs: p\.localImageRefs && typeof p\.localImageRefs === 'object'/);
+  assert.match(inventory, /imageRef: _pendingLocalImageRefs\.img1/);
+  assert.match(inventory, /image2Ref: _pendingLocalImageRefs\.img2/);
+  assert.match(inventory, /version: 2, savedAt: Date\.now\(\), fields/);
+  assert.match(inventory, /\[1, 2\]\.includes\(draft\.version\)/);
+  assert.match(inventory, /restorePendingProductImagePreviews/);
+  assert.match(inventory, /resolvePendingImagePreview\(fields\.imageRef/);
+  assert.match(inventory, /resolvePendingImagePreview\(fields\.image2Ref/);
+  assert.match(sync, /getPendingImage/);
+  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+  assert.match(sync, /__QS_RELEASE_PENDING_IMAGE_PREVIEW/);
+});
+
+test('large iPhone source photos are optimized before enforcing the Storage size cap', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const start = inventory.indexOf('async function uploadImageToSlot');
+  const end = inventory.indexOf('function initImageUploadHandler', start);
+  const upload = inventory.slice(start, end);
+  assert.match(upload, /20 \* 1024 \* 1024/);
+  assert.match(upload, /const blob = await compressImage\(file\)/);
+  assert.match(upload, /blob\.size > 5 \* 1024 \* 1024/);
+  assert.ok(upload.indexOf('const blob = await compressImage(file)') < upload.indexOf('blob.size > 5 * 1024 * 1024'));
+});
+
+test('changed browser JavaScript files parse without syntax errors', () => {
+  const vm = require('node:vm');
+  for (const file of ['appss.js', 'inventory.js', 'indexeddb_sync.js']) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotThrow(() => new vm.Script(source, { filename: file }), file + ' must parse');
+  }
+});
