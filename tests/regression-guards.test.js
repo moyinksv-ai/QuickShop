@@ -1550,3 +1550,17 @@ test('queue writes are registered before IndexedDB open and both sync paths use 
   const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
   assert.match(appSource, /typeof window\.qsdb\.getStablePending === 'function'/);
 });
+
+
+test('product edit and add queue payload variables remain in the async handler scope', () => {
+  const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const start = source.indexOf("addProductBtn.addEventListener('click', async function () {");
+  const end = source.indexOf('if (cancelProductBtn)', start);
+  assert.ok(start >= 0 && end > start, 'product save handler must be present');
+  const handler = source.slice(start, end);
+  assert.match(handler, /let product, syncType, expectedUpdatedAt = null, _queuedLocalImageRefs = null;/);
+  assert.match(handler, /expectedUpdatedAt = _existing &&/);
+  assert.match(handler, /_queuedLocalImageRefs = \{/);
+  assert.doesNotMatch(handler, /const expectedUpdatedAt =/);
+  assert.doesNotMatch(handler, /const _queuedLocalImageRefs =/);
+});
