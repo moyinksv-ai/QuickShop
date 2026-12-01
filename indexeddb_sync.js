@@ -1176,7 +1176,8 @@
         try {
           var productId = String(act.item.productId || '').slice(0, 64);
           var deltaQty = Math.floor(Number(act.item.qty) || 0);
-          // Legacy queued stock intents may predate the UUID fix. Upgrade the persisted action once before validation/RPC.\n           var requestId = await ensureActionRequestId(act);
+          // Legacy queued stock intents may predate the UUID fix. Upgrade the persisted action once before validation/RPC.
+          var requestId = await ensureActionRequestId(act);
           if (!deltaQty || !/^[a-zA-Z0-9_\-]{1,64}$/.test(productId) ||
               !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
             throw new Error('Invalid stock intent');
