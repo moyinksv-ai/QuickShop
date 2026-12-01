@@ -1159,7 +1159,7 @@
         try {
           var productId = String(act.item.productId || '').slice(0, 64);
           var deltaQty = Math.floor(Number(act.item.qty) || 0);
-          var requestId = String(act.item.requestId || '');
+          // Legacy queued stock intents may predate the UUID fix. Upgrade the persisted action once before validation/RPC.\n           var requestId = await ensureActionRequestId(act);
           if (!deltaQty || !/^[a-zA-Z0-9_\-]{1,64}$/.test(productId) ||
               !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
             throw new Error('Invalid stock intent');
@@ -1192,7 +1192,7 @@
         try {
           var saleRequestId = String(saleAct.item && saleAct.item.requestId || '');
           if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saleRequestId)) {
-            saleRequestId = crypto.randomUUID();
+            saleRequestId = createDurableRequestId();
             saleAct.item = Object.assign({}, saleAct.item, { requestId: saleRequestId });
             await window.qsdb.setPendingRequestId(saleAct.id, saleRequestId);
           }
@@ -1234,7 +1234,7 @@
         try {
           var reverseRequestId = String(reverseAct.item && reverseAct.item.requestId || '');
           if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reverseRequestId)) {
-            reverseRequestId = crypto.randomUUID();
+            reverseRequestId = createDurableRequestId();
             reverseAct.item = Object.assign({}, reverseAct.item, { requestId: reverseRequestId });
             await window.qsdb.setPendingRequestId(reverseAct.id, reverseRequestId);
           }
