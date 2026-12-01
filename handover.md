@@ -1002,3 +1002,52 @@ A real client bug was found in the release candidate after reviewing the exact s
 A second protection was added at the cloud-pull boundary: successful stock/sale/product RPCs already return the authoritative `server_updated_at`. Product state now persists that value, and cloud reconciliation refuses to replace a local confirmed mutation with an older cloud `updated_at`. This protects the immediate post-sync pull from rolling a confirmed local server version backward.
 
 Release rule: do not merge PR #15 yet. Re-run the exact online/offline restock, sale, undo and product-edit acceptance tests, especially the immediate manual Sync Now / pull-to-refresh case, then the physical Android two-device and iPhone acceptance matrix.
+
+
+---
+
+## 2026-12-01 — Production PR #16 verification and sync rollback investigation
+
+### Production baseline (read-only verified)
+- Production release commit: `15b87edf4530c116756035a79b7d225eb1843ff1` (PR #16, squash merge).
+- `main` was verified identical to this production commit at the start of the follow-up investigation.
+- Vercel production deployment: `dpl_39QU3rKYrz2JtWMJCxJLDZQnEYQc`, READY, serving `quickshopper.vercel.app`.
+- App-shell cache namespace in the release: `qs-v2.1.11`; service worker registration uses `updateViaCache: 'none'`.
+- Supabase project: `wicpvvypqpaljuexmczi`.
+- Migration `fix_record_sale_stock_result_assignment` applied; migration history version `20261201114248`.
+- Live `qs_record_sale_v3(jsonb, uuid)` uses explicit typed assignment from `qs_apply_stock_delta_v3` result columns. Execute is granted to `authenticated`, not `anon` or `PUBLIC`.
+- No sale/product rows were altered by the verification work.
+
+### Post-release report and investigation findings
+The user reported that after accepting the app update, a sale still reverted after reload and product updating/editing displayed the generic “An unexpected error occurred. See console.” toast.
+
+Confirmed source defects:
+1. `appss.js` sales reconciliation preserved only local sales older than the 90-day cloud window, then replaced recent sales with cloud rows. It did not preserve queued `addSale` actions or suppress cloud rows with a queued `removeSale` action. A cloud pull could therefore remove an uncommitted sale from local state or resurrect a sale awaiting undo.
+2. `indexeddb_sync.js` stock sync had a literal backslash-n embedded in a line comment immediately before `var requestId = await ensureActionRequestId(act)`. The declaration was therefore part of the comment; a stock action could reach the RPC path with an undefined `requestId`. The old regression guard matched the declaration text without checking that it was executable code.
+
+Log evidence:
+- Repeated `22P02` errors (`invalid input syntax for type uuid`) and `400` calls to `qs_record_sale_v3` occurred before the migration was applied.
+- The available Supabase log window contained no corresponding post-migration sale RPC error. This does not prove the user's latest browser attempt reached the RPC.
+- The generic toast is emitted by the global `unhandledrejection` handler in `appss.js`; it is not a specific Supabase error message.
+- Vercel runtime error lookup returned no server runtime errors for the latest hour. This does not capture browser-side JavaScript exceptions on the user's phone. The exact client exception/stack remains unconfirmed.
+
+### Isolated follow-up branch (not production)
+- Branch: `fix/sync-reconciliation-rollback-2026-12-01`
+- Base: production `main` / `15b87edf4530c116756035a79b7d225eb1843ff1`
+- Changes on this branch:
+  - Added a pure sales reconciliation helper that retains queued `addSale` payloads (including recovery from the durable queue if local state lost the row), preserves historical local sales, and suppresses queued `removeSale` rows from cloud results.
+  - Restored the stock request-ID declaration as an executable statement.
+  - Added regression tests for both cases, including a runtime test of the sales reconciliation helper and a guard that checks the stock declaration is a standalone code line.
+- No production deployment, merge, database migration, or vendor-data mutation was performed for this branch.
+- The generic product-edit/update rejection still requires the exact browser-side exception stack before assigning a root cause. Do not label it fixed based only on the two confirmed source corrections.
+
+### Required validation before any merge
+1. Run the full regression suite and syntax checks against the branch.
+2. Inspect the Vercel preview and verify the exact branch assets are served.
+3. Test sale → successful sync → reload; ensure exactly one sale and the reduced quantity remain.
+4. Test undo sale → sync → reload; ensure the sale is not resurrected and stock is restored exactly once.
+5. Test existing-product edit → sync → reload and verify product/listing values.
+6. Test restock and stock adjustment → sync → reload; verify authoritative quantities.
+7. Confirm pending IndexedDB rows clear only after successful server acknowledgement; failed rows remain queued and visible.
+8. Verify offline queue, multi-device version checks, image Blobs, and marketplace/storefront freshness remain intact.
+9. Do not merge or apply another Supabase migration without explicit user approval.
