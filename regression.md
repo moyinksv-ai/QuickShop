@@ -793,3 +793,10 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 - Confirm no pending action is cleared on RPC failure.
 - Confirm local state does not get overwritten by a cloud pull while a mutation is still queued.
 - Do not merge or change production until all checks pass and the user explicitly approves.
+
+
+### Queue-write / cloud-reconciliation ordering
+- `addPendingChange` must register an in-flight queue write synchronously before awaiting IndexedDB open.
+- Before a push or cloud merge snapshots pending actions, it must wait for all queue writes already in flight, read the queue, and retry if a new write began during that read.
+- This protects mutations whose UI state changed immediately before the IndexedDB transaction was created.
+- Regression test simulates a queue write completing during the first snapshot read and verifies that reconciliation retries and sees the committed action.
