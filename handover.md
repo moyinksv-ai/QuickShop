@@ -1067,3 +1067,9 @@ Validation on the branch:
 - `node --check appss.js`, `node --check indexeddb_sync.js`, and `node --check inventory.js` passed.
 - Full `node --test --test-reporter=tap tests/regression-guards.test.js`: **90 tests passed, 0 failed**.
 - These are source/simulation tests, not a live vendor workflow test. A Vercel preview and controlled end-to-end test are still required.
+
+
+### PWA delivery requirement for this follow-up
+- Because this branch changes app-shell JS, it also bumps `sw.js` from `qs-v2.1.11` to `qs-v2.1.12`.
+- This is required to make the service-worker script change and reliably trigger an update check for already-installed clients after a future approved production release.
+- The cache namespace bump is included in the branch regression guard. The deployed production worker remains `qs-v2.1.11` until an approved merge/deployment.
