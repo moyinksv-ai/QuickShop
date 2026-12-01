@@ -1184,7 +1184,11 @@ function handleTouchEnd() {
         id: l.id, action: l.action, details: l.details, user: l.performed_by,
         ts: new Date(l.created_at).getTime()
       }));
-      const pendingChanges = (window.qsdb && await window.qsdb.getAllPending(user.id)) || [];
+      const pendingChanges = (window.qsdb && await (
+        typeof window.qsdb.getStablePending === 'function'
+          ? window.qsdb.getStablePending(user.id)
+          : window.qsdb.getAllPending(user.id)
+      )) || [];
       const pendingProductIds = new Set(
         pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' ||
           c.type === 'addStock' || c.type === 'adjustStock' || c.type === 'removeProduct')
