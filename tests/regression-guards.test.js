@@ -1416,7 +1416,7 @@ test('sale reversal request IDs are bound to one sale and use the stock RPC resu
 
 
 test('restock and sale/undo stock actions use durable UUID request IDs', () => {
-  const app = read('appss.js');
+  const app = appSource;
   assert(app.includes("requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID())"),
     'stock mutation paths must persist UUID request IDs instead of uid() text IDs');
   assert(!app.includes("item: { productId: productId, qty: qty, requestId: uid() }"),
