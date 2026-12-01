@@ -1500,3 +1500,53 @@ test('stock request ID upgrade is executable code, not swallowed by a comment', 
   assert.ok(declaration, 'stock intents must persist a valid UUID before the RPC');
   assert.match(declaration, /^\s*var requestId = await ensureActionRequestId\(act\);\s*$/);
 });
+
+
+test('cloud reconciliation waits for IndexedDB queue writes before taking its pending snapshot', async () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const start = source.indexOf('var pendingQueueWriteCount = 0;');
+  const end = source.indexOf('function schedulePendingSync()', start);
+  assert.ok(start >= 0 && end > start, 'queue-write barrier helpers must be present');
+  const vm = require('node:vm');
+  const sandbox = {
+    window: { qsdb: { getAllPending: async () => [] } },
+    setTimeout,
+    clearTimeout
+  };
+  vm.runInNewContext(
+    source.slice(start, end) +
+      '\nthis.getStablePendingActions = getStablePendingActions;' +
+      '\nthis.finishPendingQueueWrite = finishPendingQueueWrite;',
+    sandbox
+  );
+
+  let reads = 0;
+  sandbox.window.qsdb.getAllPending = async () => {
+    reads += 1;
+    if (reads === 1) {
+      // Simulate an addPendingChange that began before the first read but whose
+      // IndexedDB open/commit finishes while reconciliation is taking a snapshot.
+      sandbox.pendingQueueWriteCount = 1;
+      setTimeout(() => sandbox.finishPendingQueueWrite(), 0);
+      return [];
+    }
+    return [{ id: 42, type: 'addSale' }];
+  };
+
+  const result = await sandbox.getStablePendingActions('vendor-id');
+  assert.equal(reads, 2, 'the first snapshot must be retried after the in-flight write commits');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].type, 'addSale');
+});
+
+test('queue writes are registered before IndexedDB open and both sync paths use stable snapshots', () => {
+  const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const addStart = idbSource.indexOf('addPendingChange: async function (action) {');
+  const addEnd = idbSource.indexOf('getStablePending: getStablePendingActions', addStart);
+  const addPending = idbSource.slice(addStart, addEnd);
+  assert.ok(addPending.indexOf('pendingQueueWriteCount += 1') < addPending.indexOf('await getDb()'),
+    'queue writes must be visible to reconciliation before awaiting IndexedDB open');
+  assert.match(idbSource, /var allPending = await getStablePendingActions\(\)/);
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  assert.match(appSource, /typeof window\.qsdb\.getStablePending === 'function'/);
+});
