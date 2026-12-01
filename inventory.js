@@ -829,7 +829,7 @@
         addProductBtn.innerHTML = '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border:2px solid rgba(255,255,255,0.3);border-top-color:#fff;border-radius:50%;animation:spin 0.6s linear infinite;display:inline-block"></span> Saving…</span>';
 
         try {
-          let product, syncType;
+          let product, syncType, expectedUpdatedAt = null, _queuedLocalImageRefs = null;
           let _supersededLocalImageRefs = null;
           const canonicalId = selectedCanonicalId();
 
@@ -845,7 +845,7 @@
               toast('This product changed on another device. Your local changes are preserved; review the latest version before saving again.', 'warning');
               return;
             }
-            const expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
+            expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
               ? _existing.serverUpdatedAt : _existing.updatedAt);
             const patch = {
               name, barcode: barcode || null, price, cost, qty, category,
@@ -874,7 +874,7 @@
             // workspace. Without this snapshot, an offline image selected for a
             // brand-new product was shown locally but its queued mutation lost
             // the IndexedDB Blob reference, so the image could never reach Storage.
-            const _queuedLocalImageRefs = {
+            _queuedLocalImageRefs = {
               img1: _pendingLocalImageRefs.img1 || null,
               img2: _pendingLocalImageRefs.img2 || null
             };
