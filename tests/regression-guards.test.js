@@ -1457,3 +1457,46 @@ test('cloud pull cannot roll a confirmed product mutation back to an older serve
   assert(app.includes('A successful mutation is authoritative at the server timestamp returned'),
     'version barrier must be documented at the merge point');
 });
+
+
+test('pending sale additions survive pulls and pending sale removals are not resurrected', () => {
+  const source = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const start = source.indexOf('function mergeSalesWithPendingMutations(');
+  const end = source.indexOf('function initApp()', start);
+  assert.ok(start >= 0 && end > start, 'sales reconciliation helper must be present');
+  const vm = require('node:vm');
+  const sandbox = {};
+  vm.runInNewContext(
+    source.slice(start, end) + '\nthis.mergeSalesWithPendingMutations = mergeSalesWithPendingMutations;',
+    sandbox
+  );
+
+  const result = sandbox.mergeSalesWithPendingMutations(
+    [
+      { id: 'history', ts: 10 },
+      { id: 'undo-me', ts: 900 },
+      { id: 'stale-local', ts: 900 }
+    ],
+    [
+      { id: 'undo-me', ts: 900 },
+      { id: 'server-sale', ts: 950 }
+    ],
+    [
+      { type: 'addSale', item: { id: 'pending-sale', productId: 'p1', qty: 1, ts: 925 } },
+      { type: 'removeSale', item: { id: 'undo-me' } }
+    ],
+    100
+  );
+  const ids = JSON.parse(JSON.stringify(result)).map(sale => sale.id).sort();
+  assert.deepEqual(ids, ['history', 'pending-sale', 'server-sale']);
+});
+
+test('stock request ID upgrade is executable code, not swallowed by a comment', () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const start = source.indexOf('for (var si = 0; si < stockSerial.length');
+  const end = source.indexOf('for (var sai = 0; sai < saleIntentSerial.length', start);
+  const stockLines = source.slice(start, end).split('\n');
+  const declaration = stockLines.find(line => line.includes('var requestId = await ensureActionRequestId(act)'));
+  assert.ok(declaration, 'stock intents must persist a valid UUID before the RPC');
+  assert.match(declaration, /^\\s*var requestId = await ensureActionRequestId\\(act\\);\\s*$/);
+});
