@@ -369,6 +369,16 @@ test('referral payout dashboard reports database permission failures accurately 
   assert.match(migration, /GRANT SELECT ON TABLE public\.referral_payout_batches TO authenticated/i);
 });
  
+test('sale RPC assigns stock result by returned columns, not mutation rowtype', () => {
+  const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261201114000_fix_record_sale_stock_result_assignment.sql'), 'utf8');
+  assert.match(migration, /v_resulting_qty integer/);
+  assert.match(migration, /v_server_updated_at timestamptz/);
+  assert.match(migration, /select stock\.resulting_qty, stock\.server_updated_at/);
+  assert.match(migration, /into v_resulting_qty, v_server_updated_at/);
+  assert.doesNotMatch(migration, /v_stock public\.product_stock_mutations_v3%rowtype/);
+  assert.doesNotMatch(migration, /select \* into v_stock/);
+});
+ 
 test('admin referral payout dashboard prioritizes active stores and provides independent queue filters', () => {
   assert.match(adminHtml, /id="payout-section"/);
   assert.match(adminHtml, /id="payout-view-filter"/);
