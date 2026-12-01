@@ -53,6 +53,40 @@ function waitForSupabaseReady(timeoutMs = 3000) {
   });
 }
 
+function mergeSalesWithPendingMutations(localSales, cloudSales, pendingChanges, cutoff) {
+  const actions = Array.isArray(pendingChanges) ? pendingChanges : [];
+  const pendingSaleDeletes = new Set(actions
+    .filter(action => action && action.type === 'removeSale' && action.item && action.item.id != null)
+    .map(action => String(action.item.id)));
+  const pendingSaleAdds = actions
+    .filter(action => action && action.type === 'addSale' && action.item && action.item.id != null)
+    .map(action => action.item);
+  const merged = new Map();
+
+  // Keep historical local rows, plus any recent sale whose durable add intent
+  // is still queued. The queue item is also the recovery source if a concurrent
+  // cloud pull already removed that sale from local state.
+  (Array.isArray(localSales) ? localSales : []).forEach(sale => {
+    if (!sale || sale.id == null) return;
+    const id = String(sale.id);
+    if (pendingSaleDeletes.has(id)) return;
+    if (Number(sale.ts) < cutoff) merged.set(id, sale);
+  });
+  pendingSaleAdds.forEach(sale => {
+    const id = String(sale.id);
+    if (!pendingSaleDeletes.has(id)) merged.set(id, Object.assign({}, sale, { id }));
+  });
+
+  // A pending undo/delete must win over a stale cloud row until its server
+  // reversal is confirmed. Otherwise the next pull resurrects the sale.
+  (Array.isArray(cloudSales) ? cloudSales : []).forEach(sale => {
+    if (!sale || sale.id == null) return;
+    const id = String(sale.id);
+    if (!pendingSaleDeletes.has(id)) merged.set(id, sale);
+  });
+  return Array.from(merged.values());
+}
+
 function initApp() {
   'use strict';
 
@@ -1182,11 +1216,9 @@ function handleTouchEnd() {
       // Sales merge: cloud returns only the last 90 days. Preserve local sales
       // outside that window — they are valid for historical reports and exports.
       const salesCutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
-      const salesMap = new Map(
-        (state.sales || []).filter(s => s.ts < salesCutoff).map(s => [s.id, s])
+      state.sales = mergeSalesWithPendingMutations(
+        state.sales, cloudSales, pendingChanges, salesCutoff
       );
-      cloudSales.forEach(s => salesMap.set(s.id, s));
-      state.sales = Array.from(salesMap.values());
       // Pending note mutations take precedence over cloud rows. A pull racing an
       // offline edit must not replace its local draft before compare-and-set.
       const pendingNoteIds = new Set(pendingChanges
