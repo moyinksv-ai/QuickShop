@@ -1498,5 +1498,5 @@ test('stock request ID upgrade is executable code, not swallowed by a comment', 
   const stockLines = source.slice(start, end).split('\n');
   const declaration = stockLines.find(line => line.includes('var requestId = await ensureActionRequestId(act)'));
   assert.ok(declaration, 'stock intents must persist a valid UUID before the RPC');
-  assert.match(declaration, /^\\s*var requestId = await ensureActionRequestId\\(act\\);\\s*$/);
+  assert.match(declaration, /^\s*var requestId = await ensureActionRequestId\(act\);\s*$/);
 });
