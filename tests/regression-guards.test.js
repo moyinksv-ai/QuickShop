@@ -369,6 +369,16 @@ test('referral payout dashboard reports database permission failures accurately 
   assert.match(migration, /GRANT SELECT ON TABLE public\.referral_payout_batches TO authenticated/i);
 });
  
+test('sale RPC assigns stock result by returned columns, not mutation rowtype', () => {
+  const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261201114000_fix_record_sale_stock_result_assignment.sql'), 'utf8');
+  assert.match(migration, /v_resulting_qty integer/);
+  assert.match(migration, /v_server_updated_at timestamptz/);
+  assert.match(migration, /select stock\.resulting_qty, stock\.server_updated_at/);
+  assert.match(migration, /into v_resulting_qty, v_server_updated_at/);
+  assert.doesNotMatch(migration, /v_stock public\.product_stock_mutations_v3%rowtype/);
+  assert.doesNotMatch(migration, /select \* into v_stock/);
+});
+ 
 test('admin referral payout dashboard prioritizes active stores and provides independent queue filters', () => {
   assert.match(adminHtml, /id="payout-section"/);
   assert.match(adminHtml, /id="payout-view-filter"/);
@@ -847,8 +857,8 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.match(swSource, /credentials: 'same-origin'/);
   assert.match(swSource, /await self\.skipWaiting\(\)/,
     'the worker may activate only after all required assets have been fetched and cached');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.10'/,
-    'keep the existing app-shell cache identity so old offline entries remain available');
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.11'/,
+    'use a new app-shell cache identity for each release so old and new static JS cannot be mixed');
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
   assert.match(swSource, /if \(!assetResponse \|\| !assetResponse\.ok \|\| assetResponse\.type === 'opaque'\)/);
@@ -860,6 +870,8 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.ok(swSource.indexOf('for (var assetUrl of assetUrls)') < swSource.indexOf('var cache = await caches.open(CACHE_NAME)'),
     'do not mutate the old app-shell cache until every network asset has passed validation');
 
+  assert.match(initSource, /navigator\.serviceWorker\.register\('sw\.js', \{ updateViaCache: 'none' \}\)/,
+    'service-worker script checks must bypass the browser HTTP cache');
   assert.match(initSource, /navigator\.serviceWorker\.addEventListener\('controllerchange'/);
   assert.match(initSource, /showUpdateBanner\(\)/);
   assert.doesNotMatch(initSource, /QS_REFRESH_APP_SHELL|new MessageChannel\(\)/,
@@ -918,8 +930,8 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.10'); return cache; },
-      keys: async () => ['qs-v2.1.10', 'qs-images-v4.0', 'qs-market-v2.1'],
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.11'); return cache; },
+      keys: async () => ['qs-v2.1.11', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };
     const fakeFetch = async (request) => {
@@ -972,6 +984,12 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
 test('offline sync actions are vendor-scoped and concurrent callers share the real result', () => {
   const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
   assert.match(idbSource, /storedAction\.userId = ownerId/);
+  const addPendingStart = idbSource.indexOf('addPendingChange: async function (action) {');
+  const addPendingEnd = idbSource.indexOf('getAllPending: async function (userId)', addPendingStart);
+  const addPending = idbSource.slice(addPendingStart, addPendingEnd);
+  assert.ok(addPending.indexOf('resolve(addedId)') > addPending.indexOf('tx.oncomplete'),
+    'a queued mutation must not resolve before its IndexedDB transaction commits');
+
   assert.match(idbSource, /getAllPending: async function \(userId\)/);
   assert.match(idbSource, /action\.userId === userId/);
   assert.match(idbSource, /function legacyActionMatchesCurrentState/);
@@ -979,7 +997,10 @@ test('offline sync actions are vendor-scoped and concurrent callers share the re
   assert.match(idbSource, /async function claimLegacyDeleteActions\(legacyActions, supabase, userId\)/);
   assert.match(idbSource, /\.eq\('user_id', userId\)\.in\('id', ids\)/,
     'legacy delete actions may be claimed only after a user-scoped ownership query');
-  assert.match(idbSource, /failedBatches\.push\('unassigned-pending'\)/);
+  assert.doesNotMatch(idbSource, /failedBatches\.push\('unassigned-pending'\)/,
+    'unowned legacy rows must never fail current-account sync');
+  assert.match(idbSource, /warning: 'unassigned-pending'/,
+    'unowned legacy rows must remain quarantined without turning an otherwise successful sync into a failure');
   assert.match(idbSource, /var syncInFlightPromise = null/);
   assert.match(idbSource, /return syncInFlightPromise/);
   assert.match(idbSource, /syncAgainRequested = true/);
@@ -1069,6 +1090,8 @@ test('Android image preparation prefers Blob URLs over FileReader data URLs', ()
   assert.match(source, /URL\.createObjectURL\(file\)/);
   assert.match(source, /URL\.revokeObjectURL\(objectUrl\)/);
   assert.ok(source.indexOf('URL.createObjectURL(file)') < source.indexOf('new FileReader()'));
+  assert.match(source, /createImageBitmap\(file\)/,
+    'mobile image preparation should use a direct Blob decoder before the Image/FileReader fallback');
 });
 
 

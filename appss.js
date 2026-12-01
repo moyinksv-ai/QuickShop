@@ -291,44 +291,51 @@ function initApp() {
   function compressImage(file, maxWidth = 1024, quality = 0.7) {
     return new Promise((resolve, reject) => {
       if (!file) return reject(new Error('No image file was selected.'));
-      // Android document providers can intermittently fail while FileReader
-      // copies a picked file into a large base64 data URL. Prefer a Blob URL:
-      // it lets the browser decode the selected File directly without that copy.
-      const img = new Image();
-      let objectUrl = null;
       let settled = false;
+      let objectUrl = null;
+
       const cleanup = () => {
         if (objectUrl) {
           try { URL.revokeObjectURL(objectUrl); } catch (_) {}
           objectUrl = null;
         }
       };
+
       const fail = (message) => {
         if (settled) return;
         settled = true;
         cleanup();
         reject(new Error(message));
       };
-      img.onerror = () => fail(
-        'The selected image could not be opened. Please choose a JPG, PNG or WebP image and try again.'
-      );
-      img.onload = () => {
-        if (settled) return;
-        cleanup();
+
+      const finishFromSource = (source, closeSource) => {
+        if (settled) {
+          if (closeSource && source && typeof source.close === 'function') {
+            try { source.close(); } catch (_) {}
+          }
+          return;
+        }
         try {
-          let width = img.naturalWidth || img.width;
-          let height = img.naturalHeight || img.height;
+          let width = source.naturalWidth || source.width;
+          let height = source.naturalHeight || source.height;
           if (!width || !height) return fail('The selected image has invalid dimensions.');
           if (width > maxWidth) {
             height = Math.round(height * (maxWidth / width));
             width = maxWidth;
           }
+
           const canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           if (!ctx) return fail('Image preparation is unavailable in this browser.');
-          ctx.drawImage(img, 0, 0, width, height);
+
+          ctx.drawImage(source, 0, 0, width, height);
+          if (closeSource && typeof source.close === 'function') {
+            try { source.close(); } catch (_) {}
+          }
+          cleanup();
+
           canvas.toBlob((blob) => {
             if (settled) return;
             if (blob && blob.size > 0) {
@@ -343,19 +350,43 @@ function initApp() {
         }
       };
 
-      try {
-        if (window.URL && typeof URL.createObjectURL === 'function') {
-          objectUrl = URL.createObjectURL(file);
-          img.src = objectUrl;
-          return;
+      // Prefer a Blob URL for the established Image-element fallback; if that
+      // decoder cannot open the provider's Blob, the direct bitmap decoder above
+      // has already had its chance.
+      const loadViaImageElement = () => {
+        const img = new Image();
+        img.onerror = () => fail(
+          'The selected image could not be opened. Please choose a JPG, PNG or WebP image and try again.'
+        );
+        img.onload = () => finishFromSource(img, false);
+
+        try {
+          if (window.URL && typeof URL.createObjectURL === 'function') {
+            objectUrl = URL.createObjectURL(file);
+            img.src = objectUrl;
+            return;
+          }
+          const reader = new FileReader();
+          reader.onerror = () => fail('The selected image could not be read from this device.');
+          reader.onload = (event) => { img.src = event.target.result; };
+          reader.readAsDataURL(file);
+        } catch (_) {
+          fail('The selected image could not be opened from this device. Please select it again.');
         }
-        // Compatibility fallback for browsers without Blob URL support.
-        const reader = new FileReader();
-        reader.onerror = () => fail('The selected image could not be read from this device.');
-        reader.onload = (event) => { img.src = event.target.result; };
-        reader.readAsDataURL(file);
-      } catch (_) {
-        fail('The selected image could not be opened from this device. Please select it again.');
+      };
+
+      // Some Android/iOS file providers expose a perfectly valid Blob/File
+      // that the HTMLImageElement path fails to decode. createImageBitmap()
+      // gives the browser's image decoder the Blob directly. If it cannot
+      // decode this format, keep the established Image/FileReader fallback.
+      if (typeof createImageBitmap === 'function') {
+        createImageBitmap(file).then((bitmap) => {
+          finishFromSource(bitmap, true);
+        }).catch(() => {
+          loadViaImageElement();
+        });
+      } else {
+        loadViaImageElement();
       }
     });
   }
@@ -3000,7 +3031,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           const pushOk = !pushResult || pushResult.ok !== false;
           const pullOk = !syncResult || syncResult.pullOk !== false;
           if (pushOk && pullOk) {
-            toast('Sync complete — catalog is now live', 'success');
+            if (pushResult && pushResult.unassignedPending) {
+              toast('Sync complete — catalog is live. ' + pushResult.unassignedPending +
+                ' older unassigned change(s) were preserved safely.', 'info', 5000);
+            } else {
+              toast('Sync complete — catalog is now live', 'success');
+            }
           } else {
             const reasons = [];
             if (pushResult && pushResult.failedBatches && pushResult.failedBatches.length) reasons.push(pushResult.failedBatches.join(', '));

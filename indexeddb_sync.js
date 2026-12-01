@@ -389,19 +389,32 @@
         var tx = db.transaction([STORE_NAME], 'readwrite');
         var store = tx.objectStore(STORE_NAME);
         var req = store.add(storedAction);
+        var addedId = null;
         req.onsuccess = function () {
+          addedId = req.result;
           // If a vendor edits while a push is already running, the active batch
           // may have taken its snapshot before this row existed. Request one more
           // pass after that batch settles so the new action is not stranded.
           if (isSyncing) syncAgainRequested = true;
-          resolve(req.result);
         };
-        req.onerror   = function (ev) {
+        req.onerror = function (ev) {
           console.error('[qsdb] addPendingChange failed:', ev.target.error);
           reject(ev.target.error);
         };
         tx.oncomplete = function () {
+          // Do not resolve on request success: another IDB reader must not be
+          // able to observe the UI mutation before this queue row is committed.
+          // Cloud reconciliation takes its pending-product snapshot after this
+          // await, so a pull already in progress can still protect this product.
           if (navigator.onLine) schedulePendingSync();
+          resolve(addedId);
+        };
+        tx.onerror = function (ev) {
+          console.error('[qsdb] addPendingChange transaction failed:', ev.target.error);
+          reject(ev.target.error || new Error('Pending change transaction failed.'));
+        };
+        tx.onabort = function () {
+          reject(new Error('Pending change transaction was aborted.'));
         };
       });
     },
@@ -665,10 +678,14 @@
       var unassignedPending = legacyPending.length - claimedLegacy.length;
       if (!pending.length) {
         if (unassignedPending > 0) {
-          failedBatches.push('unassigned-pending');
+          // These rows predate durable queue ownership. They remain quarantined
+          // because ownership cannot be proven, but they are not current-account
+          // writes and therefore must not make a successful sync look failed.
+          log('No current-account pending actions. Preserving ' + unassignedPending +
+            ' unassigned legacy queue row(s) without sending them.');
           isSyncing = false;
-          return { ok: false, skipped: true, reason: 'unassigned-pending',
-            failedBatches: failedBatches, unassignedPending: unassignedPending };
+          return { ok: true, skipped: true, reason: 'nothing-pending',
+            warning: 'unassigned-pending', unassignedPending: unassignedPending };
         }
         log('Nothing pending for this account. Other vendors\' queued actions are untouched.');
         isSyncing = false;
@@ -1276,9 +1293,9 @@
       }
 
       var deferred = pending.length - invalidActIds.length - doneActIds.length;
-      if (unassignedPending > 0 && failedBatches.indexOf('unassigned-pending') === -1) {
-        failedBatches.push('unassigned-pending');
-      }
+      // Unassigned legacy rows remain quarantined and visible as a warning,
+      // never as a failure of current-account mutations. Current-account work
+      // must be judged only by its own mutation results.
       log('Sync done. Done:', doneActIds.length, '/ Total:', pending.length, '/ Deferred:', deferred,
           '/ Unassigned legacy:', unassignedPending);
 
