@@ -1051,3 +1051,19 @@ Log evidence:
 7. Confirm pending IndexedDB rows clear only after successful server acknowledgement; failed rows remain queued and visible.
 8. Verify offline queue, multi-device version checks, image Blobs, and marketplace/storefront freshness remain intact.
 9. Do not merge or apply another Supabase migration without explicit user approval.
+
+
+### Follow-up: queue-write / reconciliation race closed on the investigation branch
+A deeper timing gap was found in the PR #16 boundary: UI mutation handlers can change local state, then `addPendingChange` awaits `getDb()` before it even opens the IndexedDB write transaction. A cloud pull already in progress could therefore take its pending-action snapshot before the new row existed.
+
+The investigation branch now:
+- Registers each pending queue write synchronously before awaiting IndexedDB open.
+- Exposes a wait barrier and a stable pending-action snapshot helper. The helper waits for in-flight queue writes, reads the queue, and retries if another write began during that read.
+- Uses stable snapshots in both the queue push path and the cloud reconciliation path before deciding which local records are protected.
+- Retains the separate sales merge protection for queued sale additions and removals.
+- Fixes the stock request-ID declaration that was accidentally inside a comment.
+
+Validation on the branch:
+- `node --check appss.js`, `node --check indexeddb_sync.js`, and `node --check inventory.js` passed.
+- Full `node --test --test-reporter=tap tests/regression-guards.test.js`: **90 tests passed, 0 failed**.
+- These are source/simulation tests, not a live vendor workflow test. A Vercel preview and controlled end-to-end test are still required.
