@@ -805,3 +805,9 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 ### PWA release delivery
 - Every app-shell code release must change the service-worker script/cache namespace. For this follow-up, the expected next namespace is `qs-v2.1.12`.
 - Regression tests must assert the exact cache namespace and the update registration path so a source-only change cannot ship without triggering installed-client update detection.
+
+
+### Product add/edit handler scope
+- Any value produced in the add/edit conditional branches and read by the shared queue-building block must be declared in the enclosing async handler scope.
+- Guard specifically that `expectedUpdatedAt` and `_queuedLocalImageRefs` are outer-scope `let` bindings, not branch-local `const` declarations.
+- This prevents `ReferenceError` before the durable `addPendingChange` call.
