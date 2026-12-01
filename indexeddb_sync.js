@@ -1293,9 +1293,9 @@
       }
 
       var deferred = pending.length - invalidActIds.length - doneActIds.length;
-      if (unassignedPending > 0 && failedBatches.indexOf('unassigned-pending') === -1) {
-        failedBatches.push('unassigned-pending');
-      }
+      // Unassigned legacy rows remain quarantined and visible as a warning,
+      // never as a failure of current-account mutations. Current-account work
+      // must be judged only by its own mutation results.
       log('Sync done. Done:', doneActIds.length, '/ Total:', pending.length, '/ Deferred:', deferred,
           '/ Unassigned legacy:', unassignedPending);
 
