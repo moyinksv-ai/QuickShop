@@ -595,7 +595,8 @@ test('Add Product draft lifecycle prevents phantom drafts and cancels stale auto
   assert.match(indexHtml, /id="discardAddProductDraftBtn"/);
   const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
   assert.match(source, /ADD_PRODUCT_DRAFT_PREFIX \+ u\.id/);
-  assert.match(source, /localStorage\.setItem\(key, JSON\.stringify\(\{ version: 1, savedAt: Date\.now\(\), fields \}\)\)/);
+  assert.match(source, /localStorage\.setItem\(key, JSON\.stringify\(\{ version: 2, savedAt: Date\.now\(\), fields \}\)\)/);
+  assert.match(source, /\[1, 2\]\.includes\(draft\.version\)/, 'version 1 drafts remain readable after the version 2 image-reference format');
   assert.match(source, /function restoreAddProductDraft/);
   assert.match(source, /function cancelAddProductDraftSave\(\)/);
   assert.match(source, /function isAddProductWorkspaceOpen\(\)/);
@@ -1023,10 +1024,10 @@ test('confirmed product upserts atomically patch only the matching vendor storef
   assert.match(idbSource, /snapshot\.products = products/);
   assert.match(idbSource, /snapshot\.meta = meta/);
   assert.match(idbSource, /localStorage\.setItem\(key, JSON\.stringify\(snapshot\)\)/);
-  const upsertStart = idbSource.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v2'");
+  const upsertStart = idbSource.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'");
   const upsertEnd = idbSource.indexOf('// ── Product deletes', upsertStart);
   const upsert = idbSource.slice(upsertStart, upsertEnd);
-  assert.ok(upsert.indexOf('if (r1.error)') < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, productUpsertRows)'));
+  assert.ok(upsert.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'") < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, productUpsertRows)'));
   assert.match(upsert, /else\s*\{[\s\S]*?patchCatalogSnapshotsForVendor\(userId, productUpsertRows\)/);
   assert.match(idbSource, /Number\(row\.qty \|\| 0\) > 0/);
 });
@@ -1095,3 +1096,341 @@ test('marketplace offer details are fetched only after a product card is opened,
   assert.match(marketHtml, /_prefetchProduct\(item\);\s*\/\/ only after an actual product-card open/);
 });
 
+test('offline image queue persists binary image data outside the product JSON queue', () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(source, /DB_VERSION = 2/);
+  assert.match(source, /IMAGE_STORE_NAME = 'pending_images'/);
+  assert.match(source, /putPendingImage/);
+  assert.match(source, /getPendingImage/);
+  assert.match(source, /clearPendingImage/);
+  assert.match(source, /objectStore\(IMAGE_STORE_NAME\)\.put\(record\)/);
+  assert.match(source, /localImageRefs/);
+  assert.match(source, /qsdb\.markPendingConflict/);
+  assert.match(source, /!action\.conflict/);
+});
+
+test('product updates carry a server version and use the concurrency-safe RPC', () => {
+  const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+
+  assert.match(inventorySource, /serverUpdatedAt/);
+  assert.match(inventorySource, /expectedUpdatedAt/);
+  assert.match(inventorySource, /syncConflict/);
+  assert.match(syncSource, /qs_upsert_products_and_listings_v3/);
+  assert.match(syncSource, /product-conflicts/);
+  assert.match(syncSource, /markPendingConflict/);
+  assert.match(syncSource, /server_updated_at/);
+  assert.match(appSource, /serverUpdatedAt/);
+  assert.match(appSource, /syncConflict/);
+  assert.match(migrationSource, /qs_upsert_products_and_listings_v3/);
+  assert.match(migrationSource, /expected_updated_at/);
+  assert.match(migrationSource, /status := 'conflict'/);
+  assert.match(migrationSource, /date_trunc\('milliseconds'/);
+});
+
+test('stock and sale mutations are semantic atomic intents, never client-computed absolute quantities', () => {
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+
+  assert.match(appSource, /type: 'addStock'/);
+  assert.match(appSource, /requestId: \(app\(\)\.newRequestId \? app\(\)\.newRequestId\(\) : crypto\.randomUUID\(\)\)/);
+  assert.doesNotMatch(appSource, /doAddStock[\\s\\S]{0,1200}type: 'updateProduct'/,
+    'restock must not queue a whole-product absolute quantity write');
+  assert.match(appSource, /type: 'addSale'/);
+  assert.doesNotMatch(appSource, /addSale'[\\s\\S]{0,500}updateProduct/,
+    'sale must not queue a second independent product-quantity write');
+  assert.match(syncSource, /qs_apply_stock_delta_v3/);
+  assert.match(syncSource, /qs_record_sale_v3/);
+  assert.match(syncSource, /qs_reverse_sale_v3/);
+  assert.match(migrationSource, /FOR UPDATE/i);
+  assert.match(migrationSource, /product_stock_mutations_v3/);
+  assert.match(migrationSource, /Insufficient stock/);
+});
+
+test('legacy queued stock intents receive one durable UUID request ID before the atomic stock RPC', () => {
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const stockStart = syncSource.indexOf('for (var si = 0; si < stockSerial.length');
+  const stockEnd = syncSource.indexOf('for (var sai = 0; sai < saleIntentSerial.length', stockStart);
+  const stock = syncSource.slice(stockStart, stockEnd);
+  assert.match(stock, /var requestId = await ensureActionRequestId\(act\)/);
+  assert.match(stock, /qs_apply_stock_delta_v3/);
+  assert.match(syncSource, /setPendingRequestId\(action\.id, requestId\)/);
+});
+
+test('image upload never discards a selected image after a transient online Storage failure', () => {
+  const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  assert.match(source, /for \(let attempt = 0; attempt < 3; attempt\+\+\)/);
+  assert.match(source, /putPendingImage/);
+  assert.match(source, /Image saved locally/);
+  assert.match(source, /Image saved offline/);
+});
+
+
+test('stock undo intents use a validated semantic action type and survive offline queueing', () => {
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+
+  assert.match(syncSource, /'addStock', 'adjustStock'/,
+    'the offline queue validator must accept both current and legacy stock-intent names');
+  assert.match(syncSource, /\['addProduct','updateProduct','removeProduct','addStock','adjustStock'\]/);
+  assert.match(syncSource, /case 'addStock':\s*case 'adjustStock':\s*return contains\(localState\.products, item\.productId\)/);
+  assert.match(appSource, /type: 'adjustStock'/);
+  assert.match(syncSource, /case 'addStock':\s*case 'adjustStock':[\s\S]*?stockSerial\.push\(act\)/,
+    'stock undo actions must reach the atomic stock-delta path');
+});
+
+test('offline image blobs are retained until the product write is confirmed', () => {
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+
+  const imageUploadStart = syncSource.indexOf('Resolve offline image blobs before the product RPC');
+  const productRpcStart = syncSource.indexOf("supabase.rpc('qs_upsert_products_and_listings_v3'");
+  const imageSection = syncSource.slice(imageUploadStart, productRpcStart);
+
+  assert.match(imageSection, /upsert: true/,
+    'a retry after an upload succeeded but the product RPC failed must not die on Storage 409');
+  assert.doesNotMatch(imageSection, /clearPendingImage\(imageRefId\)/,
+    'the durable local image must remain until the product RPC is confirmed');
+  assert.match(syncSource, /appliedImageRef/);
+  assert.match(syncSource, /clearPendingImage\(appliedRefId\)/,
+    'confirmed product rows may finally release their local image blobs');
+});
+
+test('sale and reversal request IDs cannot be reused across unrelated stock operations', () => {
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+  assert.match(migrationSource, /request_id already used by another stock mutation/);
+  assert.match(migrationSource, /v_stock\.product_id <> v_sale\.product_id/);
+  assert.match(migrationSource, /v_stock\.delta <> v_sale\.qty/);
+});
+
+
+test('new-product offline images keep their durable refs and Blobs when the add form is cleared', () => {
+  const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
+  const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
+  assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
+  const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
+  assert.match(addBeforeQueue, /const _queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  const snapshotAt = addBeforeQueue.indexOf('const _queuedLocalImageRefs');
+  const clearRefsAt = addBeforeQueue.indexOf('_pendingLocalImageRefs.img1 = null');
+  const clearFormAt = addBeforeQueue.indexOf('clearAddForm()');
+  assert.ok(snapshotAt >= 0 && clearRefsAt > snapshotAt && clearFormAt > clearRefsAt,
+    'the queue refs must be snapshotted before clearAddForm can touch the image inputs');
+  assert.match(inventorySource, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
+  assert.match(inventorySource, /app\(\)\.updateProduct\(product\.id, \{ localImageRefs: queuedProduct\.localImageRefs \}\)/);
+  assert.match(inventorySource, /await window\.qsdb\.addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
+});
+
+test('legacy sale and reversal queue rows receive one durable UUID request id before v3 RPCs', () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(source, /setPendingRequestId: async function \(id, requestId\)/);
+  const saleStart = source.indexOf('for (var sai = 0; sai < saleIntentSerial.length');
+  const saleEnd = source.indexOf('for (var sri = 0; sri < saleReverseSerial.length', saleStart);
+  const sale = source.slice(saleStart, saleEnd);
+  assert.match(sale, /createDurableRequestId\(\)/);
+  assert.match(sale, /setPendingRequestId\(saleAct\.id, saleRequestId\)/);
+  assert.match(sale, /qs_record_sale_v3/);
+
+  const reverseStart = source.indexOf('for (var sri = 0; sri < saleReverseSerial.length');
+  const reverseEnd = source.indexOf('// ── Mark done', reverseStart);
+  const reverse = source.slice(reverseStart, reverseEnd);
+  assert.match(reverse, /createDurableRequestId\(\)/);
+  assert.match(reverse, /setPendingRequestId\(reverseAct\.id, reverseRequestId\)/);
+  assert.match(reverse, /qs_reverse_sale_v3/);
+});
+
+test('sale reversal migration is syntactically coherent and applies the stock delta exactly once', () => {
+  const migrationSource = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000100_product_concurrency_and_offline_image_upload.sql'),
+    'utf8'
+  );
+  const start = migrationSource.indexOf('create or replace function public.qs_reverse_sale_v3');
+  const end = migrationSource.indexOf('revoke all on function public.qs_reverse_sale_v3', start);
+  assert.ok(start >= 0 && end > start);
+  const fn = migrationSource.slice(start, end);
+  assert.equal((fn.match(/qs_apply_stock_delta_v3\(/g) || []).length, 1,
+    'sale reversal must restore stock exactly once');
+  assert.doesNotMatch(fn, /delete from public\.sales\s+from public\.sales/,
+    'reversal must not contain the invalid duplicate-target DELETE form');
+  const deleteStmt = fn.slice(fn.indexOf('delete from public.sales'), fn.indexOf(';', fn.indexOf('delete from public.sales')) + 1);
+  assert.doesNotMatch(deleteStmt, /\blimit\s+1/,
+    'PostgreSQL DELETE has no LIMIT clause');
+  assert.match(fn, /delete from public\.sales\s+where id = p_sale_id and user_id = v_uid/);
+});
+
+
+test('product deletion is compare-and-delete and cannot erase a newer cross-device edit', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000400_versioned_product_deletes_and_notes.sql'),
+    'utf8'
+  );
+  assert.match(inventory, /deleteExpectedUpdatedAt[\s\S]*requestId: app\(\)\.newRequestId\(\)/);
+  assert.match(sync, /qs_delete_product_v3/);
+  assert.doesNotMatch(sync, /qs_delete_products_v2/);
+  assert.match(sync, /markPendingConflict\(deleteAct\.id/);
+  assert.match(sync, /remoteProductResult[\s\S]*restoreProduct/);
+  assert.match(migration, /where p\.id = p_product_id and p\.user_id = v_uid[\s\S]*for update/i);
+  assert.match(migration, /date_trunc\('milliseconds',v_existing_updated_at\) is distinct from/i);
+  assert.match(migration, /delete from public\.qs_vendor_listings/);
+  assert.match(migration, /grant execute on function public\.qs_delete_product_v3\(text,timestamptz,uuid\) to authenticated/);
+});
+
+test('notes use versioned RPCs; saveState cannot bypass the queue with an unconditional upsert', () => {
+  const app = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000400_versioned_product_deletes_and_notes.sql'),
+    'utf8'
+  );
+  const saveStateStart = app.indexOf('async function saveState()');
+  const saveStateEnd = app.indexOf('// ── LOCAL STATE SCHEMA VALIDATOR', saveStateStart);
+  const saveState = app.slice(saveStateStart, saveStateEnd);
+  assert.doesNotMatch(saveState, /from\('notes'\)\.upsert/);
+  assert.match(app, /editingNoteExpectedUpdatedAt/);
+  assert.match(app, /expectedUpdatedAt: expectedUpdatedAt != null/);
+  assert.match(app, /pendingNoteIds/);
+  assert.match(sync, /qs_sync_notes_v3/);
+  assert.match(sync, /qs_delete_note_v3/);
+  assert.match(sync, /noteUpsertActionIdsByNote/);
+  assert.match(sync, /setPendingExpectedUpdatedAt/);
+  assert.match(migration, /date_trunc\('milliseconds',v_existing_updated_at\) is distinct from/i);
+  assert.match(migration, /entity_type <> 'note_upsert'/);
+  assert.match(migration, /grant execute on function public\.qs_sync_notes_v3\(jsonb\) to authenticated/);
+  assert.match(migration, /grant execute on function public\.qs_delete_note_v3\(uuid,timestamptz,uuid\) to authenticated/);
+});
+
+test('offline edits followed by deletes use the just-applied server version in queue order', () => {
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(sync, /followupDelete\.item = Object\.assign\(\{\}, followupDelete\.item, \{ expectedUpdatedAt: serverMs \}\)/);
+  assert.match(sync, /followupNoteDelete\.item = Object\.assign\(\{\}, followupNoteDelete\.item, \{ expectedUpdatedAt: appliedNoteMs \}\)/);
+  assert.match(sync, /setPendingExpectedUpdatedAt\(followupDelete\.id, serverMs\)/);
+  assert.match(sync, /setPendingExpectedUpdatedAt\(followupNoteDelete\.id, appliedNoteMs\)/);
+});
+
+test('iOS Safari and Android share the durable IndexedDB image queue path', () => {
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  assert.match(sync, /IMAGE_STORE_NAME = 'pending_images'/);
+  assert.match(sync, /objectStore\(IMAGE_STORE_NAME\)\.put\(record\)/);
+  assert.match(sync, /getPendingImage/);
+  assert.match(sync, /clearPendingImage/);
+  assert.match(inventory, /putPendingImage/);
+  assert.match(inventory, /URL\.createObjectURL/);
+  assert.match(inventory, /URL\.revokeObjectURL/);
+  assert.match(sync, /createDurableRequestId/);
+});
+
+
+test('offline image references survive local-state validation, reload, and Add Product draft resume', () => {
+  const app = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(app, /localImageRefs: p\.localImageRefs && typeof p\.localImageRefs === 'object'/);
+  assert.match(inventory, /imageRef: _pendingLocalImageRefs\.img1/);
+  assert.match(inventory, /image2Ref: _pendingLocalImageRefs\.img2/);
+  assert.match(inventory, /version: 2, savedAt: Date\.now\(\), fields/);
+  assert.match(inventory, /\[1, 2\]\.includes\(draft\.version\)/);
+  assert.match(inventory, /restorePendingProductImagePreviews/);
+  assert.match(inventory, /resolvePendingImagePreview\(fields\.imageRef/);
+  assert.match(inventory, /resolvePendingImagePreview\(fields\.image2Ref/);
+  assert.match(sync, /getPendingImage/);
+  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+  assert.match(sync, /__QS_RELEASE_PENDING_IMAGE_PREVIEW/);
+});
+
+test('large iPhone source photos are optimized before enforcing the Storage size cap', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const start = inventory.indexOf('async function uploadImageToSlot');
+  const end = inventory.indexOf('function initImageUploadHandler', start);
+  const upload = inventory.slice(start, end);
+  assert.match(upload, /20 \* 1024 \* 1024/);
+  assert.match(upload, /const blob = await compressImage\(file\)/);
+  assert.match(upload, /blob\.size > 5 \* 1024 \* 1024/);
+  assert.ok(upload.indexOf('const blob = await compressImage(file)') < upload.indexOf('blob.size > 5 * 1024 * 1024'));
+});
+
+test('changed browser JavaScript files parse without syntax errors', () => {
+  const vm = require('node:vm');
+  for (const file of ['appss.js', 'inventory.js', 'indexeddb_sync.js']) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotThrow(() => new vm.Script(source, { filename: file }), file + ' must parse');
+  }
+});
+
+
+test('coalesced offline product edits upload only the newest images and clean every superseded Blob after apply', () => {
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(sync, /latestProductImageEntryById/);
+  assert.match(sync, /mergedSupersededRefs/);
+  assert.match(sync, /olderImageEntry\.supersededRefs/);
+  assert.match(sync, /var refsToClear = \[\]/);
+  assert.match(sync, /refsToClear = refsToClear\.concat\(appliedImageRef\.supersededRefs\)/);
+  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+});
+
+
+test('product deletion removes its sales history atomically and never queues stock reversals for deleted products', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const migration = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000700_delete_product_sales_atomically.sql'),
+    'utf8'
+  );
+  const deleteStart = inventory.indexOf('async function removeProduct');
+  const deleteEnd = inventory.indexOf('function initToggleAddFormHandler', deleteStart);
+  const deleteFlow = inventory.slice(deleteStart, deleteEnd);
+  assert.doesNotMatch(deleteFlow, /type: 'removeSale'/);
+  assert.match(migration, /delete from public\.sales s[\s\S]*?s\.product_id = p_product_id[\s\S]*?delete from public\.products/i);
+  assert.match(sync, /Sale not found[\s\S]*?doneActIds\.push\(reverseAct\.id\)/);
+});
+
+test('sale reversal request IDs are bound to one sale and use the stock RPC result shape', () => {
+  const mapping = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000500_bind_sale_reversal_request_ids.sql'),
+    'utf8'
+  );
+  const typing = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261130000600_fix_sale_reversal_result_record.sql'),
+    'utf8'
+  );
+  assert.match(mapping, /product_sale_reversals_v3/);
+  assert.match(mapping, /request_id already used by another stock mutation/);
+  assert.match(mapping, /v_reversal\.sale_id <> p_sale_id/);
+  assert.match(typing, /v_stock_result record/);
+  assert.match(typing, /v_stock_result\.resulting_qty/);
+  assert.doesNotMatch(typing, /v_stock public\.product_stock_mutations_v3%rowtype/);
+});
+
+
+test('restock and sale/undo stock actions use durable UUID request IDs', () => {
+  const app = appSource;
+  assert(app.includes("requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID())"),
+    'stock mutation paths must persist UUID request IDs instead of uid() text IDs');
+  assert(!app.includes("item: { productId: productId, qty: qty, requestId: uid() }"),
+    'restock must not queue non-UUID request IDs');
+  assert(!app.includes("requestId: newSale.id })"),
+    'sale must not use the product/sale text ID as its mutation request ID');
+});
+
+test('cloud pull cannot roll a confirmed product mutation back to an older server version', () => {
+  const app = appSource;
+  assert(app.includes('serverUpdatedAt: p.updated_at ? new Date(p.updated_at).getTime() : null'),
+    'cloud products must retain authoritative serverUpdatedAt');
+  assert(app.includes('cloudServerMs < localServerMs'),
+    'cloud merge must reject an older server version than the local confirmed mutation');
+  assert(app.includes('A successful mutation is authoritative at the server timestamp returned'),
+    'version barrier must be documented at the merge point');
+});

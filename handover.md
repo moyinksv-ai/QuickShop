@@ -900,3 +900,105 @@ This source-level correction is not yet a release verification. Run CI and deplo
 - This is safer for old installed clients but still requires actual Android PWA lifecycle QA. Source-level simulation does not prove browser cache semantics, Vercel routing, offline update retry, or multi-tab behaviour.
 - Cache writes occur only after all fetches pass. Cache API write/quota failure during the final write phase is not a transactional rollback; test on target browsers and consider a versioned staged-cache design only if it can preserve all existing offline entries without introducing a larger migration risk.
 - No merge, production deployment, cache purge, Supabase change, or vendor-data mutation is authorized by this work.
+
+
+## 2026-11-30: PR #15 concurrency + offline image reliability — current release state
+
+- Active release branch: `fix/concurrency-offline-image-reliability-2026-11-30`; PR #15 remains open/unmerged.
+- Current head: `610dd34febdcabbc522565c0447b77d9b938310a`.
+- Exact-head CI run #676 passed **72/72 regression guards**.
+- Exact-head Vercel preview is READY: `https://quickshopper-obio164er-moyinks-projects-5a3815db.vercel.app`.
+- No production merge/deploy has been performed.
+
+### Confirmed fixes
+
+1. **Two-device product edit race:** product upserts now carry the server `updated_at` they were based on; v3 atomically rejects stale updates instead of silently overwriting a newer edit. Conflicted local edits remain quarantined/preserved.
+2. **Concurrent stock/sales race:** restock, sale, and sale reversal are semantic server-side deltas with row locking and durable idempotency request IDs. The old read→absolute-write→verify retry race is removed.
+3. **Legacy sale/reversal request IDs:** old queued rows may contain the 20-character QuickShop sale ID rather than a PostgreSQL UUID. Sync now generates a UUID once and persists it into that queue row before the v3 RPC, so retries reuse the same idempotency key.
+4. **New-product offline images:** the add-product flow previously cleared `_pendingLocalImageRefs` before the queued product mutation captured them. That is now fixed by snapshotting the durable image refs first and clearing them only after the queue has captured them.
+5. **Online-but-degraded image upload:** normal small-image uploads still use the existing optimization and standard Storage upload; transient failures fall back to an IndexedDB Blob queue. The Blob remains until the product RPC confirms the row, and retry uploads use the same path with `upsert: true`.
+6. **Sale reversal idempotency:** the source migration now validates an already-recorded reversal request against the exact sale/product/quantity. A separate migration `20261130000300_harden_sale_reversal_idempotency.sql` is included because the earlier v3 migration is already recorded as applied in Supabase. This new migration has **not** been applied to production by this session.
+
+### Important legacy-queue interpretation
+
+- The reported **41 unassigned pending actions** are not safely attributable merely because another vendor is currently logged in. New rows are durably user-scoped. Legacy rows without an owner are claimed only when local entity evidence or an explicit user-scoped cloud ownership query proves ownership.
+- Ambiguous legacy rows remain quarantined rather than being silently assigned to the current account. This prevents cross-vendor writes.
+
+### Additional audit result / residual risk
+
+- Product **delete** remains an unconditional server-side delete by product ID in `qs_delete_products_v2`. That means a device holding an old delete intent could theoretically delete a newer edit made on another device. This is a genuine concurrency gap and should be addressed with a version-aware delete RPC before claiming the entire mutation surface is concurrency-complete.
+- Notes also use ordinary upsert-by-ID without an optimistic version guard, so simultaneous edits to the same note can last-write-wins. Notes are lower-risk than inventory, but this is a real analogous race.
+- These two are not being silently called fixed by PR #15. Do not merge this branch as if every mutable entity now has conflict protection unless these residual risks are deliberately accepted or addressed in a follow-up.
+
+### Release gate
+
+Before merge, apply `supabase/migrations/20261130000300_harden_sale_reversal_idempotency.sql` to the live Supabase project and verify the resulting function definition. Then perform the required Android preview tests:
+- phone A + phone B edit the same product from the same account;
+- one offline, one online, then reconnect;
+- concurrent restock/sale/undo;
+- new product with image while offline;
+- image upload while browser reports online but Storage request fails/transiently disconnects;
+- image survives reload/app switch and later sync;
+- vendor A/B queue isolation;
+- logout/login account switching;
+- confirm no full catalogue rewrite is triggered by these flows.
+
+Do not merge or deploy production until the user explicitly approves after this gate.
+
+
+## 2026-11-30 follow-on concurrency and mobile image audit
+
+Latest follow-on release branch: `fix/concurrency-offline-image-reliability-2026-11-30` (PR #15). Check the current PR head before testing; the branch has continued past the original 72-guard checkpoint.
+
+### Live Supabase migrations applied and verified
+
+The following additive migrations are now recorded in the live project `wicpvvypqpaljuexmczi`:
+
+- `20261130085331` — `harden_sale_reversal_idempotency`
+- `20261130090623` — `versioned_product_deletes_and_notes`
+- `20261130091259` — `bind_sale_reversal_request_ids`
+- `20261130091412` — `fix_sale_reversal_result_record`
+- `20261130091818` — `delete_product_sales_atomically`
+
+The sale-reversal function is SECURITY DEFINER with an empty search_path; only authenticated can execute it. Sale reversal request IDs are now bound to a specific sale in `product_sale_reversals_v3`. A transactional test caught and fixed a result-record type mismatch in the earlier function body. A same-request retry was then verified to return the same quantity without applying stock twice; an ID already used by another stock mutation is rejected.
+
+The versioned delete/note functions are SECURITY DEFINER with an empty search_path; execute is authenticated-only. `qs_mutation_requests_v3` has RLS enabled and no anon/authenticated table grants.
+
+Transactional SQL tests were run inside BEGIN/ROLLBACK for:
+- note insert/update/retry, stale note update conflict, and note deletion retry;
+- product delete compare-and-delete, stale-version rejection, and cross-owner rejection;
+- product deletion with sales-history deletion in the same transaction;
+- sale reversal success/retry, stock quantity exactly once, and unrelated stock request ID rejection.
+
+These tests rolled back their test rows. No vendor records were intentionally changed by the tests.
+
+### Additional code fixes in PR #15
+
+- Product deletion now uses `qs_delete_product_v3` with expected `updated_at` and a durable request ID. A stale delete conflicts instead of deleting a newer edit.
+- Product deletion removes that product's sales history, vendor listing and product in one transaction. The old client-side fan-out of `removeSale` reversal actions has been removed; reversing sales while deleting the product was an invalid ordering.
+- Legacy sale-reversal queue entries whose sale is already gone are treated as completed, preventing endless retries and duplicate stock adjustments.
+- Notes no longer write directly through `saveState`. They use versioned upsert/delete RPCs; stale edits are quarantined and local content is preserved.
+- Pending note mutations are protected from cloud-pull overwrite. Local-only legacy notes are migrated into the queue as insert-only attempts; an existing cloud ID conflicts rather than being overwritten.
+- Follow-up delete actions in the same offline batch adopt the server version returned by the preceding applied edit/create.
+- Offline image references are retained in validated local state and in Add Product draft v2; v1 drafts remain readable.
+- On reload, product and draft image previews are reconstructed from the IndexedDB Blob, not a stale `blob:` URL.
+- A new product's image Blob is not cleared when the form is reset before the queue write. Product state stores its local image refs so previews can be restored.
+- Repeated offline edits coalesce to the newest product image set; superseded Blob references are retained until the newest product write is confirmed, then cleaned.
+- When editing, replacing/clearing a pending image no longer destroys the old Blob before the edited product write is confirmed.
+- Source photos up to 20 MB are accepted before optimization; the optimized JPEG is still capped at 5 MB. This is important for larger iPhone camera originals.
+
+### Remaining release constraints
+
+- CI source regression guards are not a substitute for physical device tests.
+- Android two-device concurrency and offline image scenarios still require a real-device pass on the exact latest Vercel preview.
+- iPhone Safari/PWA must also be tested physically: photo library/camera selection (including large JPEG/HEIC originals), draft resume, app background/resume, IndexedDB Blob restoration, and upload retry after reconnect.
+- No merge or production frontend deployment has been authorized. The backend migrations above are additive and already applied; do not re-run them.
+- Do not describe the system as conflict-free. Conflicting product/note writes are safely quarantined, but a user-facing three-way merge/resolution workflow remains a separate enhancement.
+
+
+### 2026-12-01 follow-up: inventory mutations rolling back after sync
+A real client bug was found in the release candidate after reviewing the exact sync path. Restock actions were queued with `uid()`, but `uid()` is intentionally a shortened text ID, while the atomic stock RPC requires a UUID request ID. Therefore the optimistic restock changed local state but could fail validation before reaching Supabase. The same unsafe request-ID construction existed in sale/undo stock queueing and has been corrected to the durable UUID helper.
+
+A second protection was added at the cloud-pull boundary: successful stock/sale/product RPCs already return the authoritative `server_updated_at`. Product state now persists that value, and cloud reconciliation refuses to replace a local confirmed mutation with an older cloud `updated_at`. This protects the immediate post-sync pull from rolling a confirmed local server version backward.
+
+Release rule: do not merge PR #15 yet. Re-run the exact online/offline restock, sale, undo and product-edit acceptance tests, especially the immediate manual Sync Now / pull-to-refresh case, then the physical Android two-device and iPhone acceptance matrix.

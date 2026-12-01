@@ -378,6 +378,7 @@ function initApp() {
   let isSaveStateSyncing = false;
   let _lsPersistTimer = null;
   let editingNoteId = null;
+  let editingNoteExpectedUpdatedAt = null;
   let editingProductId = null;
   let _pendingResetEmail = '';
   const DEFAULT_CATEGORIES = ['Drinks', 'Snacks', 'Groceries', 'Clothing', 'Others'];
@@ -882,15 +883,8 @@ function handleTouchEnd() {
     isSaveStateSyncing = true;
     try {
       const supabase = getClient();
-      // FIXED: was a sequential await-in-loop — 1 HTTP call per note.
-      // Now a single batch upsert regardless of note count.
-      if (state.notes.length > 0) {
-        const noteRows = state.notes.map(note => ({
-          id: note.id, user_id: currentUser.id, title: note.title || null,
-          content: note.content, created_at: note.ts ? new Date(note.ts).toISOString() : new Date().toISOString()
-        }));
-        await supabase.from('notes').upsert(noteRows, { onConflict: 'id', ignoreDuplicates: false });
-      }
+      // Notes sync only through the version-aware IndexedDB queue. A direct
+      // saveState upsert would bypass compare-and-set and overwrite a newer edit.
       const existingCategories = await supabase.from('categories').select('name').eq('user_id', currentUser.id);
       const existingNames = new Set((existingCategories.data || []).map(c => c.name));
       // FIXED: was a sequential await-in-loop — 1 HTTP call per new category.
@@ -937,7 +931,14 @@ function handleTouchEnd() {
       image2: typeof p.image2 === 'string' ? safeStr(p.image2, 4096) : null,
       icon:   typeof p.icon   === 'string' ? safeStr(p.icon,   10)   : null,
       createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
-      updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now()
+      updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : Date.now(),
+      serverUpdatedAt: typeof p.serverUpdatedAt === 'number' ? p.serverUpdatedAt : null,
+      localImageRefs: p.localImageRefs && typeof p.localImageRefs === 'object'
+        ? {
+            img1: typeof p.localImageRefs.img1 === 'string' ? safeStr(p.localImageRefs.img1, 128) : null,
+            img2: typeof p.localImageRefs.img2 === 'string' ? safeStr(p.localImageRefs.img2, 128) : null
+          } : null,
+      syncConflict: p.syncConflict === true
     })) : [];
 
     const sales = Array.isArray(raw.sales) ? raw.sales.filter(s =>
@@ -957,7 +958,10 @@ function handleTouchEnd() {
       id: typeof n.id === 'string' ? safeStr(n.id, MAX_ID) : noteUid(),
       title: safeStr(n.title || '', MAX_NAME),
       content: safeStr(n.content || '', 10000),
-      ts: typeof n.ts === 'number' ? n.ts : Date.now()
+      ts: typeof n.ts === 'number' ? n.ts : Date.now(),
+      updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : null,
+      serverUpdatedAt: typeof n.serverUpdatedAt === 'number' ? n.serverUpdatedAt : null,
+      syncConflict: n.syncConflict === true
     })) : [];
 
     const categories = Array.isArray(raw.categories)
@@ -1092,7 +1096,8 @@ function handleTouchEnd() {
         category: p.category || 'Others', image: p.image_url, image2: p.image_url2 || null, icon: p.icon,
         description: p.description || null,
         createdAt: new Date(p.created_at).getTime(),
-        updatedAt: p.updated_at ? new Date(p.updated_at).getTime() : new Date(p.created_at).getTime()
+        updatedAt: p.updated_at ? new Date(p.updated_at).getTime() : new Date(p.created_at).getTime(),
+        serverUpdatedAt: p.updated_at ? new Date(p.updated_at).getTime() : null
       }));
       cloudProductCount = cloudProducts.length;
       const cloudSales = (salesRes.data || []).map(s => ({
@@ -1104,7 +1109,10 @@ function handleTouchEnd() {
         paymentMethod: s.payment_method || null
       }));
       const cloudNotes = (cloudNoteRows || []).map(n => ({
-        id: n.id, title: n.title, content: n.content, ts: new Date(n.created_at).getTime()
+        id: n.id, title: n.title, content: n.content,
+        ts: new Date(n.created_at).getTime(),
+        updatedAt: n.updated_at ? new Date(n.updated_at).getTime() : null,
+        serverUpdatedAt: n.updated_at ? new Date(n.updated_at).getTime() : null
       }));
       const cloudCategories = (categoriesRes.data || []).map(c => c.name);
       const cloudLogs = (logsRes.data || []).map(l => ({
@@ -1113,11 +1121,28 @@ function handleTouchEnd() {
       }));
       const pendingChanges = (window.qsdb && await window.qsdb.getAllPending(user.id)) || [];
       const pendingProductIds = new Set(
-        pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' || c.type === 'addStock')
+        pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' ||
+          c.type === 'addStock' || c.type === 'adjustStock' || c.type === 'removeProduct')
           .map(c => c.item.id || c.item.productId)
       );
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
-      cloudProducts.forEach(p => { if (!pendingProductIds.has(p.id)) productMap.set(p.id, p); });
+      cloudProducts.forEach(p => {
+        if (pendingProductIds.has(p.id)) return;
+        const local = productMap.get(p.id);
+        const localServerMs = local && Number.isFinite(Number(local.serverUpdatedAt))
+          ? Number(local.serverUpdatedAt) : null;
+        const cloudServerMs = Number.isFinite(Number(p.serverUpdatedAt))
+          ? Number(p.serverUpdatedAt) : null;
+
+        // A successful mutation is authoritative at the server timestamp returned
+        // by its RPC. A pull that is older than that version must never roll the
+        // just-confirmed local state backwards. This also protects against a
+        // read-replica/read-routing lag window after a write.
+        if (localServerMs != null && cloudServerMs != null && cloudServerMs < localServerMs) {
+          return;
+        }
+        productMap.set(p.id, p);
+      });
       const cloudProductIds = new Set(cloudProducts.map(p => p.id));
       // Keep product if: it exists in cloud OR it's pending upload to cloud (never discard unsynced work)
       state.products = Array.from(productMap.values()).filter(p =>
@@ -1131,14 +1156,29 @@ function handleTouchEnd() {
       );
       cloudSales.forEach(s => salesMap.set(s.id, s));
       state.sales = Array.from(salesMap.values());
-      // Merge notes: cloud is authoritative for known IDs, but preserve
-      // local-only notes (created offline, not yet synced to cloud).
-      if (cloudNotes.length > 0) {
-        const cloudNoteIds = new Set(cloudNotes.map(n => n.id));
-        const localOnlyNotes = (state.notes || []).filter(n => !cloudNoteIds.has(n.id));
-        state.notes = [...cloudNotes, ...localOnlyNotes];
+      // Pending note mutations take precedence over cloud rows. A pull racing an
+      // offline edit must not replace its local draft before compare-and-set.
+      const pendingNoteIds = new Set(pendingChanges
+        .filter(c => c && ['addNote','updateNote','removeNote'].includes(c.type) && c.item && c.item.id)
+        .map(c => String(c.item.id)));
+      const cloudNoteIds = new Set(cloudNotes.map(n => String(n.id)));
+      const cloudNotesToUse = cloudNotes.filter(n => !pendingNoteIds.has(String(n.id)));
+      const localPendingNotes = (state.notes || []).filter(n => pendingNoteIds.has(String(n.id)));
+      const localOnlyNotes = (state.notes || []).filter(n =>
+        !cloudNoteIds.has(String(n.id)) && !pendingNoteIds.has(String(n.id)));
+      state.notes = [...cloudNotesToUse, ...localPendingNotes, ...localOnlyNotes];
+      // Upgrade legacy local-only notes into the durable queue. This is insert-only
+      // on the server (expectedUpdatedAt=null); an existing cloud ID conflicts
+      // rather than being overwritten by stale local content.
+      if (window.qsdb && typeof window.qsdb.addPendingChange === 'function') {
+        for (const localNote of localOnlyNotes) {
+          if (pendingNoteIds.has(String(localNote.id))) continue;
+          await window.qsdb.addPendingChange({
+            type: 'addNote',
+            item: Object.assign({}, localNote, { expectedUpdatedAt: null, requestId: noteUid() })
+          });
+        }
       }
-      // If cloud returned nothing, keep local state unchanged.
       state.categories = cloudCategories.length > 0 ? cloudCategories : (state.categories.length > 0 ? state.categories : [...DEFAULT_CATEGORIES]);
       if (cloudLogs.length > 0) {
         const cloudLogIds = new Set(cloudLogs.map(l => l.id));
@@ -1154,6 +1194,9 @@ function handleTouchEnd() {
       _lastSyncAt = Date.now();
     }
     initAppUI();
+    if (window.__QS_INVENTORY && typeof window.__QS_INVENTORY.restorePendingProductImagePreviews === 'function') {
+      await window.__QS_INVENTORY.restorePendingProductImagePreviews();
+    }
     await saveState();
 
     // A product can be edited while the cloud pull is running. Re-check this
@@ -2338,7 +2381,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     const p = state.products.find(x => x.id === productId);
     if (!p) return;
     p.qty = (typeof p.qty === 'number' ? p.qty : 0) + qty;
-    const change = { type: 'updateProduct', item: p };
+    const change = {
+      type: 'addStock',
+      item: { productId: productId, qty: qty, requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }
+    };
     state.changes.push({ type: 'add', productId, qty, ts: Date.now() });
     addActivityLog('Restock', `Added ${qty} to ${p.name}`);
     // Optimistic: render immediately, sync in background
@@ -2391,8 +2437,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     // ── Queue to IndexedDB for cloud sync (non-blocking) ─────────────
     if (window.qsdb && window.qsdb.addPendingChange) {
       try {
-        await window.qsdb.addPendingChange({ type: 'addSale', item: newSale });
-        await window.qsdb.addPendingChange({ type: 'updateProduct', item: p });
+        await window.qsdb.addPendingChange({ type: 'addSale', item: Object.assign({}, newSale, { requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }) });
       } catch (e) {
         errlog('sell queue failed', e);
         // Sale is already in localStorage — it will not be lost.
@@ -2418,7 +2463,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         state.changes.splice(i,1);
         renderInventory(); renderProducts(); renderDashboard();
         toast(`Reverted add of ${ch.qty}`);
-        if (p && window.qsdb && window.qsdb.addPendingChange) await window.qsdb.addPendingChange({ type: 'updateProduct', item: p });
+        if (p && window.qsdb && window.qsdb.addPendingChange) {
+          await window.qsdb.addPendingChange({
+            type: 'adjustStock',
+            item: { productId: productId, qty: -ch.qty, requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }
+          });
+        }
         saveState().catch(e => errlog('undo sync', e));
         return;
       }
@@ -2435,8 +2485,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             state.changes.splice(i,1);
             renderInventory(); renderProducts(); renderDashboard();
             toast(`Reverted sale of ${ch.qty}`);
-            if (saleToRemove && window.qsdb && window.qsdb.addPendingChange) await window.qsdb.addPendingChange({ type: 'removeSale', item: saleToRemove });
-            if (p && window.qsdb && window.qsdb.addPendingChange) await window.qsdb.addPendingChange({ type: 'updateProduct', item: p });
+            if (saleToRemove && window.qsdb && window.qsdb.addPendingChange) {
+              await window.qsdb.addPendingChange({
+                type: 'removeSale',
+                item: Object.assign({}, saleToRemove, { requestId: uid() })
+              });
+            }
             saveState().catch(e => errlog('undo sync', e));
             return;
           }
@@ -2617,6 +2671,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       // Preserve is-editing highlight if this note is currently being edited
       item.className = 'note-item' + (editingNoteId === note.id ? ' is-editing' : '');
       item.dataset.noteId = note.id;
+      if (note.syncConflict) {
+        const conflict = document.createElement('div');
+        conflict.className = 'small';
+        conflict.style.color = 'var(--danger)';
+        conflict.textContent = 'Changed on another device — refresh before editing';
+        item.appendChild(conflict);
+      }
 
       if (note.title) {
         const t = document.createElement('div');
@@ -2679,6 +2740,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           const id = editBtn.dataset.editNote;
           const note = state.notes.find(n=>n.id===id);
           if (!note) return;
+          if (note.syncConflict) {
+            toast('This note changed on another device. Refresh it before editing again.', 'warning');
+            return;
+          }
+          editingNoteExpectedUpdatedAt = note.serverUpdatedAt != null
+            ? Number(note.serverUpdatedAt) : (note.updatedAt != null ? Number(note.updatedAt) : null);
           const noteTitle = $('noteTitleInput');
           const noteContent = $('noteContentInput');  // FIX: was 'noteContent', DOM id is noteContent
           const noteSaveBtn = $('noteSaveBtn');
@@ -2700,14 +2767,22 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           });
           if (!confirmed) return;
           const noteId = delBtn.dataset.deleteNote;
+          const noteSnapshot = state.notes.find(n => String(n.id) === String(noteId));
+          if (!noteSnapshot) return;
+          const expectedUpdatedAt = noteSnapshot.serverUpdatedAt != null
+            ? noteSnapshot.serverUpdatedAt : noteSnapshot.updatedAt;
           state.notes = state.notes.filter(n => n.id !== noteId);
           renderNotes();
           toast('Note deleted');
-          // Queue removeNote to IndexedDB — handles both online and offline.
-          // Prevents zombie resurrection where cloud note overwrites local delete on next sync.
           if (window.qsdb && window.qsdb.addPendingChange) {
-            window.qsdb.addPendingChange({ type: 'removeNote', item: { id: noteId } })
-              .catch(e => errlog('note delete queue failed', e));
+            window.qsdb.addPendingChange({
+              type: 'removeNote',
+              item: {
+                id: noteId,
+                expectedUpdatedAt: expectedUpdatedAt != null ? Number(expectedUpdatedAt) : null,
+                requestId: noteUid()
+              }
+            }).catch(e => errlog('note delete queue failed', e));
           }
           saveState();
         }
@@ -2744,13 +2819,18 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           // lookup below, so edited notes were never found and the wrong
           // note (the last one) was queued to IndexedDB.
           const editedNoteId = editingNoteId;
+          const expectedUpdatedAt = editedNoteId ? editingNoteExpectedUpdatedAt : null;
           if (editingNoteId) {
             const note = state.notes.find(n=>n.id===editingNoteId);
-            if (note) { note.title = title; note.content = content; note.ts = Date.now(); }
+            if (note) {
+              note.title = title; note.content = content; note.ts = Date.now();
+              note.syncConflict = false;
+            }
             editingNoteId = null;
+            editingNoteExpectedUpdatedAt = null;
             noteSaveBtn.textContent = 'Save Note';
           } else {
-            state.notes.push({ id: noteUid(), title, content, ts: Date.now() });
+            state.notes.push({ id: noteUid(), title, content, ts: Date.now(), updatedAt: null, serverUpdatedAt: null });
           }
           if (noteTitle) noteTitle.value = '';
           if (noteContent) noteContent.value = '';
@@ -2764,8 +2844,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             ? state.notes.find(n => n.id === editedNoteId)
             : state.notes[state.notes.length - 1];
           if (savedNote && window.qsdb && window.qsdb.addPendingChange) {
-            window.qsdb.addPendingChange({ type: 'addNote', item: savedNote })
-              .catch(e => errlog('note queue failed', e));
+            window.qsdb.addPendingChange({
+              type: editedNoteId ? 'updateNote' : 'addNote',
+              item: Object.assign({}, savedNote, {
+                expectedUpdatedAt: expectedUpdatedAt != null ? Number(expectedUpdatedAt) : null,
+                requestId: noteUid()
+              })
+            }).catch(e => errlog('note queue failed', e));
           }
           saveState().catch(e => { errlog('note sync error', e); toast('Sync failed — changes saved locally', 'error'); });
         } finally {
@@ -2783,6 +2868,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const noteContent = $('noteContentInput');  // FIX: was 'noteContent'
         const noteSaveBtn = $('noteSaveBtn');
         editingNoteId = null;
+        editingNoteExpectedUpdatedAt = null;
         if (noteTitle) noteTitle.value = '';
         if (noteContent) noteContent.value = '';
         if (noteSaveBtn) noteSaveBtn.textContent = 'Save Note';
@@ -7672,6 +7758,22 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
 
     addProduct: function(product) {
       state.products.push(product);
+    },
+    newRequestId: noteUid,
+    updateNote: function(id, patch) {
+      const note = state.notes.find(n => String(n.id) === String(id));
+      if (!note) return false;
+      Object.assign(note, patch);
+      renderNotes();
+      return true;
+    },
+    restoreNote: function(note) {
+      if (!note || !note.id) return false;
+      const existing = state.notes.find(n => String(n.id) === String(note.id));
+      if (existing) Object.assign(existing, note);
+      else state.notes.push(Object.assign({}, note));
+      renderNotes();
+      return true;
     },
 
     // Patch an existing product in place by id.
