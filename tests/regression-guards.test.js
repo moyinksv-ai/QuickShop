@@ -1238,14 +1238,14 @@ test('legacy sale and reversal queue rows receive one durable UUID request id be
   const saleStart = source.indexOf('for (var sai = 0; sai < saleIntentSerial.length');
   const saleEnd = source.indexOf('for (var sri = 0; sri < saleReverseSerial.length', saleStart);
   const sale = source.slice(saleStart, saleEnd);
-  assert.match(sale, /crypto\.randomUUID\(\)/);
+  assert.match(sale, /createDurableRequestId\(\)/);
   assert.match(sale, /setPendingRequestId\(saleAct\.id, saleRequestId\)/);
   assert.match(sale, /qs_record_sale_v3/);
 
   const reverseStart = source.indexOf('for (var sri = 0; sri < saleReverseSerial.length');
   const reverseEnd = source.indexOf('// ── Mark done', reverseStart);
   const reverse = source.slice(reverseStart, reverseEnd);
-  assert.match(reverse, /crypto\.randomUUID\(\)/);
+  assert.match(reverse, /createDurableRequestId\(\)/);
   assert.match(reverse, /setPendingRequestId\(reverseAct\.id, reverseRequestId\)/);
   assert.match(reverse, /qs_reverse_sale_v3/);
 });
@@ -1426,7 +1426,7 @@ test('restock and sale/undo stock actions use durable UUID request IDs', () => {
 });
 
 test('cloud pull cannot roll a confirmed product mutation back to an older server version', () => {
-  const app = read('appss.js');
+  const app = appSource;
   assert(app.includes('serverUpdatedAt: p.updated_at ? new Date(p.updated_at).getTime() : null'),
     'cloud products must retain authoritative serverUpdatedAt');
   assert(app.includes('cloudServerMs < localServerMs'),
