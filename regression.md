@@ -770,3 +770,26 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 5. Product edit: edited fields and quantity must survive the immediate post-sync pull.
 6. Product edit/restock/sale followed by manual pull-to-refresh must not roll the confirmed server version backward.
 7. If a stale cloud response is observed, local confirmed state must remain until a cloud row with an equal/newer `updated_at` arrives.
+
+
+---
+
+## 2026-12-01 — Additional sync reconciliation regression guards
+
+### Sales reconciliation
+- A recent local sale with a durable pending `addSale` queue action must remain in local state during a cloud pull, even when it is not yet present in the cloud response.
+- If a previous cloud pull already removed the local sale row, the pending queue item must restore it into the merged local sales list.
+- A sale with a pending `removeSale` action must not be reintroduced from cloud results while its reversal is awaiting server confirmation.
+- Historical local sales outside the 90-day cloud fetch window must remain preserved.
+- A pending add and remove for the same sale resolve in favor of the pending removal.
+
+### Stock request IDs
+- The stock sync loop must execute `ensureActionRequestId(act)` and persist the generated UUID before calling `qs_apply_stock_delta_v3`.
+- The regression test must verify the declaration is a standalone executable line, not merely that its text occurs somewhere in the source/comment.
+
+### Manual release checks
+- Use one controlled test product and avoid repeating a sale when its outcome is ambiguous.
+- Verify sale, undo-sale, edit, restock, and stock-adjustment flows through server acknowledgement and reload.
+- Confirm no pending action is cleared on RPC failure.
+- Confirm local state does not get overwritten by a cloud pull while a mutation is still queued.
+- Do not merge or change production until all checks pass and the user explicitly approves.
