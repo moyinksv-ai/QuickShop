@@ -752,3 +752,21 @@ Run the same offline-image and draft cases on a real iPhone, not only desktop re
 ### What automated CI does and does not prove
 
 The regression suite now includes source guards for compare-and-delete, notes CAS, sale reversal idempotency, local image Blob restoration, draft compatibility, iOS large-source image sizing, and JavaScript syntax parsing. It does not emulate Safari's real IndexedDB quota/eviction behavior, camera/photo provider behavior, iOS PWA suspension, or two physical devices. Those are manual release gates and must be recorded separately.
+
+
+## 2026-12-01 sync rollback follow-up
+
+### Confirmed client-side defect
+- `doAddStock()` was generating its stock mutation `requestId` with the legacy `uid()` helper, which is a shortened non-UUID product ID format.
+- `qsdb.syncPendingToSupabase()` requires stock mutation request IDs to be RFC-4122 UUIDs, so a restock could update the UI optimistically, then fail at the sync boundary and remain unsynced.
+- Sale/undo stock mutations had the same unsafe request-ID construction pattern and are now switched to the durable UUID helper.
+- Cloud product reconciliation could also replace a just-confirmed local server mutation with an older cloud row if the pull read lagged behind the successful RPC. Product pulls now compare the persisted `serverUpdatedAt` returned by the write RPC against the cloud row's `updated_at` and refuse an older cloud version.
+
+### Required acceptance
+1. Restock online: optimistic quantity must survive sync and remain after manual Sync Now.
+2. Restock offline: queue must retain the UUID mutation; reconnect must apply exactly once.
+3. Sale online: sale and stock decrement must survive the immediate post-sync pull.
+4. Undo sale/restock: reversal delta must apply once and survive the immediate post-sync pull.
+5. Product edit: edited fields and quantity must survive the immediate post-sync pull.
+6. Product edit/restock/sale followed by manual pull-to-refresh must not roll the confirmed server version backward.
+7. If a stale cloud response is observed, local confirmed state must remain until a cloud row with an equal/newer `updated_at` arrives.
