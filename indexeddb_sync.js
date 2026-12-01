@@ -63,6 +63,32 @@
   // first run completes.
   var syncScheduleTimer = null;
   var SYNC_SCHEDULE_DELAY_MS = 750;
+  var pendingQueueWriteCount = 0;
+  var pendingQueueWriteWaiters = [];
+
+  function finishPendingQueueWrite() {
+    pendingQueueWriteCount = Math.max(0, pendingQueueWriteCount - 1);
+    if (pendingQueueWriteCount === 0) {
+      var waiters = pendingQueueWriteWaiters.splice(0);
+      waiters.forEach(function (resolve) { resolve(); });
+    }
+  }
+
+  function waitForPendingQueueWrites() {
+    if (pendingQueueWriteCount === 0) return Promise.resolve();
+    return new Promise(function (resolve) {
+      pendingQueueWriteWaiters.push(resolve);
+    });
+  }
+
+  async function getStablePendingActions(userId) {
+    var rows;
+    do {
+      await waitForPendingQueueWrites();
+      rows = await window.qsdb.getAllPending(userId);
+    } while (pendingQueueWriteCount > 0);
+    return rows || [];
+  }
 
   function schedulePendingSync() {
     if (!navigator.onLine) return;
@@ -384,40 +410,66 @@
       var storedAction = Object.assign({}, action);
       var ownerId = getQueueOwnerId();
       if (ownerId) storedAction.userId = ownerId;
-      var db = await getDb();
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction([STORE_NAME], 'readwrite');
-        var store = tx.objectStore(STORE_NAME);
-        var req = store.add(storedAction);
-        var addedId = null;
-        req.onsuccess = function () {
-          addedId = req.result;
-          // If a vendor edits while a push is already running, the active batch
-          // may have taken its snapshot before this row existed. Request one more
-          // pass after that batch settles so the new action is not stranded.
-          if (isSyncing) syncAgainRequested = true;
-        };
-        req.onerror = function (ev) {
-          console.error('[qsdb] addPendingChange failed:', ev.target.error);
-          reject(ev.target.error);
-        };
-        tx.oncomplete = function () {
-          // Do not resolve on request success: another IDB reader must not be
-          // able to observe the UI mutation before this queue row is committed.
-          // Cloud reconciliation takes its pending-product snapshot after this
-          // await, so a pull already in progress can still protect this product.
-          if (navigator.onLine) schedulePendingSync();
-          resolve(addedId);
-        };
-        tx.onerror = function (ev) {
-          console.error('[qsdb] addPendingChange transaction failed:', ev.target.error);
-          reject(ev.target.error || new Error('Pending change transaction failed.'));
-        };
-        tx.onabort = function () {
-          reject(new Error('Pending change transaction was aborted.'));
-        };
-      });
+
+      // Mark the queue write as in-flight BEFORE awaiting IndexedDB open. A cloud
+      // reconciliation must not snapshot the queue in the gap between a local
+      // optimistic mutation and this write being committed.
+      pendingQueueWriteCount += 1;
+      var queueWriteFinished = false;
+      function finishQueueWrite() {
+        if (queueWriteFinished) return;
+        queueWriteFinished = true;
+        finishPendingQueueWrite();
+      }
+
+      try {
+        var db = await getDb();
+        return await new Promise(function (resolve, reject) {
+          var tx;
+          try {
+            tx = db.transaction([STORE_NAME], 'readwrite');
+          } catch (transactionError) {
+            finishQueueWrite();
+            reject(transactionError);
+            return;
+          }
+          var store = tx.objectStore(STORE_NAME);
+          var req = store.add(storedAction);
+          var addedId = null;
+          req.onsuccess = function () {
+            addedId = req.result;
+            // If a vendor edits while a push is already running, the active batch
+            // may have taken its snapshot before this row existed. Request one more
+            // pass after that batch settles so the new action is not stranded.
+            if (isSyncing) syncAgainRequested = true;
+          };
+          req.onerror = function (ev) {
+            console.error('[qsdb] addPendingChange failed:', ev.target.error);
+            finishQueueWrite();
+            reject(ev.target.error || new Error('Pending change request failed.'));
+          };
+          tx.oncomplete = function () {
+            if (navigator.onLine) schedulePendingSync();
+            finishQueueWrite();
+            resolve(addedId);
+          };
+          tx.onerror = function (ev) {
+            console.error('[qsdb] addPendingChange transaction failed:', ev.target.error);
+            finishQueueWrite();
+            reject(ev.target.error || new Error('Pending change transaction failed.'));
+          };
+          tx.onabort = function () {
+            finishQueueWrite();
+            reject(new Error('Pending change transaction was aborted.'));
+          };
+        });
+      } catch (queueError) {
+        finishQueueWrite();
+        throw queueError;
+      }
     },
+    getStablePending: getStablePendingActions,
+    waitForPendingQueueWrites: waitForPendingQueueWrites,
 
     getAllPending: async function (userId) {
       var db = await getDb();
@@ -641,7 +693,7 @@
       if (!user || !user.id) { warn('No user — deferred.'); isSyncing = false; return { ok: false, skipped: true, reason: 'no-user' }; }
       var userId = user.id;
       var supabase = sb.client;
-      var allPending = await window.qsdb.getAllPending();
+      var allPending = await getStablePendingActions();
       var pending = (allPending || []).filter(function (action) {
         return action && action.userId === userId && !action.conflict;
       });
