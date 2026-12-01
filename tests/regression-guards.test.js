@@ -987,6 +987,8 @@ test('offline sync actions are vendor-scoped and concurrent callers share the re
   assert.match(idbSource, /async function claimLegacyDeleteActions\(legacyActions, supabase, userId\)/);
   assert.match(idbSource, /\.eq\('user_id', userId\)\.in\('id', ids\)/,
     'legacy delete actions may be claimed only after a user-scoped ownership query');
+  assert.doesNotMatch(idbSource, /failedBatches\.push\('unassigned-pending'\)/,
+    'unowned legacy rows must never fail current-account sync');
   assert.match(idbSource, /warning: 'unassigned-pending'/,
     'unowned legacy rows must remain quarantined without turning an otherwise successful sync into a failure');
   assert.match(idbSource, /var syncInFlightPromise = null/);
