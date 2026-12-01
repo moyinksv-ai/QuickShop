@@ -1096,7 +1096,8 @@ function handleTouchEnd() {
         category: p.category || 'Others', image: p.image_url, image2: p.image_url2 || null, icon: p.icon,
         description: p.description || null,
         createdAt: new Date(p.created_at).getTime(),
-        updatedAt: p.updated_at ? new Date(p.updated_at).getTime() : new Date(p.created_at).getTime()
+        updatedAt: p.updated_at ? new Date(p.updated_at).getTime() : new Date(p.created_at).getTime(),
+        serverUpdatedAt: p.updated_at ? new Date(p.updated_at).getTime() : null
       }));
       cloudProductCount = cloudProducts.length;
       const cloudSales = (salesRes.data || []).map(s => ({
@@ -1125,7 +1126,23 @@ function handleTouchEnd() {
           .map(c => c.item.id || c.item.productId)
       );
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
-      cloudProducts.forEach(p => { if (!pendingProductIds.has(p.id)) productMap.set(p.id, p); });
+      cloudProducts.forEach(p => {
+        if (pendingProductIds.has(p.id)) return;
+        const local = productMap.get(p.id);
+        const localServerMs = local && Number.isFinite(Number(local.serverUpdatedAt))
+          ? Number(local.serverUpdatedAt) : null;
+        const cloudServerMs = Number.isFinite(Number(p.serverUpdatedAt))
+          ? Number(p.serverUpdatedAt) : null;
+
+        // A successful mutation is authoritative at the server timestamp returned
+        // by its RPC. A pull that is older than that version must never roll the
+        // just-confirmed local state backwards. This also protects against a
+        // read-replica/read-routing lag window after a write.
+        if (localServerMs != null && cloudServerMs != null && cloudServerMs < localServerMs) {
+          return;
+        }
+        productMap.set(p.id, p);
+      });
       const cloudProductIds = new Set(cloudProducts.map(p => p.id));
       // Keep product if: it exists in cloud OR it's pending upload to cloud (never discard unsynced work)
       state.products = Array.from(productMap.values()).filter(p =>
@@ -2366,7 +2383,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     p.qty = (typeof p.qty === 'number' ? p.qty : 0) + qty;
     const change = {
       type: 'addStock',
-      item: { productId: productId, qty: qty, requestId: uid() }
+      item: { productId: productId, qty: qty, requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }
     };
     state.changes.push({ type: 'add', productId, qty, ts: Date.now() });
     addActivityLog('Restock', `Added ${qty} to ${p.name}`);
@@ -2420,7 +2437,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     // ── Queue to IndexedDB for cloud sync (non-blocking) ─────────────
     if (window.qsdb && window.qsdb.addPendingChange) {
       try {
-        await window.qsdb.addPendingChange({ type: 'addSale', item: Object.assign({}, newSale, { requestId: newSale.id }) });
+        await window.qsdb.addPendingChange({ type: 'addSale', item: Object.assign({}, newSale, { requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }) });
       } catch (e) {
         errlog('sell queue failed', e);
         // Sale is already in localStorage — it will not be lost.
@@ -2449,7 +2466,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         if (p && window.qsdb && window.qsdb.addPendingChange) {
           await window.qsdb.addPendingChange({
             type: 'adjustStock',
-            item: { productId: productId, qty: -ch.qty, requestId: uid() }
+            item: { productId: productId, qty: -ch.qty, requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }
           });
         }
         saveState().catch(e => errlog('undo sync', e));
