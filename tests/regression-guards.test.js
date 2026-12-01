@@ -1244,8 +1244,8 @@ test('new-product offline images keep their durable refs and Blobs when the add 
   const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
   assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
   const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
-  assert.match(addBeforeQueue, /const _queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
-  const snapshotAt = addBeforeQueue.indexOf('const _queuedLocalImageRefs');
+  assert.match(addBeforeQueue, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  const snapshotAt = addBeforeQueue.indexOf('_queuedLocalImageRefs =');
   const clearRefsAt = addBeforeQueue.indexOf('_pendingLocalImageRefs.img1 = null');
   const clearFormAt = addBeforeQueue.indexOf('clearAddForm()');
   assert.ok(snapshotAt >= 0 && clearRefsAt > snapshotAt && clearFormAt > clearRefsAt,
