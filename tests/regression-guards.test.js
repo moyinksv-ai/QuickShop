@@ -1403,3 +1403,24 @@ test('sale reversal request IDs are bound to one sale and use the stock RPC resu
   assert.match(typing, /v_stock_result\.resulting_qty/);
   assert.doesNotMatch(typing, /v_stock public\.product_stock_mutations_v3%rowtype/);
 });
+
+
+test('restock and sale/undo stock actions use durable UUID request IDs', () => {
+  const app = read('appss.js');
+  assert(app.includes("requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID())"),
+    'stock mutation paths must persist UUID request IDs instead of uid() text IDs');
+  assert(!app.includes("item: { productId: productId, qty: qty, requestId: uid() }"),
+    'restock must not queue non-UUID request IDs');
+  assert(!app.includes("requestId: newSale.id })"),
+    'sale must not use the product/sale text ID as its mutation request ID');
+});
+
+test('cloud pull cannot roll a confirmed product mutation back to an older server version', () => {
+  const app = read('appss.js');
+  assert(app.includes('serverUpdatedAt: p.updated_at ? new Date(p.updated_at).getTime() : null'),
+    'cloud products must retain authoritative serverUpdatedAt');
+  assert(app.includes('cloudServerMs < localServerMs'),
+    'cloud merge must reject an older server version than the local confirmed mutation');
+  assert(app.includes('A successful mutation is authoritative at the server timestamp returned'),
+    'version barrier must be documented at the merge point');
+});
