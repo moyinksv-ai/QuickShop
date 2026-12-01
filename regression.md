@@ -800,3 +800,8 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 - Before a push or cloud merge snapshots pending actions, it must wait for all queue writes already in flight, read the queue, and retry if a new write began during that read.
 - This protects mutations whose UI state changed immediately before the IndexedDB transaction was created.
 - Regression test simulates a queue write completing during the first snapshot read and verifies that reconciliation retries and sees the committed action.
+
+
+### PWA release delivery
+- Every app-shell code release must change the service-worker script/cache namespace. For this follow-up, the expected next namespace is `qs-v2.1.12`.
+- Regression tests must assert the exact cache namespace and the update registration path so a source-only change cannot ship without triggering installed-client update detection.
