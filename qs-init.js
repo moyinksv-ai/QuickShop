@@ -142,7 +142,7 @@
     });
 
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js')
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
         .then(function (reg) {
           reg.onupdatefound = function () {
             var installing = reg.installing;

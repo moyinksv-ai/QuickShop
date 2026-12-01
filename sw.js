@@ -5,6 +5,10 @@
  * Normal app use remains runtime-cached: resources are stored when first
  * fetched, and the app can open offline after a successful online visit.
  *
+ * Every production app-shell release uses a new CACHE_NAME. The install preflight
+ * validates one complete shell into that versioned cache, preventing a newly
+ * activated worker from mixing old and new static JS files.
+ *
  * A worker installation/update is different: before activation, the new
  * worker fetches the current root and marketplace documents, discovers their
  * same-origin scripts/styles, and validates the dynamically loaded app
@@ -29,7 +33,7 @@
  *    → Network-first with cache fallback to index.html.
  *      Ensures the app opens offline after first visit.
  */
-var CACHE_NAME    = 'qs-v2.1.10';
+var CACHE_NAME    = 'qs-v2.1.11';
 
 var IMAGE_CACHE   = 'qs-images-v4.0';
 var MARKET_CACHE  = 'qs-market-v2.1';

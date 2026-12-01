@@ -847,8 +847,8 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.match(swSource, /credentials: 'same-origin'/);
   assert.match(swSource, /await self\.skipWaiting\(\)/,
     'the worker may activate only after all required assets have been fetched and cached');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.10'/,
-    'keep the existing app-shell cache identity so old offline entries remain available');
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.11'/,
+    'use a new app-shell cache identity for each release so old and new static JS cannot be mixed');
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
   assert.match(swSource, /if \(!assetResponse \|\| !assetResponse\.ok \|\| assetResponse\.type === 'opaque'\)/);
@@ -860,6 +860,8 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.ok(swSource.indexOf('for (var assetUrl of assetUrls)') < swSource.indexOf('var cache = await caches.open(CACHE_NAME)'),
     'do not mutate the old app-shell cache until every network asset has passed validation');
 
+  assert.match(initSource, /navigator\.serviceWorker\.register\('sw\.js', \{ updateViaCache: 'none' \}\)/,
+    'service-worker script checks must bypass the browser HTTP cache');
   assert.match(initSource, /navigator\.serviceWorker\.addEventListener\('controllerchange'/);
   assert.match(initSource, /showUpdateBanner\(\)/);
   assert.doesNotMatch(initSource, /QS_REFRESH_APP_SHELL|new MessageChannel\(\)/,
@@ -918,8 +920,8 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.10'); return cache; },
-      keys: async () => ['qs-v2.1.10', 'qs-images-v4.0', 'qs-market-v2.1'],
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.11'); return cache; },
+      keys: async () => ['qs-v2.1.11', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };
     const fakeFetch = async (request) => {
@@ -972,6 +974,12 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
 test('offline sync actions are vendor-scoped and concurrent callers share the real result', () => {
   const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
   assert.match(idbSource, /storedAction\.userId = ownerId/);
+  const addPendingStart = idbSource.indexOf('addPendingChange: async function (action) {');
+  const addPendingEnd = idbSource.indexOf('getAllPending: async function (userId)', addPendingStart);
+  const addPending = idbSource.slice(addPendingStart, addPendingEnd);
+  assert.ok(addPending.indexOf('resolve(addedId)') > addPending.indexOf('tx.oncomplete'),
+    'a queued mutation must not resolve before its IndexedDB transaction commits');
+
   assert.match(idbSource, /getAllPending: async function \(userId\)/);
   assert.match(idbSource, /action\.userId === userId/);
   assert.match(idbSource, /function legacyActionMatchesCurrentState/);
@@ -979,7 +987,8 @@ test('offline sync actions are vendor-scoped and concurrent callers share the re
   assert.match(idbSource, /async function claimLegacyDeleteActions\(legacyActions, supabase, userId\)/);
   assert.match(idbSource, /\.eq\('user_id', userId\)\.in\('id', ids\)/,
     'legacy delete actions may be claimed only after a user-scoped ownership query');
-  assert.match(idbSource, /failedBatches\.push\('unassigned-pending'\)/);
+  assert.match(idbSource, /warning: 'unassigned-pending'/,
+    'unowned legacy rows must remain quarantined without turning an otherwise successful sync into a failure');
   assert.match(idbSource, /var syncInFlightPromise = null/);
   assert.match(idbSource, /return syncInFlightPromise/);
   assert.match(idbSource, /syncAgainRequested = true/);
@@ -1069,6 +1078,8 @@ test('Android image preparation prefers Blob URLs over FileReader data URLs', ()
   assert.match(source, /URL\.createObjectURL\(file\)/);
   assert.match(source, /URL\.revokeObjectURL\(objectUrl\)/);
   assert.ok(source.indexOf('URL.createObjectURL(file)') < source.indexOf('new FileReader()'));
+  assert.match(source, /createImageBitmap\(file\)/,
+    'mobile image preparation should use a direct Blob decoder before the Image/FileReader fallback');
 });
 
 
