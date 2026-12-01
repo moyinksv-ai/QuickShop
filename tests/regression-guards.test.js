@@ -1159,7 +1159,7 @@ test('stock and sale mutations are semantic atomic intents, never client-compute
 test('legacy queued stock intents receive one durable UUID request ID before the atomic stock RPC', () => {
   const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
   const stockStart = syncSource.indexOf('for (var si = 0; si < stockSerial.length');
-  const stockEnd = syncSource.indexOf('for (var sai = 0; si < saleIntentSerial.length', stockStart);
+  const stockEnd = syncSource.indexOf('for (var sai = 0; sai < saleIntentSerial.length', stockStart);
   const stock = syncSource.slice(stockStart, stockEnd);
   assert.match(stock, /var requestId = await ensureActionRequestId\(act\)/);
   assert.match(stock, /qs_apply_stock_delta_v3/);
