@@ -994,3 +994,11 @@ These tests rolled back their test rows. No vendor records were intentionally ch
 - iPhone Safari/PWA must also be tested physically: photo library/camera selection (including large JPEG/HEIC originals), draft resume, app background/resume, IndexedDB Blob restoration, and upload retry after reconnect.
 - No merge or production frontend deployment has been authorized. The backend migrations above are additive and already applied; do not re-run them.
 - Do not describe the system as conflict-free. Conflicting product/note writes are safely quarantined, but a user-facing three-way merge/resolution workflow remains a separate enhancement.
+
+
+### 2026-12-01 follow-up: inventory mutations rolling back after sync
+A real client bug was found in the release candidate after reviewing the exact sync path. Restock actions were queued with `uid()`, but `uid()` is intentionally a shortened text ID, while the atomic stock RPC requires a UUID request ID. Therefore the optimistic restock changed local state but could fail validation before reaching Supabase. The same unsafe request-ID construction existed in sale/undo stock queueing and has been corrected to the durable UUID helper.
+
+A second protection was added at the cloud-pull boundary: successful stock/sale/product RPCs already return the authoritative `server_updated_at`. Product state now persists that value, and cloud reconciliation refuses to replace a local confirmed mutation with an older cloud `updated_at`. This protects the immediate post-sync pull from rolling a confirmed local server version backward.
+
+Release rule: do not merge PR #15 yet. Re-run the exact online/offline restock, sale, undo and product-edit acceptance tests, especially the immediate manual Sync Now / pull-to-refresh case, then the physical Android two-device and iPhone acceptance matrix.
