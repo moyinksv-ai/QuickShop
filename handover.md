@@ -1065,7 +1065,7 @@ The investigation branch now:
 
 Validation on the branch:
 - `node --check appss.js`, `node --check indexeddb_sync.js`, and `node --check inventory.js` passed.
-- Full `node --test --test-reporter=tap tests/regression-guards.test.js`: **90 tests passed, 0 failed**.
+- Full `node --test --test-reporter=tap tests/regression-guards.test.js`: **91 tests passed, 0 failed**.
 - These are source/simulation tests, not a live vendor workflow test. A Vercel preview and controlled end-to-end test are still required.
 
 
