@@ -1073,3 +1073,11 @@ Validation on the branch:
 - Because this branch changes app-shell JS, it also bumps `sw.js` from `qs-v2.1.11` to `qs-v2.1.12`.
 - This is required to make the service-worker script change and reliably trigger an update check for already-installed clients after a future approved production release.
 - The cache namespace bump is included in the branch regression guard. The deployed production worker remains `qs-v2.1.11` until an approved merge/deployment.
+
+
+### Product add/edit exception identified in source
+A further deterministic browser-side failure was found in `inventory.js`:
+- `expectedUpdatedAt` was declared with `const` inside the edit-only branch, then read later in the shared queue-building block. Editing an existing product therefore reaches a `ReferenceError` before `addPendingChange` is called.
+- `_queuedLocalImageRefs` was declared with `const` inside the add-only branch, then read later in the shared queue-building block. Creating a new product therefore also reaches a `ReferenceError` before the queue write.
+- Both variables are now declared in the enclosing async handler scope and assigned inside their respective branches.
+- A regression guard now checks the scope arrangement. This explains the generic `unhandledrejection` toast from the app source; the browser console stack itself was not captured remotely.
