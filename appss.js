@@ -1292,25 +1292,9 @@ function handleTouchEnd() {
         state.logs = [...cloudLogs, ...localOnly].sort((a, b) => b.ts - a.ts).slice(0, 200);
       }
       // else: cloud returned nothing — keep local state.logs unchanged
-      if (pendingResult && pendingResult.retryable) {
-        toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
-      } else if (pendingResult && pendingResult.ok === false) {
-        // Do not call an authoritative rejection a network problem. Specific
-        // conflict handlers already explain their own recovery path.
-        if (!(pendingResult.failedBatches || []).includes('product-conflicts')) {
-          toast('Some changes could not be synced yet. Your local data is still saved; please try Sync again later.', 'warning', 5000);
-        }
-      } else if (!syncError) {
-        toast('Data synced from cloud', 'info', 1500);
-      }
     } catch (e) {
       errlog('syncCloudData failed', e);
       syncError = e;
-      if (isRetryableCloudSyncError(e)) {
-        toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
-      } else {
-        toast('Couldn’t sync with the cloud. Your local data is still saved; please try again later.', 'error', 5000);
-      }
     }
     finally {
       showLoading(false);
@@ -1340,6 +1324,28 @@ function handleTouchEnd() {
           failedBatches: ['pending-queue-check'],
           fatalError: queueCheckError && (queueCheckError.message || String(queueCheckError))
         };
+      }
+    }
+
+    // Decide the user-facing outcome only after the post-pull queue recheck.
+    // Earlier push failures may have recovered during that second pass.
+    if (options.suppressToast !== true) {
+      if (pendingResult && pendingResult.retryable) {
+        toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
+      } else if (pendingResult && pendingResult.ok === false) {
+        // Do not call an authoritative rejection a network problem. Specific
+        // conflict handlers already explain their own recovery path.
+        if (!(pendingResult.failedBatches || []).includes('product-conflicts')) {
+          toast('Some changes could not be synced yet. Your local data is still saved; please try Sync again later.', 'warning', 5000);
+        }
+      } else if (syncError) {
+        if (isRetryableCloudSyncError(syncError)) {
+          toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
+        } else {
+          toast('Couldn’t sync with the cloud. Your local data is still saved; please try again later.', 'error', 5000);
+        }
+      } else {
+        toast('Data synced from cloud', 'info', 1500);
       }
     }
 
@@ -3119,7 +3125,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           // Sync only queued changes. Re-enqueuing every local product here would
           // turn a manual sync into a full-catalog write even when nothing changed.
           // syncCloudData owns the single push + pull pass.
-          const syncResult = await syncCloudData(currentUser, { force: true });
+          const syncResult = await syncCloudData(currentUser, { force: true, suppressToast: true });
           const pushResult = syncResult && syncResult.pendingResult;
           const pushOk = !pushResult || pushResult.ok !== false;
           const pullOk = !syncResult || syncResult.pullOk !== false;
