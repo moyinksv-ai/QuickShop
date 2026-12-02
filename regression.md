@@ -811,3 +811,40 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 - Any value produced in the add/edit conditional branches and read by the shared queue-building block must be declared in the enclosing async handler scope.
 - Guard specifically that `expectedUpdatedAt` and `_queuedLocalImageRefs` are outer-scope `let` bindings, not branch-local `const` declarations.
 - This prevents `ReferenceError` before the durable `addPendingChange` call.
+
+
+## 2026-12-02 — offline mutation UX / authoritative sync release gates
+
+### Automated invariants
+
+- A transient sync failure (offline, network/fetch failure, timeout, HTTP 408/425/429/5xx) must leave the durable mutation queued and report a retryable outcome.
+- A deterministic server rejection must not be described as a network failure merely because the mutation remains pending.
+- A product that was successfully accepted by the server must retain the server-returned version/timestamp locally; a later older cloud pull must not roll it back.
+- A pending sale/reversal must continue to protect its affected product from stale cloud stock reconciliation until the mutation is acknowledged.
+- A new offline product must remain visible locally; queue persistence is the durability boundary. If the queue write itself fails, the UI must report that the change is not safely queued.
+- Successful server acknowledgement, not local optimism, is the point at which the server version becomes authoritative.
+- A lost response remains ambiguous: retry must use the same durable request ID/idempotent server path rather than creating a new mutation.
+
+### Manual acceptance matrix
+
+1. Put the device offline.
+2. Add a new product and save it.
+   - Expected: product remains visible immediately.
+   - Expected: user receives a non-alarming saved-on-device/offline message if sync is attempted.
+   - Expected: closing/reloading does not lose the durable queued mutation.
+3. Restore connectivity.
+   - Expected: queued product syncs once.
+   - Expected: successful server acknowledgement becomes authoritative.
+   - Expected: a subsequent pull cannot replace it with an older cloud row.
+4. With network available but a simulated transient failure (timeout/5xx), save a product edit/restock.
+   - Expected: local mutation remains visible and queued.
+   - Expected: friendly retry-later message; no false “synced” success.
+5. Trigger a deterministic rejection such as a stale product version or insufficient stock.
+   - Expected: do not present it as a network outage.
+   - Expected: existing conflict/business-rejection handling remains responsible for recovery.
+6. Verify a pending sale and its affected product survive a cloud pull until acknowledgement.
+7. Verify sale reversal/restock retries reuse the persisted UUID and do not double-apply.
+
+### Release boundary
+
+This hardening is preview-only until the exact branch head has passed CI and the vendor manually verifies the mutation flows on the Android preview. Do not merge/deploy production without explicit approval.
