@@ -1639,3 +1639,33 @@ test('product edit and add queue payload variables remain in the async handler s
   assert.doesNotMatch(handler, /const expectedUpdatedAt =/);
   assert.doesNotMatch(handler, /const _queuedLocalImageRefs =/);
 });
+
+\ntest('product updates carry an explicit stock delta so metadata edits cannot replay sale quantity', () => {
+  const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const handlerStart = inventorySource.indexOf("let product, syncType, expectedUpdatedAt = null, stockDelta = null");
+  assert.ok(handlerStart >= 0, 'product save handler must calculate stock delta');
+  const handlerEnd = inventorySource.indexOf("const canonicalId = selectedCanonicalId();", handlerStart);
+  assert.ok(handlerEnd > handlerStart, 'product save handler scope must be present');
+  const handler = inventorySource.slice(handlerStart, handlerEnd);
+  assert.match(handler, /stockDelta = qty - Number\\(_existing && _existing\\.qty \\|\\| 0\\)/);
+  const queueSourceStart = inventorySource.indexOf("if (syncType === 'updateProduct' && expectedUpdatedAt != null)");
+  assert.ok(queueSourceStart >= 0, 'update product queue payload must be present');
+  const queueSource = inventorySource.slice(queueSourceStart, queueSourceStart + 320);
+  assert.match(queueSource, /queuedProduct\\.stockDelta = Number\\(stockDelta \\|\\| 0\\)/);
+
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(syncSource, /stock_delta: p\\.stockDelta != null \\? Math\\.trunc\\(Number\\(p\\.stockDelta\\)\\) : null/);
+});
+
+test('product RPC correction migration is tracked and protects stock ordering', () => {
+  const migrationDir = path.join(root, 'supabase', 'migrations');
+  const migrationFiles = fs.existsSync(migrationDir)
+    ? fs.readdirSync(migrationDir).filter(name => name.includes('fix_product_upsert_conflict_and_stock_delta'))
+    : [];
+  assert.equal(migrationFiles.length, 1, 'product upsert correction migration must be tracked exactly once');
+  const sql = fs.readFileSync(path.join(migrationDir, migrationFiles[0]), 'utf8');
+  assert.match(sql, /on conflict on constraint products_pkey do nothing/i);
+  assert.match(sql, /v_stock_delta integer/i);
+  assert.match(sql, /when v_stock_delta is not null then v_existing_qty \\+ v_stock_delta/i);
+  assert.match(sql, /raise exception 'Insufficient stock'/i);
+});
