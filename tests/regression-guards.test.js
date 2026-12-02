@@ -243,6 +243,30 @@ test('admin API keeps profiles visible when payment claims are absent or unavail
 });
 
 
+test('transient sync failures are classified for retry instead of being treated as authoritative rejection', () => {
+  assert.match(indexedDbSyncSource, /function isTransientSyncError\(error\)/);
+  assert.match(indexedDbSyncSource, /status === 408 \|\| status === 425 \|\| status === 429 \|\| status >= 500/);
+  assert.match(indexedDbSyncSource, /message\.indexOf\('failed to fetch'\)/);
+  assert.match(indexedDbSyncSource, /retryable: transientFailures\.length > 0/);
+  assert.match(appSource, /pendingResult\.retryable/);
+  assert.match(appSource, /saved on this device\. We couldn’t reach the cloud, so we’ll try again later\./);
+});
+
+test('cloud acknowledgement remains authoritative while stale pulls are ignored', () => {
+  assert.match(appSource, /localServerMs != null && cloudServerMs != null && cloudServerMs < localServerMs/);
+  assert.match(appSource, /if \(pendingProductIds\.has\(p\.id\)\) return;/);
+  assert.match(appSource, /serverUpdatedAt: saleResult\.server_updated_at/);
+  assert.match(indexedDbSyncSource, /server_updated_at/);
+  assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
+});
+
+test('offline product remains locally visible while durable queue persistence is required', () => {
+  assert.match(inventorySource, /app\(\)\.addProduct\(product\)/);
+  assert.match(inventorySource, /addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
+  assert.match(inventorySource, /Product is saved on this device, but its sync queue could not be saved/);
+  assert.match(indexedDbSyncSource, /Offline — push not completed; changes remain queued/);
+});
+
 test('application inventory module parses without syntax errors', () => {
   const vm = require('node:vm');
   assert.doesNotThrow(() => new vm.Script(inventorySource, { filename: 'inventory.js' }),
