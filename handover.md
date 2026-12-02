@@ -1002,3 +1002,167 @@ A real client bug was found in the release candidate after reviewing the exact s
 A second protection was added at the cloud-pull boundary: successful stock/sale/product RPCs already return the authoritative `server_updated_at`. Product state now persists that value, and cloud reconciliation refuses to replace a local confirmed mutation with an older cloud `updated_at`. This protects the immediate post-sync pull from rolling a confirmed local server version backward.
 
 Release rule: do not merge PR #15 yet. Re-run the exact online/offline restock, sale, undo and product-edit acceptance tests, especially the immediate manual Sync Now / pull-to-refresh case, then the physical Android two-device and iPhone acceptance matrix.
+
+
+---
+
+## 2026-12-01 — Production PR #16 verification and sync rollback investigation
+
+### Production baseline (read-only verified)
+- Production release commit: `15b87edf4530c116756035a79b7d225eb1843ff1` (PR #16, squash merge).
+- `main` was verified identical to this production commit at the start of the follow-up investigation.
+- Vercel production deployment: `dpl_39QU3rKYrz2JtWMJCxJLDZQnEYQc`, READY, serving `quickshopper.vercel.app`.
+- App-shell cache namespace in the release: `qs-v2.1.11`; service worker registration uses `updateViaCache: 'none'`.
+- Supabase project: `wicpvvypqpaljuexmczi`.
+- Migration `fix_record_sale_stock_result_assignment` applied; migration history version `20261201114248`.
+- Live `qs_record_sale_v3(jsonb, uuid)` uses explicit typed assignment from `qs_apply_stock_delta_v3` result columns. Execute is granted to `authenticated`, not `anon` or `PUBLIC`.
+- No sale/product rows were altered by the verification work.
+
+### Post-release report and investigation findings
+The user reported that after accepting the app update, a sale still reverted after reload and product updating/editing displayed the generic “An unexpected error occurred. See console.” toast.
+
+Confirmed source defects:
+1. `appss.js` sales reconciliation preserved only local sales older than the 90-day cloud window, then replaced recent sales with cloud rows. It did not preserve queued `addSale` actions or suppress cloud rows with a queued `removeSale` action. A cloud pull could therefore remove an uncommitted sale from local state or resurrect a sale awaiting undo.
+2. `indexeddb_sync.js` stock sync had a literal backslash-n embedded in a line comment immediately before `var requestId = await ensureActionRequestId(act)`. The declaration was therefore part of the comment; a stock action could reach the RPC path with an undefined `requestId`. The old regression guard matched the declaration text without checking that it was executable code.
+
+Log evidence:
+- Repeated `22P02` errors (`invalid input syntax for type uuid`) and `400` calls to `qs_record_sale_v3` occurred before the migration was applied.
+- The available Supabase log window contained no corresponding post-migration sale RPC error. This does not prove the user's latest browser attempt reached the RPC.
+- The generic toast is emitted by the global `unhandledrejection` handler in `appss.js`; it is not a specific Supabase error message.
+- Vercel runtime error lookup returned no server runtime errors for the latest hour. This does not capture browser-side JavaScript exceptions on the user's phone. The exact client exception/stack remains unconfirmed.
+
+### Isolated follow-up branch (not production)
+- Branch: `fix/sync-reconciliation-rollback-2026-12-01`
+- Base: production `main` / `15b87edf4530c116756035a79b7d225eb1843ff1`
+- Changes on this branch:
+  - Added a pure sales reconciliation helper that retains queued `addSale` payloads (including recovery from the durable queue if local state lost the row), preserves historical local sales, and suppresses queued `removeSale` rows from cloud results.
+  - Restored the stock request-ID declaration as an executable statement.
+  - Added regression tests for both cases, including a runtime test of the sales reconciliation helper and a guard that checks the stock declaration is a standalone code line.
+- No production deployment, merge, database migration, or vendor-data mutation was performed for this branch.
+- The generic product-edit/update rejection still requires the exact browser-side exception stack before assigning a root cause. Do not label it fixed based only on the two confirmed source corrections.
+
+### Required validation before any merge
+1. Run the full regression suite and syntax checks against the branch.
+2. Inspect the Vercel preview and verify the exact branch assets are served.
+3. Test sale → successful sync → reload; ensure exactly one sale and the reduced quantity remain.
+4. Test undo sale → sync → reload; ensure the sale is not resurrected and stock is restored exactly once.
+5. Test existing-product edit → sync → reload and verify product/listing values.
+6. Test restock and stock adjustment → sync → reload; verify authoritative quantities.
+7. Confirm pending IndexedDB rows clear only after successful server acknowledgement; failed rows remain queued and visible.
+8. Verify offline queue, multi-device version checks, image Blobs, and marketplace/storefront freshness remain intact.
+9. Do not merge or apply another Supabase migration without explicit user approval.
+
+
+### Follow-up: queue-write / reconciliation race closed on the investigation branch
+A deeper timing gap was found in the PR #16 boundary: UI mutation handlers can change local state, then `addPendingChange` awaits `getDb()` before it even opens the IndexedDB write transaction. A cloud pull already in progress could therefore take its pending-action snapshot before the new row existed.
+
+The investigation branch now:
+- Registers each pending queue write synchronously before awaiting IndexedDB open.
+- Exposes a wait barrier and a stable pending-action snapshot helper. The helper waits for in-flight queue writes, reads the queue, and retries if another write began during that read.
+- Uses stable snapshots in both the queue push path and the cloud reconciliation path before deciding which local records are protected.
+- Retains the separate sales merge protection for queued sale additions and removals.
+- Fixes the stock request-ID declaration that was accidentally inside a comment.
+
+Validation on the branch:
+- `node --check appss.js`, `node --check indexeddb_sync.js`, and `node --check inventory.js` passed.
+- Full `node --test --test-reporter=tap tests/regression-guards.test.js`: **91 tests passed, 0 failed**.
+- These are source/simulation tests, not a live vendor workflow test. A Vercel preview and controlled end-to-end test are still required.
+
+
+### PWA delivery requirement for this follow-up
+- Because this branch changes app-shell JS, it also bumps `sw.js` from `qs-v2.1.11` to `qs-v2.1.12`.
+- This is required to make the service-worker script change and reliably trigger an update check for already-installed clients after a future approved production release.
+- The cache namespace bump is included in the branch regression guard. The deployed production worker remains `qs-v2.1.11` until an approved merge/deployment.
+
+
+### Product add/edit exception identified in source
+A further deterministic browser-side failure was found in `inventory.js`:
+- `expectedUpdatedAt` was declared with `const` inside the edit-only branch, then read later in the shared queue-building block. Editing an existing product therefore reaches a `ReferenceError` before `addPendingChange` is called.
+- `_queuedLocalImageRefs` was declared with `const` inside the add-only branch, then read later in the shared queue-building block. Creating a new product therefore also reaches a `ReferenceError` before the queue write.
+- Both variables are now declared in the enclosing async handler scope and assigned inside their respective branches.
+- A regression guard now checks the scope arrangement. This explains the generic `unhandledrejection` toast from the app source; the browser console stack itself was not captured remotely.
+
+
+## 2026-12-02 — offline mutation UX and authoritative sync semantics
+
+### Release-safe mutation state machine
+
+The vendor-facing rule is now explicit:
+
+1. **Local mutation:** product/sale/stock change is applied immediately to the local state so offline work remains usable.
+2. **Durable queue:** the mutation is persisted to IndexedDB before it can be considered safely recoverable. If queue persistence fails, the UI must not imply that the change is safely queued.
+3. **Sync attempt:** when connectivity is available, the durable mutation is sent to Supabase.
+4. **Transient failure:** network/offline/timeout/HTTP 408/425/429/5xx failures keep the mutation queued. The vendor is told that the change is saved on the device and that QuickShop will try again later. It must not be silently discarded.
+5. **Authoritative server rejection:** validation, insufficient stock, missing/deleted resource, stale compare-and-set version, or another deterministic business rejection is not labelled a network problem. The mutation must not be blindly retried forever; existing conflict-specific recovery remains authoritative.
+6. **Server acceptance:** the server's returned version/timestamp and authoritative stock result become the source of truth. A later stale cloud read must not roll that confirmed state backwards.
+
+This is deliberately **not** “local always wins.” Local state owns the pending mutation until the server acknowledges it; after acknowledgement, the server version is authoritative.
+
+### Implemented in recovery branch
+
+- `indexeddb_sync.js`: transient sync errors are classified and returned as `retryable`, with the affected failed batches recorded separately.
+- `appss.js`: transient sync failures now use a friendly retry-later message instead of the generic cloud-sync failure message; deterministic failures are not mislabelled as network failures.
+- `appss.js`: existing server-version protection remains in force, so an older cloud row cannot overwrite a newer server-confirmed local mutation.
+- `tests/regression-guards.test.js`: guards cover transient retry classification, authoritative server-version handling, offline local visibility and the requirement that durable queue persistence succeeds.
+- No Supabase schema/data change was made for this UX hardening.
+- No production merge or deployment was performed.
+
+### Important operational distinction
+
+A successful **cloud write** is authoritative only when the server response confirms the write. A request that times out after reaching the server is ambiguous; the durable request ID/idempotent server path must be retried safely rather than assuming failure or creating a duplicate.
+
+
+
+## 2026-12-02 — confirmed product RPC failure from read-only Supabase logs
+
+### Current branch and preview state
+- Active branch: `fix/sync-reconciliation-rollback-2026-12-01`.
+- Base/main: `15b87edf4530c116756035a79b7d225eb1843ff1`.
+- Branch remains 31 commits ahead and 0 behind main at the time of this investigation.
+- This work is preview-only. Do not merge or deploy production without explicit approval.
+- Latest branch changes in this pass: `appss.js` now decides its sync toast only after the post-pull queue recheck; manual Sync Now suppresses the internal toast and renders its own final result. A regression guard was added.
+
+### Confirmed root cause of red “Sync incomplete — products”
+Read-only logs were inspected for the connected QuickShop Supabase project on 2026-12-02. Repeated PostgreSQL errors show:
+- SQLSTATE `42702` — `column reference "id" is ambiguous`.
+- Function: `public.qs_upsert_products_and_listings_v3(jsonb)`.
+- Context: line 111 at SQL statement (some earlier entries report line 74).
+- The internal SQL is the product insert ending in `ON CONFLICT (id) DO NOTHING`.
+- The function returns `TABLE(id text, status text, server_updated_at timestamptz)`; PL/pgSQL therefore has an output variable named `id`, colliding with the unqualified conflict target.
+- The actual products primary-key constraint is confirmed to be `products_pkey`.
+- Safe SQL correction for a new migration: replace only that insert conflict target with `ON CONFLICT ON CONSTRAINT products_pkey DO NOTHING`. Preserve the rest of the live function body, function signature, SECURITY DEFINER/search_path, and existing grants. Do not use a broad `#variable_conflict use_column` workaround.
+- This explains the all-or-nothing product batch failure and why local vendor inventory can show a new product that has not reached the server/storefront.
+
+### Other database facts checked
+- `get_my_products()` is `RETURNS SETOF products` and selects the full product row, so `updated_at` is part of its result. The earlier hypothesis that this RPC might omit `updated_at` is disproven.
+- `qs_apply_stock_delta_v3`, `qs_record_sale_v3`, and `qs_reverse_sale_v3` definitions were read. The stock delta RPC uses row locking, a durable request UUID and returns authoritative quantity/timestamp.
+- No PostgreSQL ERROR entries for the stock/sale RPCs were found in the inspected 24-hour window. This does not prove the Android restock path is healthy; its console error is still needed. PostgREST timeout-manager messages occurred in the same period, but cannot be attributed specifically to restock.
+- No SQL was executed that changes schema/data. No migration was applied. Supabase access in this investigation was read-only.
+
+### Confirmed client-side stock ordering hazard
+- Product upsert rows carry absolute `qty` snapshots.
+- The same sync pass sends product upserts before atomic sale/stock deltas.
+- If a local sale changes quantity 10→9 and a metadata edit queues that product snapshot before sync, the product upsert can write 9 and the sale RPC then applies -1 again, producing 8. This is an independent correctness defect to fix deliberately.
+- Do not blindly replace every quantity write with a delta. New product creation needs its initial quantity, and explicit inventory quantity edits need a clearly modelled stock intent. Inspect the edit UI and mutation creation path before designing the payload contract.
+
+### Sync messaging correction
+- The previous internal retry/success toast ran before the post-pull queue recheck, so it could report an earlier transient failure even if the follow-up push recovered.
+- This pass moved the internal outcome toast after the post-pull recheck and added a `suppressToast` option for Sync Now to avoid duplicate internal/manual messages.
+- Added a regression test asserting final outcome ordering and manual toast suppression.
+- Re-run CI on the current branch head before sharing a refreshed preview URL.
+
+### Required next work — do not skip
+1. Generate a proper Supabase migration using the Supabase CLI (the CLI was not installed in the investigation environment, and an attempted npx bootstrap timed out). Do not hand-invent a migration filename. The migration should `CREATE OR REPLACE` the exact live `qs_upsert_products_and_listings_v3(jsonb)` body with only the qualified constraint correction above.
+2. Do not apply that migration to the connected production project. It must be reviewed and tested in an isolated staging Supabase project/branch first. Existing vendor data must not be touched.
+3. Add a SQL regression check that invokes the RPC with a valid new-product row and an existing-product update in a transaction/isolated test DB, asserting no 42702 and verifying both product and listing effects.
+4. Trace product edit quantity semantics and implement a safe split between metadata updates, initial stock and explicit stock adjustments. Preserve server-side row locks and request-id idempotency.
+5. Re-run the product push/pull, sale, reversal and restock behavioural harness against the corrected SQL. Then ask the owner to test on Android preview.
+
+
+## 2026-12-02 — Product upsert DB defect and stock ordering correction
+- Live `qs_upsert_products_and_listings_v3(jsonb)` was confirmed to fail with SQLSTATE `42702` because its output parameter `id` conflicted with `ON CONFLICT (id)`. Corrected in migration `20261202140208_fix_product_upsert_conflict_and_stock_delta`.
+- The same migration adds optional `stock_delta` handling for existing-product updates. When supplied, the RPC changes quantity relative to the locked server quantity; this prevents a metadata edit carrying an already-decremented absolute local quantity from double-applying a sale.
+- Existing-product updates remain CAS-protected by `expected_updated_at`, row-locked, and reject resulting negative stock.
+- New product inserts retain absolute initial `qty` semantics; explicit stock changes continue to use the existing stock-intent RPC.
+- Client product-edit queue now calculates `stockDelta = editedQty - pre-editQty` and sends it as `stock_delta`. Metadata-only edits therefore send zero delta.
+- Production migration was applied and verified at the function-definition level; no vendor data was changed.

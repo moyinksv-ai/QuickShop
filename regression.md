@@ -770,3 +770,114 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 5. Product edit: edited fields and quantity must survive the immediate post-sync pull.
 6. Product edit/restock/sale followed by manual pull-to-refresh must not roll the confirmed server version backward.
 7. If a stale cloud response is observed, local confirmed state must remain until a cloud row with an equal/newer `updated_at` arrives.
+
+
+---
+
+## 2026-12-01 — Additional sync reconciliation regression guards
+
+### Sales reconciliation
+- A recent local sale with a durable pending `addSale` queue action must remain in local state during a cloud pull, even when it is not yet present in the cloud response.
+- If a previous cloud pull already removed the local sale row, the pending queue item must restore it into the merged local sales list.
+- A sale with a pending `removeSale` action must not be reintroduced from cloud results while its reversal is awaiting server confirmation.
+- Historical local sales outside the 90-day cloud fetch window must remain preserved.
+- A pending add and remove for the same sale resolve in favor of the pending removal.
+
+### Stock request IDs
+- The stock sync loop must execute `ensureActionRequestId(act)` and persist the generated UUID before calling `qs_apply_stock_delta_v3`.
+- The regression test must verify the declaration is a standalone executable line, not merely that its text occurs somewhere in the source/comment.
+
+### Manual release checks
+- Use one controlled test product and avoid repeating a sale when its outcome is ambiguous.
+- Verify sale, undo-sale, edit, restock, and stock-adjustment flows through server acknowledgement and reload.
+- Confirm no pending action is cleared on RPC failure.
+- Confirm local state does not get overwritten by a cloud pull while a mutation is still queued.
+- Do not merge or change production until all checks pass and the user explicitly approves.
+
+
+### Queue-write / cloud-reconciliation ordering
+- `addPendingChange` must register an in-flight queue write synchronously before awaiting IndexedDB open.
+- Before a push or cloud merge snapshots pending actions, it must wait for all queue writes already in flight, read the queue, and retry if a new write began during that read.
+- This protects mutations whose UI state changed immediately before the IndexedDB transaction was created.
+- Regression test simulates a queue write completing during the first snapshot read and verifies that reconciliation retries and sees the committed action.
+
+
+### PWA release delivery
+- Every app-shell code release must change the service-worker script/cache namespace. For this follow-up, the expected next namespace is `qs-v2.1.12`.
+- Regression tests must assert the exact cache namespace and the update registration path so a source-only change cannot ship without triggering installed-client update detection.
+
+
+### Product add/edit handler scope
+- Any value produced in the add/edit conditional branches and read by the shared queue-building block must be declared in the enclosing async handler scope.
+- Guard specifically that `expectedUpdatedAt` and `_queuedLocalImageRefs` are outer-scope `let` bindings, not branch-local `const` declarations.
+- This prevents `ReferenceError` before the durable `addPendingChange` call.
+
+
+## 2026-12-02 — offline mutation UX / authoritative sync release gates
+
+### Automated invariants
+
+- A transient sync failure (offline, network/fetch failure, timeout, HTTP 408/425/429/5xx) must leave the durable mutation queued and report a retryable outcome.
+- A deterministic server rejection must not be described as a network failure merely because the mutation remains pending.
+- A product that was successfully accepted by the server must retain the server-returned version/timestamp locally; a later older cloud pull must not roll it back.
+- A pending sale/reversal must continue to protect its affected product from stale cloud stock reconciliation until the mutation is acknowledged.
+- A new offline product must remain visible locally; queue persistence is the durability boundary. If the queue write itself fails, the UI must report that the change is not safely queued.
+- Successful server acknowledgement, not local optimism, is the point at which the server version becomes authoritative.
+- A lost response remains ambiguous: retry must use the same durable request ID/idempotent server path rather than creating a new mutation.
+
+### Manual acceptance matrix
+
+1. Put the device offline.
+2. Add a new product and save it.
+   - Expected: product remains visible immediately.
+   - Expected: user receives a non-alarming saved-on-device/offline message if sync is attempted.
+   - Expected: closing/reloading does not lose the durable queued mutation.
+3. Restore connectivity.
+   - Expected: queued product syncs once.
+   - Expected: successful server acknowledgement becomes authoritative.
+   - Expected: a subsequent pull cannot replace it with an older cloud row.
+4. With network available but a simulated transient failure (timeout/5xx), save a product edit/restock.
+   - Expected: local mutation remains visible and queued.
+   - Expected: friendly retry-later message; no false “synced” success.
+5. Trigger a deterministic rejection such as a stale product version or insufficient stock.
+   - Expected: do not present it as a network outage.
+   - Expected: existing conflict/business-rejection handling remains responsible for recovery.
+6. Verify a pending sale and its affected product survive a cloud pull until acknowledgement.
+7. Verify sale reversal/restock retries reuse the persisted UUID and do not double-apply.
+
+### Release boundary
+
+This hardening is preview-only until the exact branch head has passed CI and the vendor manually verifies the mutation flows on the Android preview. Do not merge/deploy production without explicit approval.
+
+
+## 2026-12-02 — additional regression requirements from live log evidence
+
+### Product/listing RPC ambiguity
+- The RPC returns an output column named `id`; its product insert must not use an ambiguous bare `ON CONFLICT (id)`.
+- Required implementation uses the actual products primary-key constraint: `ON CONFLICT ON CONSTRAINT products_pkey DO NOTHING`.
+- Run the RPC against an isolated test database with both a new product and an existing product update. Assert SQLSTATE 42702 is not raised, the product row is present/updated, and the vendor listing is created/updated atomically.
+- A single rejected row must not silently acknowledge other rows. If per-row isolation is later introduced, preserve transactional product/listing semantics and explicit row-level outcomes.
+
+### Stock ordering
+- Scenario: server quantity 10; queue a sale of 1 (local quantity 9); queue a metadata-only edit before sync; then sync.
+- Expected server quantity is 9, not 8. Metadata-only product upserts must not overwrite quantity with a post-sale absolute snapshot before the sale delta is applied.
+- Separately test new product creation with initial quantity, explicit stock edit, restock, sale, reversal, duplicate retry, and two concurrent stock writers.
+- Do not replace initial quantity or explicit quantity edits with an assumed delta unless the action payload records the intended semantic change and server contract validates it.
+
+### Final sync messaging
+- The retry/success toast must be derived from the final result after the post-pull queue recheck.
+- Manual Sync Now must not display both an internal toast and its own final toast.
+- A transient first push followed by a successful second push must not leave a retry-later message.
+- A remaining failed batch must never be described as a completed sync.
+
+### Evidence boundary
+- Current production logs confirmed repeated SQLSTATE 42702 in `qs_upsert_products_and_listings_v3`.
+- No PostgreSQL stock/sale RPC error was found in the inspected 24-hour log window; Android restock still requires the actual browser console error to diagnose.
+- Never clear IndexedDB as a first-line diagnostic step; inspect queue rows non-destructively first.
+
+
+## 2026-12-02 — Product sync and stock ordering guards
+- Verify the product upsert migration uses `ON CONFLICT ON CONSTRAINT products_pkey DO NOTHING`.
+- Verify existing-product updates accept `stock_delta`, apply it to the locked server quantity, and reject negative resulting stock.
+- Product edit queue must calculate stock delta from the pre-edit local quantity and persist it with the update action.
+- Acceptance scenario: server qty 10; local queued sale makes local qty 9; metadata edit leaving qty 9 must sync as delta 0, then sale delta -1 must produce server qty 9, not 8. Explicit edit from 9 to 12 must sync delta +3 and, with the same queued sale, produce server qty 12.

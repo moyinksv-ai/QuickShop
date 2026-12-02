@@ -53,6 +53,40 @@ function waitForSupabaseReady(timeoutMs = 3000) {
   });
 }
 
+function mergeSalesWithPendingMutations(localSales, cloudSales, pendingChanges, cutoff) {
+  const actions = Array.isArray(pendingChanges) ? pendingChanges : [];
+  const pendingSaleDeletes = new Set(actions
+    .filter(action => action && action.type === 'removeSale' && action.item && action.item.id != null)
+    .map(action => String(action.item.id)));
+  const pendingSaleAdds = actions
+    .filter(action => action && action.type === 'addSale' && action.item && action.item.id != null)
+    .map(action => action.item);
+  const merged = new Map();
+
+  // Keep historical local rows, plus any recent sale whose durable add intent
+  // is still queued. The queue item is also the recovery source if a concurrent
+  // cloud pull already removed that sale from local state.
+  (Array.isArray(localSales) ? localSales : []).forEach(sale => {
+    if (!sale || sale.id == null) return;
+    const id = String(sale.id);
+    if (pendingSaleDeletes.has(id)) return;
+    if (Number(sale.ts) < cutoff) merged.set(id, sale);
+  });
+  pendingSaleAdds.forEach(sale => {
+    const id = String(sale.id);
+    if (!pendingSaleDeletes.has(id)) merged.set(id, Object.assign({}, sale, { id }));
+  });
+
+  // A pending undo/delete must win over a stale cloud row until its server
+  // reversal is confirmed. Otherwise the next pull resurrects the sale.
+  (Array.isArray(cloudSales) ? cloudSales : []).forEach(sale => {
+    if (!sale || sale.id == null) return;
+    const id = String(sale.id);
+    if (!pendingSaleDeletes.has(id)) merged.set(id, sale);
+  });
+  return Array.from(merged.values());
+}
+
 function initApp() {
   'use strict';
 
@@ -1046,6 +1080,32 @@ function handleTouchEnd() {
   // The builder is cloned per page via .range() — the original chain is reused
   // as a template (Supabase JS builders are immutable, each .range() returns a
   // new builder).
+  function getPendingProductIds(pendingChanges) {
+    const actions = Array.isArray(pendingChanges) ? pendingChanges : [];
+    const pendingTypes = new Set([
+      'updateProduct', 'addProduct', 'addStock', 'adjustStock', 'removeProduct'
+    ]);
+    const productIds = new Set();
+
+    actions.forEach(action => {
+      if (!action || !action.item) return;
+      if (pendingTypes.has(action.type)) {
+        const id = action.item.id || action.item.productId;
+        if (id != null) productIds.add(String(id));
+        return;
+      }
+      // Sales mutate product stock as part of the same server transaction.
+      // Protect that product from a stale cloud product row until the sale
+      // add/reversal has been durably acknowledged.
+      if ((action.type === 'addSale' || action.type === 'removeSale') &&
+          action.item.productId != null) {
+        productIds.add(String(action.item.productId));
+      }
+    });
+
+    return productIds;
+  }
+
   async function fetchAllRows(baseQuery, pageSize = 1000) {
     let all = [];
     let from = 0;
@@ -1080,6 +1140,23 @@ function handleTouchEnd() {
       syncCloudInFlightPromise = null;
       syncCloudInFlightUserId = null;
     }
+  }
+
+  function isRetryableCloudSyncError(error) {
+    if (!error) return false;
+    const status = Number(error.status || error.statusCode || 0);
+    if (status === 408 || status === 425 || status === 429 || status >= 500) return true;
+    const code = String(error.code || '').toUpperCase();
+    if (/^(08|53|57P01|57P02|57P03)/.test(code)) return true;
+    const message = String(error.message || error).toLowerCase();
+    return message.includes('network') ||
+      message.includes('failed to fetch') ||
+      message.includes('fetch failed') ||
+      message.includes('timeout') ||
+      message.includes('timed out') ||
+      message.includes('connection') ||
+      message.includes('offline') ||
+      message.includes('aborted');
   }
 
   async function syncCloudDataInternal(user, options = {}) {
@@ -1150,12 +1227,12 @@ function handleTouchEnd() {
         id: l.id, action: l.action, details: l.details, user: l.performed_by,
         ts: new Date(l.created_at).getTime()
       }));
-      const pendingChanges = (window.qsdb && await window.qsdb.getAllPending(user.id)) || [];
-      const pendingProductIds = new Set(
-        pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' ||
-          c.type === 'addStock' || c.type === 'adjustStock' || c.type === 'removeProduct')
-          .map(c => c.item.id || c.item.productId)
-      );
+      const pendingChanges = (window.qsdb && await (
+        typeof window.qsdb.getStablePending === 'function'
+          ? window.qsdb.getStablePending(user.id)
+          : window.qsdb.getAllPending(user.id)
+      )) || [];
+      const pendingProductIds = getPendingProductIds(pendingChanges);
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
       cloudProducts.forEach(p => {
         if (pendingProductIds.has(p.id)) return;
@@ -1182,11 +1259,9 @@ function handleTouchEnd() {
       // Sales merge: cloud returns only the last 90 days. Preserve local sales
       // outside that window — they are valid for historical reports and exports.
       const salesCutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
-      const salesMap = new Map(
-        (state.sales || []).filter(s => s.ts < salesCutoff).map(s => [s.id, s])
+      state.sales = mergeSalesWithPendingMutations(
+        state.sales, cloudSales, pendingChanges, salesCutoff
       );
-      cloudSales.forEach(s => salesMap.set(s.id, s));
-      state.sales = Array.from(salesMap.values());
       // Pending note mutations take precedence over cloud rows. A pull racing an
       // offline edit must not replace its local draft before compare-and-set.
       const pendingNoteIds = new Set(pendingChanges
@@ -1217,8 +1292,10 @@ function handleTouchEnd() {
         state.logs = [...cloudLogs, ...localOnly].sort((a, b) => b.ts - a.ts).slice(0, 200);
       }
       // else: cloud returned nothing — keep local state.logs unchanged
-      toast('Data synced from cloud', 'info', 1500);
-    } catch (e) { errlog('syncCloudData failed', e); toast('Failed to sync cloud data', 'error'); syncError = e; }
+    } catch (e) {
+      errlog('syncCloudData failed', e);
+      syncError = e;
+    }
     finally {
       showLoading(false);
       isSyncInProgress = false;
@@ -1247,6 +1324,28 @@ function handleTouchEnd() {
           failedBatches: ['pending-queue-check'],
           fatalError: queueCheckError && (queueCheckError.message || String(queueCheckError))
         };
+      }
+    }
+
+    // Decide the user-facing outcome only after the post-pull queue recheck.
+    // Earlier push failures may have recovered during that second pass.
+    if (options.suppressToast !== true) {
+      if (pendingResult && pendingResult.retryable) {
+        toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
+      } else if (pendingResult && pendingResult.ok === false) {
+        // Do not call an authoritative rejection a network problem. Specific
+        // conflict handlers already explain their own recovery path.
+        if (!(pendingResult.failedBatches || []).includes('product-conflicts')) {
+          toast('Some changes could not be synced yet. Your local data is still saved; please try Sync again later.', 'warning', 5000);
+        }
+      } else if (syncError) {
+        if (isRetryableCloudSyncError(syncError)) {
+          toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
+        } else {
+          toast('Couldn’t sync with the cloud. Your local data is still saved; please try again later.', 'error', 5000);
+        }
+      } else {
+        toast('Data synced from cloud', 'info', 1500);
       }
     }
 
@@ -3026,7 +3125,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           // Sync only queued changes. Re-enqueuing every local product here would
           // turn a manual sync into a full-catalog write even when nothing changed.
           // syncCloudData owns the single push + pull pass.
-          const syncResult = await syncCloudData(currentUser, { force: true });
+          const syncResult = await syncCloudData(currentUser, { force: true, suppressToast: true });
           const pushResult = syncResult && syncResult.pendingResult;
           const pushOk = !pushResult || pushResult.ok !== false;
           const pullOk = !syncResult || syncResult.pullOk !== false;

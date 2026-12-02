@@ -63,6 +63,32 @@
   // first run completes.
   var syncScheduleTimer = null;
   var SYNC_SCHEDULE_DELAY_MS = 750;
+  var pendingQueueWriteCount = 0;
+  var pendingQueueWriteWaiters = [];
+
+  function finishPendingQueueWrite() {
+    pendingQueueWriteCount = Math.max(0, pendingQueueWriteCount - 1);
+    if (pendingQueueWriteCount === 0) {
+      var waiters = pendingQueueWriteWaiters.splice(0);
+      waiters.forEach(function (resolve) { resolve(); });
+    }
+  }
+
+  function waitForPendingQueueWrites() {
+    if (pendingQueueWriteCount === 0) return Promise.resolve();
+    return new Promise(function (resolve) {
+      pendingQueueWriteWaiters.push(resolve);
+    });
+  }
+
+  async function getStablePendingActions(userId) {
+    var rows;
+    do {
+      await waitForPendingQueueWrites();
+      rows = await window.qsdb.getAllPending(userId);
+    } while (pendingQueueWriteCount > 0);
+    return rows || [];
+  }
 
   function schedulePendingSync() {
     if (!navigator.onLine) return;
@@ -384,40 +410,66 @@
       var storedAction = Object.assign({}, action);
       var ownerId = getQueueOwnerId();
       if (ownerId) storedAction.userId = ownerId;
-      var db = await getDb();
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction([STORE_NAME], 'readwrite');
-        var store = tx.objectStore(STORE_NAME);
-        var req = store.add(storedAction);
-        var addedId = null;
-        req.onsuccess = function () {
-          addedId = req.result;
-          // If a vendor edits while a push is already running, the active batch
-          // may have taken its snapshot before this row existed. Request one more
-          // pass after that batch settles so the new action is not stranded.
-          if (isSyncing) syncAgainRequested = true;
-        };
-        req.onerror = function (ev) {
-          console.error('[qsdb] addPendingChange failed:', ev.target.error);
-          reject(ev.target.error);
-        };
-        tx.oncomplete = function () {
-          // Do not resolve on request success: another IDB reader must not be
-          // able to observe the UI mutation before this queue row is committed.
-          // Cloud reconciliation takes its pending-product snapshot after this
-          // await, so a pull already in progress can still protect this product.
-          if (navigator.onLine) schedulePendingSync();
-          resolve(addedId);
-        };
-        tx.onerror = function (ev) {
-          console.error('[qsdb] addPendingChange transaction failed:', ev.target.error);
-          reject(ev.target.error || new Error('Pending change transaction failed.'));
-        };
-        tx.onabort = function () {
-          reject(new Error('Pending change transaction was aborted.'));
-        };
-      });
+
+      // Mark the queue write as in-flight BEFORE awaiting IndexedDB open. A cloud
+      // reconciliation must not snapshot the queue in the gap between a local
+      // optimistic mutation and this write being committed.
+      pendingQueueWriteCount += 1;
+      var queueWriteFinished = false;
+      function finishQueueWrite() {
+        if (queueWriteFinished) return;
+        queueWriteFinished = true;
+        finishPendingQueueWrite();
+      }
+
+      try {
+        var db = await getDb();
+        return await new Promise(function (resolve, reject) {
+          var tx;
+          try {
+            tx = db.transaction([STORE_NAME], 'readwrite');
+          } catch (transactionError) {
+            finishQueueWrite();
+            reject(transactionError);
+            return;
+          }
+          var store = tx.objectStore(STORE_NAME);
+          var req = store.add(storedAction);
+          var addedId = null;
+          req.onsuccess = function () {
+            addedId = req.result;
+            // If a vendor edits while a push is already running, the active batch
+            // may have taken its snapshot before this row existed. Request one more
+            // pass after that batch settles so the new action is not stranded.
+            if (isSyncing) syncAgainRequested = true;
+          };
+          req.onerror = function (ev) {
+            console.error('[qsdb] addPendingChange failed:', ev.target.error);
+            finishQueueWrite();
+            reject(ev.target.error || new Error('Pending change request failed.'));
+          };
+          tx.oncomplete = function () {
+            if (navigator.onLine) schedulePendingSync();
+            finishQueueWrite();
+            resolve(addedId);
+          };
+          tx.onerror = function (ev) {
+            console.error('[qsdb] addPendingChange transaction failed:', ev.target.error);
+            finishQueueWrite();
+            reject(ev.target.error || new Error('Pending change transaction failed.'));
+          };
+          tx.onabort = function () {
+            finishQueueWrite();
+            reject(new Error('Pending change transaction was aborted.'));
+          };
+        });
+      } catch (queueError) {
+        finishQueueWrite();
+        throw queueError;
+      }
     },
+    getStablePending: getStablePendingActions,
+    waitForPendingQueueWrites: waitForPendingQueueWrites,
 
     getAllPending: async function (userId) {
       var db = await getDb();
@@ -628,7 +680,32 @@
     // succeeded instead of assuming it did — every failure below is recorded
     // here instead of only console-logged, and reported in the return value.
     var failedBatches = [];
+    var transientFailures = [];
     var fatalError = null;
+
+    function isTransientSyncError(error) {
+      if (!error) return false;
+      var status = Number(error.status || error.statusCode || 0);
+      if (status === 408 || status === 425 || status === 429 || status >= 500) return true;
+      var code = String(error.code || '').toUpperCase();
+      if (/^(08|53|57P01|57P02|57P03)/.test(code)) return true;
+      var message = String(error.message || error).toLowerCase();
+      return message.indexOf('network') !== -1 ||
+        message.indexOf('failed to fetch') !== -1 ||
+        message.indexOf('fetch failed') !== -1 ||
+        message.indexOf('timeout') !== -1 ||
+        message.indexOf('timed out') !== -1 ||
+        message.indexOf('connection') !== -1 ||
+        message.indexOf('offline') !== -1 ||
+        message.indexOf('aborted') !== -1;
+    }
+
+    function recordFailedBatch(label, error) {
+      if (failedBatches.indexOf(label) === -1) failedBatches.push(label);
+      if (isTransientSyncError(error) && transientFailures.indexOf(label) === -1) {
+        transientFailures.push(label);
+      }
+    }
 
     try {
       var sb = await waitForSupabaseReady(3000);
@@ -641,7 +718,7 @@
       if (!user || !user.id) { warn('No user — deferred.'); isSyncing = false; return { ok: false, skipped: true, reason: 'no-user' }; }
       var userId = user.id;
       var supabase = sb.client;
-      var allPending = await window.qsdb.getAllPending();
+      var allPending = await getStablePendingActions();
       var pending = (allPending || []).filter(function (action) {
         return action && action.userId === userId && !action.conflict;
       });
@@ -867,7 +944,7 @@
             }
           } catch (imageError) {
             console.error('[qsdb] Offline image upload failed:', imageError);
-            if (failedBatches.indexOf('product-images') === -1) failedBatches.push('product-images');
+            recordFailedBatch('product-images', imageError);
             var failedRowIndex = productUpsertRows.findIndex(function (row) {
               return String(row.id) === String(imageRefEntry.productId);
             });
@@ -887,7 +964,7 @@
           // mapping. A successful sync can no longer leave one side updated
           // while the other side silently fails.
           var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3', { rows: productUpsertRows });
-          if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); failedBatches.push('products'); }
+          if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); recordFailedBatch('products', r1.error); }
           else {
             var rpcRows = Array.isArray(r1.data) ? r1.data : [];
             var conflictIds = new Set(rpcRows.filter(function (row) {
@@ -996,7 +1073,7 @@
             doneActIds = doneActIds.concat(productUpsertActIds, productSupersededActIds);
             log('Product + marketplace upsert OK; storefront snapshots patched.');
           }
-        } catch (e) { console.error('[qsdb] Product upsert threw:', e); failedBatches.push('products'); }
+        } catch (e) { console.error('[qsdb] Product upsert threw:', e); recordFailedBatch('products', e); }
       }
 
       // ── Version-aware product deletes ──────────────────────────────
@@ -1043,7 +1120,7 @@
           doneActIds.push(deleteAct.id);
         } catch (deleteError) {
           console.error('[qsdb] Version-aware product delete failed:', deleteError);
-          failedBatches.push('product-delete:' + String(deleteAct.item.id));
+          recordFailedBatch('product-delete:' + String(deleteAct.item.id), deleteError);
         }
       }
 
@@ -1053,9 +1130,9 @@
         try {
           var r3 = await supabase.from('sales')
             .upsert(saleInsertRows, { onConflict: 'id', ignoreDuplicates: true });
-          if (r3.error) { console.error('[qsdb] Sale insert failed:', r3.error); failedBatches.push('sales'); }
+          if (r3.error) { console.error('[qsdb] Sale insert failed:', r3.error); recordFailedBatch('sales', r3.error); }
           else { doneActIds = doneActIds.concat(saleInsertActIds); log('Sale insert OK.'); }
-        } catch (e) { console.error('[qsdb] Sale insert threw:', e); failedBatches.push('sales'); }
+        } catch (e) { console.error('[qsdb] Sale insert threw:', e); recordFailedBatch('sales', e); }
       }
 
       // ── Sale deletes ─────────────────────────────────────────────
@@ -1064,9 +1141,9 @@
         try {
           var r4 = await supabase.from('sales').delete()
             .in('id', saleDeleteIds).eq('user_id', userId);
-          if (r4.error) { console.error('[qsdb] Sale delete failed:', r4.error); failedBatches.push('sale-deletes'); }
+          if (r4.error) { console.error('[qsdb] Sale delete failed:', r4.error); recordFailedBatch('sale-deletes', r4.error); }
           else { doneActIds = doneActIds.concat(saleDeleteActIds); log('Sale delete OK.'); }
-        } catch (e) { console.error('[qsdb] Sale delete threw:', e); failedBatches.push('sale-deletes'); }
+        } catch (e) { console.error('[qsdb] Sale delete threw:', e); recordFailedBatch('sale-deletes', e); }
       }
 
       // ── Version-aware note upserts ──────────────────────────────────
@@ -1124,7 +1201,7 @@
             doneActIds = doneActIds.concat(groupedIds);
           }
           doneActIds = doneActIds.concat(noteSupersededActIds);
-        } catch (e) { console.error('[qsdb] Version-aware note upsert failed:', e); failedBatches.push('notes'); }
+        } catch (e) { console.error('[qsdb] Version-aware note upsert failed:', e); recordFailedBatch('notes', e); }
       }
 
       // ── Version-aware note deletes ─────────────────────────────────
@@ -1163,7 +1240,7 @@
           doneActIds.push(noteDeleteAct.id);
         } catch (noteDeleteError) {
           console.error('[qsdb] Version-aware note delete failed:', noteDeleteError);
-          failedBatches.push('note-delete:' + String(noteDeleteAct.item.id));
+          recordFailedBatch('note-delete:' + String(noteDeleteAct.item.id), noteDeleteError);
         }
       }
 
@@ -1176,7 +1253,8 @@
         try {
           var productId = String(act.item.productId || '').slice(0, 64);
           var deltaQty = Math.floor(Number(act.item.qty) || 0);
-          // Legacy queued stock intents may predate the UUID fix. Upgrade the persisted action once before validation/RPC.\n           var requestId = await ensureActionRequestId(act);
+          // Legacy queued stock intents may predate the UUID fix. Upgrade the persisted action once before validation/RPC.
+          var requestId = await ensureActionRequestId(act);
           if (!deltaQty || !/^[a-zA-Z0-9_\-]{1,64}$/.test(productId) ||
               !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
             throw new Error('Invalid stock intent');
@@ -1200,7 +1278,7 @@
           doneActIds.push(act.id);
         } catch (e) {
           warn('[qsdb] atomic stock intent failed for action ' + act.id + ':', e.message || e);
-          if (failedBatches.indexOf('stock-adjustments') === -1) failedBatches.push('stock-adjustments');
+          recordFailedBatch('stock-adjustments', e);
         }
       }
 
@@ -1242,7 +1320,7 @@
           doneActIds.push(saleAct.id);
         } catch (e) {
           warn('[qsdb] atomic sale failed for action ' + saleAct.id + ':', e.message || e);
-          if (failedBatches.indexOf('sales') === -1) failedBatches.push('sales');
+          recordFailedBatch('sales', e);
         }
       }
 
@@ -1282,7 +1360,7 @@
             warn('[qsdb] sale reversal already completed elsewhere for action ' + reverseAct.id);
           } else {
             warn('[qsdb] atomic sale reversal failed for action ' + reverseAct.id + ':', e.message || e);
-            if (failedBatches.indexOf('sale-reversals') === -1) failedBatches.push('sale-reversals');
+            if (failedBatches.indexOf('sale-reversals') === -1) recordFailedBatch('sale-reversals', e);
           }
         }
       }
@@ -1316,7 +1394,9 @@
       total: (typeof pending !== 'undefined' && pending) ? pending.length : 0,
       failedBatches: failedBatches,
       unassignedPending: unassignedPending,
-      fatalError: fatalError ? (fatalError.message || String(fatalError)) : null
+      fatalError: fatalError ? (fatalError.message || String(fatalError)) : null,
+      retryable: transientFailures.length > 0 || failedBatches.indexOf('offline') !== -1,
+      transientFailures: transientFailures.slice()
     };
   }
 

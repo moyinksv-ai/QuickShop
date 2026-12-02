@@ -16,6 +16,7 @@ const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
 const marketHtml = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
 const styleSource = fs.readFileSync(path.join(root, 'styless.css'), 'utf8');
 const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+const indexedDbSyncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
 
 function countMatches(source, regex) {
   return Array.from(source.matchAll(regex)).length;
@@ -39,7 +40,7 @@ test('sell and restock modal labels and mode-specific rows are set on every open
   assert.match(openModalSource, /titleEl\.textContent = isSell \? 'Sell item' : 'Restock';/);
   assert.match(openModalSource, /confirm\.textContent = isSell \? 'Confirm sale' : 'Confirm restock';/);
   assert.match(openModalSource, /totalEl\.style\.display = isSell \? '' : 'none';/);
-  assert.match(openModalSource, /if \(isSell\) totalEl\.textContent = 'Total \\u2014 '/);
+  assert.match(openModalSource, /if \(isSell\) totalEl\.textContent = 'Total assert.match(handler, /stockDelta = qty - Numberassert.match(queueSource, /queuedProduct\\.stockDelta = Number\\(stockDelta \\|\\| 0\\)/);(_existing && _existing\\.qty \\|\\| 0\\)/);u2014 '/);
   assert.match(openModalSource, /const modalErrorEl = \$\('modalError'\);\s*if \(modalErrorEl\) modalErrorEl\.textContent = '';/);
   assert.match(openModalSource, /if \(confirm\) confirm\.disabled = isSell;/,
     'sell must remain disabled until a payment method is selected; restock remains enabled');
@@ -242,6 +243,30 @@ test('admin API keeps profiles visible when payment claims are absent or unavail
   assert.match(adminApiSource, /paymentClaimsAvailable: claimsResult\.available/);
 });
 
+
+test('transient sync failures are classified for retry instead of being treated as authoritative rejection', () => {
+  assert.match(indexedDbSyncSource, /function isTransientSyncError\(error\)/);
+  assert.match(indexedDbSyncSource, /status === 408 \|\| status === 425 \|\| status === 429 \|\| status >= 500/);
+  assert.match(indexedDbSyncSource, /message\.indexOf\('failed to fetch'\)/);
+  assert.match(indexedDbSyncSource, /retryable: transientFailures\.length > 0/);
+  assert.match(appSource, /pendingResult\.retryable/);
+  assert.match(appSource, /saved on this device\. We couldn’t reach the cloud, so we’ll try again later\./);
+});
+
+test('cloud acknowledgement remains authoritative while stale pulls are ignored', () => {
+  assert.match(appSource, /localServerMs != null && cloudServerMs != null && cloudServerMs < localServerMs/);
+  assert.match(appSource, /if \(pendingProductIds\.has\(p\.id\)\) return;/);
+  assert.match(indexedDbSyncSource, /server_updated_at/);
+  assert.match(indexedDbSyncSource, /server_updated_at/);
+  assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
+});
+
+test('offline product remains locally visible while durable queue persistence is required', () => {
+  assert.match(inventorySource, /app\(\)\.addProduct\(product\)/);
+  assert.match(inventorySource, /addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
+  assert.match(inventorySource, /Product is saved on this device, but its sync queue could not be saved/);
+  assert.match(indexedDbSyncSource, /Offline — push not completed; changes remain queued/);
+});
 
 test('application inventory module parses without syntax errors', () => {
   const vm = require('node:vm');
@@ -857,7 +882,7 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.match(swSource, /credentials: 'same-origin'/);
   assert.match(swSource, /await self\.skipWaiting\(\)/,
     'the worker may activate only after all required assets have been fetched and cached');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.11'/,
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.12'/,
     'use a new app-shell cache identity for each release so old and new static JS cannot be mixed');
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
@@ -930,8 +955,8 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.11'); return cache; },
-      keys: async () => ['qs-v2.1.11', 'qs-images-v4.0', 'qs-market-v2.1'],
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.12'); return cache; },
+      keys: async () => ['qs-v2.1.12', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };
     const fakeFetch = async (request) => {
@@ -1030,11 +1055,31 @@ test('offline sync actions are vendor-scoped and concurrent callers share the re
   const syncNowStart = appSource.indexOf('const btnSyncNow');
   const syncNowEnd = appSource.indexOf('const btnLoadDemo', syncNowStart);
   const syncNow = appSource.slice(syncNowStart, syncNowEnd);
-  assert.match(syncNow, /syncCloudData\(currentUser, \{ force: true \}\)/);
+  assert.match(syncNow, /syncCloudData\(currentUser, \{ force: true, suppressToast: true \}\)/);
   assert.doesNotMatch(syncNow, /syncPendingToSupabase\(\)/,
     'manual Sync Now must not push the same queue twice');
   assert.doesNotMatch(syncNow, /for \(const p of state\.products\)/,
     'manual Sync Now must not re-enqueue the entire catalog when no product changed');
+});
+
+test('sync outcome toast waits until the post-pull pending queue recheck is complete', () => {
+  const cloudSyncStart = appSource.indexOf('async function syncCloudDataInternal');
+  const cloudSyncEnd = appSource.indexOf('§5  AUTH', cloudSyncStart);
+  const cloudSync = appSource.slice(cloudSyncStart, cloudSyncEnd);
+  const postPullCheck = cloudSync.indexOf('const queuedAfterPull = await window.qsdb.getAllPending(user.id)');
+  const retryOutcome = cloudSync.indexOf("if (pendingResult && pendingResult.retryable)");
+  const genericOutcome = cloudSync.indexOf("Some changes could not be synced yet");
+  assert.ok(postPullCheck >= 0 && retryOutcome > postPullCheck,
+    'retry-later messaging must use the result after the final post-pull push');
+  assert.ok(genericOutcome > postPullCheck,
+    'deterministic failure messaging must also wait for the final queue outcome');
+  assert.match(cloudSync, /if \(options\.suppressToast !== true\)/,
+    'callers that render their own final outcome must be able to suppress the internal toast');
+  const syncNowStart = appSource.indexOf('const btnSyncNow');
+  const syncNowEnd = appSource.indexOf('const btnLoadDemo', syncNowStart);
+  const syncNow = appSource.slice(syncNowStart, syncNowEnd);
+  assert.match(syncNow, /syncCloudData\(currentUser, \{ force: true, suppressToast: true \}\)/,
+    'Sync Now must show only its own final result, not a duplicate internal toast');
 });
 
 
@@ -1244,8 +1289,8 @@ test('new-product offline images keep their durable refs and Blobs when the add 
   const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
   assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
   const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
-  assert.match(addBeforeQueue, /const _queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
-  const snapshotAt = addBeforeQueue.indexOf('const _queuedLocalImageRefs');
+  assert.match(addBeforeQueue, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  const snapshotAt = addBeforeQueue.indexOf('_queuedLocalImageRefs =');
   const clearRefsAt = addBeforeQueue.indexOf('_pendingLocalImageRefs.img1 = null');
   const clearFormAt = addBeforeQueue.indexOf('clearAddForm()');
   assert.ok(snapshotAt >= 0 && clearRefsAt > snapshotAt && clearFormAt > clearRefsAt,
@@ -1456,4 +1501,172 @@ test('cloud pull cannot roll a confirmed product mutation back to an older serve
     'cloud merge must reject an older server version than the local confirmed mutation');
   assert(app.includes('A successful mutation is authoritative at the server timestamp returned'),
     'version barrier must be documented at the merge point');
+});
+
+
+test('pending sale and reversal actions protect the affected product from stale cloud stock', () => {
+  const source = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const start = source.indexOf('function getPendingProductIds(');
+  const end = source.indexOf('async function fetchAllRows(', start);
+  assert.ok(start >= 0 && end > start, 'pending product protection helper must be present');
+
+  const vm = require('node:vm');
+  const sandbox = {};
+  vm.runInNewContext(
+    source.slice(start, end) + '\nthis.getPendingProductIds = getPendingProductIds;',
+    sandbox
+  );
+
+  const result = sandbox.getPendingProductIds([
+    { type: 'addSale', item: { id: 'sale-1', productId: 'product-sale' } },
+    { type: 'removeSale', item: { id: 'sale-2', productId: 'product-reversal' } },
+    { type: 'updateProduct', item: { id: 'product-edit' } },
+    { type: 'addStock', item: { productId: 'product-restock' } },
+    { type: 'removeProduct', item: { id: 'product-delete' } }
+  ]);
+
+  assert.deepEqual(Array.from(result).sort(), [
+    'product-delete',
+    'product-edit',
+    'product-restock',
+    'product-reversal',
+    'product-sale'
+  ]);
+});
+
+test('pending sale additions survive pulls and pending sale removals are not resurrected', () => {
+  const source = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const start = source.indexOf('function mergeSalesWithPendingMutations(');
+  const end = source.indexOf('function initApp()', start);
+  assert.ok(start >= 0 && end > start, 'sales reconciliation helper must be present');
+  const vm = require('node:vm');
+  const sandbox = {};
+  vm.runInNewContext(
+    source.slice(start, end) + '\nthis.mergeSalesWithPendingMutations = mergeSalesWithPendingMutations;',
+    sandbox
+  );
+
+  const result = sandbox.mergeSalesWithPendingMutations(
+    [
+      { id: 'history', ts: 10 },
+      { id: 'undo-me', ts: 900 },
+      { id: 'stale-local', ts: 900 }
+    ],
+    [
+      { id: 'undo-me', ts: 900 },
+      { id: 'server-sale', ts: 950 }
+    ],
+    [
+      { type: 'addSale', item: { id: 'pending-sale', productId: 'p1', qty: 1, ts: 925 } },
+      { type: 'removeSale', item: { id: 'undo-me' } }
+    ],
+    100
+  );
+  const ids = JSON.parse(JSON.stringify(result)).map(sale => sale.id).sort();
+  assert.deepEqual(ids, ['history', 'pending-sale', 'server-sale']);
+});
+
+test('stock request ID upgrade is executable code, not swallowed by a comment', () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const start = source.indexOf('for (var si = 0; si < stockSerial.length');
+  const end = source.indexOf('for (var sai = 0; sai < saleIntentSerial.length', start);
+  const stockLines = source.slice(start, end).split('\n');
+  const declaration = stockLines.find(line => line.includes('var requestId = await ensureActionRequestId(act)'));
+  assert.ok(declaration, 'stock intents must persist a valid UUID before the RPC');
+  assert.match(declaration, /^\s*var requestId = await ensureActionRequestId\(act\);\s*$/);
+});
+
+
+test('cloud reconciliation waits for IndexedDB queue writes before taking its pending snapshot', async () => {
+  const source = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const start = source.indexOf('var pendingQueueWriteCount = 0;');
+  const end = source.indexOf('function schedulePendingSync()', start);
+  assert.ok(start >= 0 && end > start, 'queue-write barrier helpers must be present');
+  const vm = require('node:vm');
+  const sandbox = {
+    window: { qsdb: { getAllPending: async () => [] } },
+    setTimeout,
+    clearTimeout
+  };
+  vm.runInNewContext(
+    source.slice(start, end) +
+      '\nthis.getStablePendingActions = getStablePendingActions;' +
+      '\nthis.finishPendingQueueWrite = finishPendingQueueWrite;',
+    sandbox
+  );
+
+  let reads = 0;
+  sandbox.window.qsdb.getAllPending = async () => {
+    reads += 1;
+    if (reads === 1) {
+      // Simulate an addPendingChange that began before the first read but whose
+      // IndexedDB open/commit finishes while reconciliation is taking a snapshot.
+      sandbox.pendingQueueWriteCount = 1;
+      setTimeout(() => sandbox.finishPendingQueueWrite(), 0);
+      return [];
+    }
+    return [{ id: 42, type: 'addSale' }];
+  };
+
+  const result = await sandbox.getStablePendingActions('vendor-id');
+  assert.equal(reads, 2, 'the first snapshot must be retried after the in-flight write commits');
+  assert.equal(result.length, 1);
+  assert.equal(result[0].type, 'addSale');
+});
+
+test('queue writes are registered before IndexedDB open and both sync paths use stable snapshots', () => {
+  const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const addStart = idbSource.indexOf('addPendingChange: async function (action) {');
+  const addEnd = idbSource.indexOf('getStablePending: getStablePendingActions', addStart);
+  const addPending = idbSource.slice(addStart, addEnd);
+  assert.ok(addPending.indexOf('pendingQueueWriteCount += 1') < addPending.indexOf('await getDb()'),
+    'queue writes must be visible to reconciliation before awaiting IndexedDB open');
+  assert.match(idbSource, /var allPending = await getStablePendingActions\(\)/);
+  const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  assert.match(appSource, /typeof window\.qsdb\.getStablePending === 'function'/);
+});
+
+
+test('product edit and add queue payload variables remain in the async handler scope', () => {
+  const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const start = source.indexOf("addProductBtn.addEventListener('click', async function () {");
+  const end = source.indexOf('if (cancelProductBtn)', start);
+  assert.ok(start >= 0 && end > start, 'product save handler must be present');
+  const handler = source.slice(start, end);
+  assert.match(handler, /let product, syncType, expectedUpdatedAt = null, stockDelta = null, _queuedLocalImageRefs = null;/);
+  assert.match(handler, /expectedUpdatedAt = _existing &&/);
+  assert.match(handler, /_queuedLocalImageRefs = \{/);
+  assert.doesNotMatch(handler, /const expectedUpdatedAt =/);
+  assert.doesNotMatch(handler, /const _queuedLocalImageRefs =/);
+});
+
+
+test('product updates carry an explicit stock delta so metadata edits cannot replay sale quantity', () => {
+  const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const handlerStart = inventorySource.indexOf("let product, syncType, expectedUpdatedAt = null, stockDelta = null");
+  assert.ok(handlerStart >= 0, 'product save handler must calculate stock delta');
+  const handlerEnd = inventorySource.indexOf("const canonicalId = selectedCanonicalId();", handlerStart);
+  assert.ok(handlerEnd > handlerStart, 'product save handler scope must be present');
+  const handler = inventorySource.slice(handlerStart, handlerEnd);
+  assert.match(handler, /stockDelta = qty - Number\(_existing && _existing\.qty \|\| 0\)/);
+  const queueSourceStart = inventorySource.indexOf("if (syncType === 'updateProduct' && expectedUpdatedAt != null)");
+  assert.ok(queueSourceStart >= 0, 'update product queue payload must be present');
+  const queueSource = inventorySource.slice(queueSourceStart, queueSourceStart + 320);
+  assert.match(queueSource, /queuedProduct\.stockDelta = Number\(stockDelta \|\| 0\)/);
+
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  assert.match(syncSource, /stock_delta: p\.stockDelta != null \? Math\.trunc\(Number\(p\.stockDelta\)\) : null/);
+});
+
+test('product RPC correction migration is tracked and protects stock ordering', () => {
+  const migrationDir = path.join(root, 'supabase', 'migrations');
+  const migrationFiles = fs.existsSync(migrationDir)
+    ? fs.readdirSync(migrationDir).filter(name => name.includes('fix_product_upsert_conflict_and_stock_delta'))
+    : [];
+  assert.equal(migrationFiles.length, 1, 'product upsert correction migration must be tracked exactly once');
+  const sql = fs.readFileSync(path.join(migrationDir, migrationFiles[0]), 'utf8');
+  assert.match(sql, /on conflict on constraint products_pkey do nothing/i);
+  assert.match(sql, /v_stock_delta integer/i);
+  assert.match(sql, /when v_stock_delta is not null then v_existing_qty \\+ v_stock_delta/i);
+  assert.match(sql, /raise exception 'Insufficient stock'/i);
 });
