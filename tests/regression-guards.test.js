@@ -1648,14 +1648,14 @@ test('product updates carry an explicit stock delta so metadata edits cannot rep
   const handlerEnd = inventorySource.indexOf("const canonicalId = selectedCanonicalId();", handlerStart);
   assert.ok(handlerEnd > handlerStart, 'product save handler scope must be present');
   const handler = inventorySource.slice(handlerStart, handlerEnd);
-  assert.match(handler, /stockDelta = qty - Number\\(_existing && _existing\\.qty \\|\\| 0\\)/);
+  assert.match(handler, /stockDelta = qty - Number\(_existing && _existing\.qty \|\| 0\)/);
   const queueSourceStart = inventorySource.indexOf("if (syncType === 'updateProduct' && expectedUpdatedAt != null)");
   assert.ok(queueSourceStart >= 0, 'update product queue payload must be present');
   const queueSource = inventorySource.slice(queueSourceStart, queueSourceStart + 320);
-  assert.match(queueSource, /queuedProduct\\.stockDelta = Number\\(stockDelta \\|\\| 0\\)/);
+  assert.match(queueSource, /queuedProduct\.stockDelta = Number\(stockDelta \|\| 0\)/);
 
   const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
-  assert.match(syncSource, /stock_delta: p\\.stockDelta != null \\? Math\\.trunc\\(Number\\(p\\.stockDelta\\)\\) : null/);
+  assert.match(syncSource, /stock_delta: p\.stockDelta != null \? Math\.trunc\(Number\(p\.stockDelta\)\) : null/);
 });
 
 test('product RPC correction migration is tracked and protects stock ordering', () => {
