@@ -848,3 +848,29 @@ The regression suite now includes source guards for compare-and-delete, notes CA
 ### Release boundary
 
 This hardening is preview-only until the exact branch head has passed CI and the vendor manually verifies the mutation flows on the Android preview. Do not merge/deploy production without explicit approval.
+
+
+## 2026-12-02 — additional regression requirements from live log evidence
+
+### Product/listing RPC ambiguity
+- The RPC returns an output column named `id`; its product insert must not use an ambiguous bare `ON CONFLICT (id)`.
+- Required implementation uses the actual products primary-key constraint: `ON CONFLICT ON CONSTRAINT products_pkey DO NOTHING`.
+- Run the RPC against an isolated test database with both a new product and an existing product update. Assert SQLSTATE 42702 is not raised, the product row is present/updated, and the vendor listing is created/updated atomically.
+- A single rejected row must not silently acknowledge other rows. If per-row isolation is later introduced, preserve transactional product/listing semantics and explicit row-level outcomes.
+
+### Stock ordering
+- Scenario: server quantity 10; queue a sale of 1 (local quantity 9); queue a metadata-only edit before sync; then sync.
+- Expected server quantity is 9, not 8. Metadata-only product upserts must not overwrite quantity with a post-sale absolute snapshot before the sale delta is applied.
+- Separately test new product creation with initial quantity, explicit stock edit, restock, sale, reversal, duplicate retry, and two concurrent stock writers.
+- Do not replace initial quantity or explicit quantity edits with an assumed delta unless the action payload records the intended semantic change and server contract validates it.
+
+### Final sync messaging
+- The retry/success toast must be derived from the final result after the post-pull queue recheck.
+- Manual Sync Now must not display both an internal toast and its own final toast.
+- A transient first push followed by a successful second push must not leave a retry-later message.
+- A remaining failed batch must never be described as a completed sync.
+
+### Evidence boundary
+- Current production logs confirmed repeated SQLSTATE 42702 in `qs_upsert_products_and_listings_v3`.
+- No PostgreSQL stock/sale RPC error was found in the inspected 24-hour log window; Android restock still requires the actual browser console error to diagnose.
+- Never clear IndexedDB as a first-line diagnostic step; inspect queue rows non-destructively first.
