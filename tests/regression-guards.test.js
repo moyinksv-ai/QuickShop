@@ -1055,7 +1055,7 @@ test('offline sync actions are vendor-scoped and concurrent callers share the re
   const syncNowStart = appSource.indexOf('const btnSyncNow');
   const syncNowEnd = appSource.indexOf('const btnLoadDemo', syncNowStart);
   const syncNow = appSource.slice(syncNowStart, syncNowEnd);
-  assert.match(syncNow, /syncCloudData\(currentUser, \{ force: true \}\)/);
+  assert.match(syncNow, /syncCloudData\(currentUser, \{ force: true, suppressToast: true \}\)/);
   assert.doesNotMatch(syncNow, /syncPendingToSupabase\(\)/,
     'manual Sync Now must not push the same queue twice');
   assert.doesNotMatch(syncNow, /for \(const p of state\.products\)/,
