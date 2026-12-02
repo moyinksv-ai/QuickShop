@@ -944,7 +944,7 @@
             }
           } catch (imageError) {
             console.error('[qsdb] Offline image upload failed:', imageError);
-            if (recordFailedBatch('product-images', imageError);
+            recordFailedBatch('product-images', imageError);
             var failedRowIndex = productUpsertRows.findIndex(function (row) {
               return String(row.id) === String(imageRefEntry.productId);
             });
