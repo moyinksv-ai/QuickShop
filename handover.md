@@ -1081,3 +1081,33 @@ A further deterministic browser-side failure was found in `inventory.js`:
 - `_queuedLocalImageRefs` was declared with `const` inside the add-only branch, then read later in the shared queue-building block. Creating a new product therefore also reaches a `ReferenceError` before the queue write.
 - Both variables are now declared in the enclosing async handler scope and assigned inside their respective branches.
 - A regression guard now checks the scope arrangement. This explains the generic `unhandledrejection` toast from the app source; the browser console stack itself was not captured remotely.
+
+
+## 2026-12-02 — offline mutation UX and authoritative sync semantics
+
+### Release-safe mutation state machine
+
+The vendor-facing rule is now explicit:
+
+1. **Local mutation:** product/sale/stock change is applied immediately to the local state so offline work remains usable.
+2. **Durable queue:** the mutation is persisted to IndexedDB before it can be considered safely recoverable. If queue persistence fails, the UI must not imply that the change is safely queued.
+3. **Sync attempt:** when connectivity is available, the durable mutation is sent to Supabase.
+4. **Transient failure:** network/offline/timeout/HTTP 408/425/429/5xx failures keep the mutation queued. The vendor is told that the change is saved on the device and that QuickShop will try again later. It must not be silently discarded.
+5. **Authoritative server rejection:** validation, insufficient stock, missing/deleted resource, stale compare-and-set version, or another deterministic business rejection is not labelled a network problem. The mutation must not be blindly retried forever; existing conflict-specific recovery remains authoritative.
+6. **Server acceptance:** the server's returned version/timestamp and authoritative stock result become the source of truth. A later stale cloud read must not roll that confirmed state backwards.
+
+This is deliberately **not** “local always wins.” Local state owns the pending mutation until the server acknowledges it; after acknowledgement, the server version is authoritative.
+
+### Implemented in recovery branch
+
+- `indexeddb_sync.js`: transient sync errors are classified and returned as `retryable`, with the affected failed batches recorded separately.
+- `appss.js`: transient sync failures now use a friendly retry-later message instead of the generic cloud-sync failure message; deterministic failures are not mislabelled as network failures.
+- `appss.js`: existing server-version protection remains in force, so an older cloud row cannot overwrite a newer server-confirmed local mutation.
+- `tests/regression-guards.test.js`: guards cover transient retry classification, authoritative server-version handling, offline local visibility and the requirement that durable queue persistence succeeds.
+- No Supabase schema/data change was made for this UX hardening.
+- No production merge or deployment was performed.
+
+### Important operational distinction
+
+A successful **cloud write** is authoritative only when the server response confirms the write. A request that times out after reaching the server is ambiguous; the durable request ID/idempotent server path must be retried safely rather than assuming failure or creating a duplicate.
+
