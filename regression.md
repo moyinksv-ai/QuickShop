@@ -874,3 +874,10 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Current production logs confirmed repeated SQLSTATE 42702 in `qs_upsert_products_and_listings_v3`.
 - No PostgreSQL stock/sale RPC error was found in the inspected 24-hour log window; Android restock still requires the actual browser console error to diagnose.
 - Never clear IndexedDB as a first-line diagnostic step; inspect queue rows non-destructively first.
+
+
+## 2026-12-02 — Product sync and stock ordering guards
+- Verify the product upsert migration uses `ON CONFLICT ON CONSTRAINT products_pkey DO NOTHING`.
+- Verify existing-product updates accept `stock_delta`, apply it to the locked server quantity, and reject negative resulting stock.
+- Product edit queue must calculate stock delta from the pre-edit local quantity and persist it with the update action.
+- Acceptance scenario: server qty 10; local queued sale makes local qty 9; metadata edit leaving qty 9 must sync as delta 0, then sale delta -1 must produce server qty 9, not 8. Explicit edit from 9 to 12 must sync delta +3 and, with the same queued sale, produce server qty 12.
