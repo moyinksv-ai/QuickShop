@@ -1080,6 +1080,32 @@ function handleTouchEnd() {
   // The builder is cloned per page via .range() — the original chain is reused
   // as a template (Supabase JS builders are immutable, each .range() returns a
   // new builder).
+  function getPendingProductIds(pendingChanges) {
+    const actions = Array.isArray(pendingChanges) ? pendingChanges : [];
+    const pendingTypes = new Set([
+      'updateProduct', 'addProduct', 'addStock', 'adjustStock', 'removeProduct'
+    ]);
+    const productIds = new Set();
+
+    actions.forEach(action => {
+      if (!action || !action.item) return;
+      if (pendingTypes.has(action.type)) {
+        const id = action.item.id || action.item.productId;
+        if (id != null) productIds.add(String(id));
+        return;
+      }
+      // Sales mutate product stock as part of the same server transaction.
+      // Protect that product from a stale cloud product row until the sale
+      // add/reversal has been durably acknowledged.
+      if ((action.type === 'addSale' || action.type === 'removeSale') &&
+          action.item.productId != null) {
+        productIds.add(String(action.item.productId));
+      }
+    });
+
+    return productIds;
+  }
+
   async function fetchAllRows(baseQuery, pageSize = 1000) {
     let all = [];
     let from = 0;
@@ -1189,11 +1215,7 @@ function handleTouchEnd() {
           ? window.qsdb.getStablePending(user.id)
           : window.qsdb.getAllPending(user.id)
       )) || [];
-      const pendingProductIds = new Set(
-        pendingChanges.filter(c => c.type === 'updateProduct' || c.type === 'addProduct' ||
-          c.type === 'addStock' || c.type === 'adjustStock' || c.type === 'removeProduct')
-          .map(c => c.item.id || c.item.productId)
-      );
+      const pendingProductIds = getPendingProductIds(pendingChanges);
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
       cloudProducts.forEach(p => {
         if (pendingProductIds.has(p.id)) return;
