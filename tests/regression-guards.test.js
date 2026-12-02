@@ -40,7 +40,7 @@ test('sell and restock modal labels and mode-specific rows are set on every open
   assert.match(openModalSource, /titleEl\.textContent = isSell \? 'Sell item' : 'Restock';/);
   assert.match(openModalSource, /confirm\.textContent = isSell \? 'Confirm sale' : 'Confirm restock';/);
   assert.match(openModalSource, /totalEl\.style\.display = isSell \? '' : 'none';/);
-  assert.match(openModalSource, /if \(isSell\) totalEl\.textContent = 'Total \\u2014 '/);
+  assert.match(openModalSource, /if \(isSell\) totalEl\.textContent = 'Total assert.match(handler, /stockDelta = qty - Numberassert.match(queueSource, /queuedProduct\\.stockDelta = Number\\(stockDelta \\|\\| 0\\)/);(_existing && _existing\\.qty \\|\\| 0\\)/);u2014 '/);
   assert.match(openModalSource, /const modalErrorEl = \$\('modalError'\);\s*if \(modalErrorEl\) modalErrorEl\.textContent = '';/);
   assert.match(openModalSource, /if \(confirm\) confirm\.disabled = isSell;/,
     'sell must remain disabled until a payment method is selected; restock remains enabled');
@@ -1633,14 +1633,15 @@ test('product edit and add queue payload variables remain in the async handler s
   const end = source.indexOf('if (cancelProductBtn)', start);
   assert.ok(start >= 0 && end > start, 'product save handler must be present');
   const handler = source.slice(start, end);
-  assert.match(handler, /let product, syncType, expectedUpdatedAt = null, _queuedLocalImageRefs = null;/);
+  assert.match(handler, /let product, syncType, expectedUpdatedAt = null, stockDelta = null, _queuedLocalImageRefs = null;/);
   assert.match(handler, /expectedUpdatedAt = _existing &&/);
   assert.match(handler, /_queuedLocalImageRefs = \{/);
   assert.doesNotMatch(handler, /const expectedUpdatedAt =/);
   assert.doesNotMatch(handler, /const _queuedLocalImageRefs =/);
 });
 
-\ntest('product updates carry an explicit stock delta so metadata edits cannot replay sale quantity', () => {
+
+test('product updates carry an explicit stock delta so metadata edits cannot replay sale quantity', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
   const handlerStart = inventorySource.indexOf("let product, syncType, expectedUpdatedAt = null, stockDelta = null");
   assert.ok(handlerStart >= 0, 'product save handler must calculate stock delta');
