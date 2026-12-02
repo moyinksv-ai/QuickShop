@@ -1111,3 +1111,49 @@ This is deliberately **not** “local always wins.” Local state owns the pendi
 
 A successful **cloud write** is authoritative only when the server response confirms the write. A request that times out after reaching the server is ambiguous; the durable request ID/idempotent server path must be retried safely rather than assuming failure or creating a duplicate.
 
+
+
+## 2026-12-02 — confirmed product RPC failure from read-only Supabase logs
+
+### Current branch and preview state
+- Active branch: `fix/sync-reconciliation-rollback-2026-12-01`.
+- Base/main: `15b87edf4530c116756035a79b7d225eb1843ff1`.
+- Branch remains 31 commits ahead and 0 behind main at the time of this investigation.
+- This work is preview-only. Do not merge or deploy production without explicit approval.
+- Latest branch changes in this pass: `appss.js` now decides its sync toast only after the post-pull queue recheck; manual Sync Now suppresses the internal toast and renders its own final result. A regression guard was added.
+
+### Confirmed root cause of red “Sync incomplete — products”
+Read-only logs were inspected for the connected QuickShop Supabase project on 2026-12-02. Repeated PostgreSQL errors show:
+- SQLSTATE `42702` — `column reference "id" is ambiguous`.
+- Function: `public.qs_upsert_products_and_listings_v3(jsonb)`.
+- Context: line 111 at SQL statement (some earlier entries report line 74).
+- The internal SQL is the product insert ending in `ON CONFLICT (id) DO NOTHING`.
+- The function returns `TABLE(id text, status text, server_updated_at timestamptz)`; PL/pgSQL therefore has an output variable named `id`, colliding with the unqualified conflict target.
+- The actual products primary-key constraint is confirmed to be `products_pkey`.
+- Safe SQL correction for a new migration: replace only that insert conflict target with `ON CONFLICT ON CONSTRAINT products_pkey DO NOTHING`. Preserve the rest of the live function body, function signature, SECURITY DEFINER/search_path, and existing grants. Do not use a broad `#variable_conflict use_column` workaround.
+- This explains the all-or-nothing product batch failure and why local vendor inventory can show a new product that has not reached the server/storefront.
+
+### Other database facts checked
+- `get_my_products()` is `RETURNS SETOF products` and selects the full product row, so `updated_at` is part of its result. The earlier hypothesis that this RPC might omit `updated_at` is disproven.
+- `qs_apply_stock_delta_v3`, `qs_record_sale_v3`, and `qs_reverse_sale_v3` definitions were read. The stock delta RPC uses row locking, a durable request UUID and returns authoritative quantity/timestamp.
+- No PostgreSQL ERROR entries for the stock/sale RPCs were found in the inspected 24-hour window. This does not prove the Android restock path is healthy; its console error is still needed. PostgREST timeout-manager messages occurred in the same period, but cannot be attributed specifically to restock.
+- No SQL was executed that changes schema/data. No migration was applied. Supabase access in this investigation was read-only.
+
+### Confirmed client-side stock ordering hazard
+- Product upsert rows carry absolute `qty` snapshots.
+- The same sync pass sends product upserts before atomic sale/stock deltas.
+- If a local sale changes quantity 10→9 and a metadata edit queues that product snapshot before sync, the product upsert can write 9 and the sale RPC then applies -1 again, producing 8. This is an independent correctness defect to fix deliberately.
+- Do not blindly replace every quantity write with a delta. New product creation needs its initial quantity, and explicit inventory quantity edits need a clearly modelled stock intent. Inspect the edit UI and mutation creation path before designing the payload contract.
+
+### Sync messaging correction
+- The previous internal retry/success toast ran before the post-pull queue recheck, so it could report an earlier transient failure even if the follow-up push recovered.
+- This pass moved the internal outcome toast after the post-pull recheck and added a `suppressToast` option for Sync Now to avoid duplicate internal/manual messages.
+- Added a regression test asserting final outcome ordering and manual toast suppression.
+- Re-run CI on the current branch head before sharing a refreshed preview URL.
+
+### Required next work — do not skip
+1. Generate a proper Supabase migration using the Supabase CLI (the CLI was not installed in the investigation environment, and an attempted npx bootstrap timed out). Do not hand-invent a migration filename. The migration should `CREATE OR REPLACE` the exact live `qs_upsert_products_and_listings_v3(jsonb)` body with only the qualified constraint correction above.
+2. Do not apply that migration to the connected production project. It must be reviewed and tested in an isolated staging Supabase project/branch first. Existing vendor data must not be touched.
+3. Add a SQL regression check that invokes the RPC with a valid new-product row and an existing-product update in a transaction/isolated test DB, asserting no 42702 and verifying both product and listing effects.
+4. Trace product edit quantity semantics and implement a safe split between metadata updates, initial stock and explicit stock adjustments. Preserve server-side row locks and request-id idempotency.
+5. Re-run the product push/pull, sale, reversal and restock behavioural harness against the corrected SQL. Then ask the owner to test on Android preview.
