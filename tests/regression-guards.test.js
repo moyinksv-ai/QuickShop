@@ -1062,6 +1062,26 @@ test('offline sync actions are vendor-scoped and concurrent callers share the re
     'manual Sync Now must not re-enqueue the entire catalog when no product changed');
 });
 
+test('sync outcome toast waits until the post-pull pending queue recheck is complete', () => {
+  const cloudSyncStart = appSource.indexOf('async function syncCloudDataInternal');
+  const cloudSyncEnd = appSource.indexOf('§5  AUTH', cloudSyncStart);
+  const cloudSync = appSource.slice(cloudSyncStart, cloudSyncEnd);
+  const postPullCheck = cloudSync.indexOf('const queuedAfterPull = await window.qsdb.getAllPending(user.id)');
+  const retryOutcome = cloudSync.indexOf("if (pendingResult && pendingResult.retryable)");
+  const genericOutcome = cloudSync.indexOf("Some changes could not be synced yet");
+  assert.ok(postPullCheck >= 0 && retryOutcome > postPullCheck,
+    'retry-later messaging must use the result after the final post-pull push');
+  assert.ok(genericOutcome > postPullCheck,
+    'deterministic failure messaging must also wait for the final queue outcome');
+  assert.match(cloudSync, /if \(options\.suppressToast !== true\)/,
+    'callers that render their own final outcome must be able to suppress the internal toast');
+  const syncNowStart = appSource.indexOf('const btnSyncNow');
+  const syncNowEnd = appSource.indexOf('const btnLoadDemo', syncNowStart);
+  const syncNow = appSource.slice(syncNowStart, syncNowEnd);
+  assert.match(syncNow, /syncCloudData\(currentUser, \{ force: true, suppressToast: true \}\)/,
+    'Sync Now must show only its own final result, not a duplicate internal toast');
+});
+
 
 test('confirmed product upserts atomically patch only the matching vendor storefront snapshots', () => {
   const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
