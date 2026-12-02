@@ -1142,6 +1142,23 @@ function handleTouchEnd() {
     }
   }
 
+  function isRetryableCloudSyncError(error) {
+    if (!error) return false;
+    const status = Number(error.status || error.statusCode || 0);
+    if (status === 408 || status === 425 || status === 429 || status >= 500) return true;
+    const code = String(error.code || '').toUpperCase();
+    if (/^(08|53|57P01|57P02|57P03)/.test(code)) return true;
+    const message = String(error.message || error).toLowerCase();
+    return message.includes('network') ||
+      message.includes('failed to fetch') ||
+      message.includes('fetch failed') ||
+      message.includes('timeout') ||
+      message.includes('timed out') ||
+      message.includes('connection') ||
+      message.includes('offline') ||
+      message.includes('aborted');
+  }
+
   async function syncCloudDataInternal(user, options = {}) {
     if (!user || !getClient() || !navigator.onLine) {
       const reason = !navigator.onLine ? 'offline' : 'not-ready';
@@ -1275,8 +1292,26 @@ function handleTouchEnd() {
         state.logs = [...cloudLogs, ...localOnly].sort((a, b) => b.ts - a.ts).slice(0, 200);
       }
       // else: cloud returned nothing — keep local state.logs unchanged
-      toast('Data synced from cloud', 'info', 1500);
-    } catch (e) { errlog('syncCloudData failed', e); toast('Failed to sync cloud data', 'error'); syncError = e; }
+      if (pendingResult && pendingResult.retryable) {
+        toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
+      } else if (pendingResult && pendingResult.ok === false) {
+        // Do not call an authoritative rejection a network problem. Specific
+        // conflict handlers already explain their own recovery path.
+        if (!(pendingResult.failedBatches || []).includes('product-conflicts')) {
+          toast('Some changes could not be synced yet. Your local data is still saved; please try Sync again later.', 'warning', 5000);
+        }
+      } else if (!syncError) {
+        toast('Data synced from cloud', 'info', 1500);
+      }
+    } catch (e) {
+      errlog('syncCloudData failed', e);
+      syncError = e;
+      if (isRetryableCloudSyncError(e)) {
+        toast('Your changes are saved on this device. We couldn’t reach the cloud, so we’ll try again later.', 'warning', 5000);
+      } else {
+        toast('Couldn’t sync with the cloud. Your local data is still saved; please try again later.', 'error', 5000);
+      }
+    }
     finally {
       showLoading(false);
       isSyncInProgress = false;
