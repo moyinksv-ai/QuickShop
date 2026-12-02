@@ -680,7 +680,32 @@
     // succeeded instead of assuming it did — every failure below is recorded
     // here instead of only console-logged, and reported in the return value.
     var failedBatches = [];
+    var transientFailures = [];
     var fatalError = null;
+
+    function isTransientSyncError(error) {
+      if (!error) return false;
+      var status = Number(error.status || error.statusCode || 0);
+      if (status === 408 || status === 425 || status === 429 || status >= 500) return true;
+      var code = String(error.code || '').toUpperCase();
+      if (/^(08|53|57P01|57P02|57P03)/.test(code)) return true;
+      var message = String(error.message || error).toLowerCase();
+      return message.indexOf('network') !== -1 ||
+        message.indexOf('failed to fetch') !== -1 ||
+        message.indexOf('fetch failed') !== -1 ||
+        message.indexOf('timeout') !== -1 ||
+        message.indexOf('timed out') !== -1 ||
+        message.indexOf('connection') !== -1 ||
+        message.indexOf('offline') !== -1 ||
+        message.indexOf('aborted') !== -1;
+    }
+
+    function recordFailedBatch(label, error) {
+      if (failedBatches.indexOf(label) === -1) failedBatches.push(label);
+      if (isTransientSyncError(error) && transientFailures.indexOf(label) === -1) {
+        transientFailures.push(label);
+      }
+    }
 
     try {
       var sb = await waitForSupabaseReady(3000);
@@ -919,7 +944,7 @@
             }
           } catch (imageError) {
             console.error('[qsdb] Offline image upload failed:', imageError);
-            if (failedBatches.indexOf('product-images') === -1) failedBatches.push('product-images');
+            if (recordFailedBatch('product-images', imageError);
             var failedRowIndex = productUpsertRows.findIndex(function (row) {
               return String(row.id) === String(imageRefEntry.productId);
             });
@@ -939,7 +964,7 @@
           // mapping. A successful sync can no longer leave one side updated
           // while the other side silently fails.
           var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3', { rows: productUpsertRows });
-          if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); failedBatches.push('products'); }
+          if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); recordFailedBatch('products', r1.error); }
           else {
             var rpcRows = Array.isArray(r1.data) ? r1.data : [];
             var conflictIds = new Set(rpcRows.filter(function (row) {
@@ -1048,7 +1073,7 @@
             doneActIds = doneActIds.concat(productUpsertActIds, productSupersededActIds);
             log('Product + marketplace upsert OK; storefront snapshots patched.');
           }
-        } catch (e) { console.error('[qsdb] Product upsert threw:', e); failedBatches.push('products'); }
+        } catch (e) { console.error('[qsdb] Product upsert threw:', e); recordFailedBatch('products', e); }
       }
 
       // ── Version-aware product deletes ──────────────────────────────
@@ -1095,7 +1120,7 @@
           doneActIds.push(deleteAct.id);
         } catch (deleteError) {
           console.error('[qsdb] Version-aware product delete failed:', deleteError);
-          failedBatches.push('product-delete:' + String(deleteAct.item.id));
+          recordFailedBatch('product-delete:' + String(deleteAct.item.id), deleteError);
         }
       }
 
@@ -1105,9 +1130,9 @@
         try {
           var r3 = await supabase.from('sales')
             .upsert(saleInsertRows, { onConflict: 'id', ignoreDuplicates: true });
-          if (r3.error) { console.error('[qsdb] Sale insert failed:', r3.error); failedBatches.push('sales'); }
+          if (r3.error) { console.error('[qsdb] Sale insert failed:', r3.error); recordFailedBatch('sales', r3.error); }
           else { doneActIds = doneActIds.concat(saleInsertActIds); log('Sale insert OK.'); }
-        } catch (e) { console.error('[qsdb] Sale insert threw:', e); failedBatches.push('sales'); }
+        } catch (e) { console.error('[qsdb] Sale insert threw:', e); recordFailedBatch('sales', e); }
       }
 
       // ── Sale deletes ─────────────────────────────────────────────
@@ -1116,9 +1141,9 @@
         try {
           var r4 = await supabase.from('sales').delete()
             .in('id', saleDeleteIds).eq('user_id', userId);
-          if (r4.error) { console.error('[qsdb] Sale delete failed:', r4.error); failedBatches.push('sale-deletes'); }
+          if (r4.error) { console.error('[qsdb] Sale delete failed:', r4.error); recordFailedBatch('sale-deletes', r4.error); }
           else { doneActIds = doneActIds.concat(saleDeleteActIds); log('Sale delete OK.'); }
-        } catch (e) { console.error('[qsdb] Sale delete threw:', e); failedBatches.push('sale-deletes'); }
+        } catch (e) { console.error('[qsdb] Sale delete threw:', e); recordFailedBatch('sale-deletes', e); }
       }
 
       // ── Version-aware note upserts ──────────────────────────────────
@@ -1176,7 +1201,7 @@
             doneActIds = doneActIds.concat(groupedIds);
           }
           doneActIds = doneActIds.concat(noteSupersededActIds);
-        } catch (e) { console.error('[qsdb] Version-aware note upsert failed:', e); failedBatches.push('notes'); }
+        } catch (e) { console.error('[qsdb] Version-aware note upsert failed:', e); recordFailedBatch('notes', e); }
       }
 
       // ── Version-aware note deletes ─────────────────────────────────
@@ -1215,7 +1240,7 @@
           doneActIds.push(noteDeleteAct.id);
         } catch (noteDeleteError) {
           console.error('[qsdb] Version-aware note delete failed:', noteDeleteError);
-          failedBatches.push('note-delete:' + String(noteDeleteAct.item.id));
+          recordFailedBatch('note-delete:' + String(noteDeleteAct.item.id), noteDeleteError);
         }
       }
 
@@ -1253,7 +1278,7 @@
           doneActIds.push(act.id);
         } catch (e) {
           warn('[qsdb] atomic stock intent failed for action ' + act.id + ':', e.message || e);
-          if (failedBatches.indexOf('stock-adjustments') === -1) failedBatches.push('stock-adjustments');
+          recordFailedBatch('stock-adjustments', e);
         }
       }
 
@@ -1295,7 +1320,7 @@
           doneActIds.push(saleAct.id);
         } catch (e) {
           warn('[qsdb] atomic sale failed for action ' + saleAct.id + ':', e.message || e);
-          if (failedBatches.indexOf('sales') === -1) failedBatches.push('sales');
+          recordFailedBatch('sales', e);
         }
       }
 
@@ -1335,7 +1360,7 @@
             warn('[qsdb] sale reversal already completed elsewhere for action ' + reverseAct.id);
           } else {
             warn('[qsdb] atomic sale reversal failed for action ' + reverseAct.id + ':', e.message || e);
-            if (failedBatches.indexOf('sale-reversals') === -1) failedBatches.push('sale-reversals');
+            if (failedBatches.indexOf('sale-reversals') === -1) recordFailedBatch('sale-reversals', e);
           }
         }
       }
@@ -1369,7 +1394,9 @@
       total: (typeof pending !== 'undefined' && pending) ? pending.length : 0,
       failedBatches: failedBatches,
       unassignedPending: unassignedPending,
-      fatalError: fatalError ? (fatalError.message || String(fatalError)) : null
+      fatalError: fatalError ? (fatalError.message || String(fatalError)) : null,
+      retryable: transientFailures.length > 0 || failedBatches.indexOf('offline') !== -1,
+      transientFailures: transientFailures.slice()
     };
   }
 
