@@ -1157,3 +1157,12 @@ Read-only logs were inspected for the connected QuickShop Supabase project on 20
 3. Add a SQL regression check that invokes the RPC with a valid new-product row and an existing-product update in a transaction/isolated test DB, asserting no 42702 and verifying both product and listing effects.
 4. Trace product edit quantity semantics and implement a safe split between metadata updates, initial stock and explicit stock adjustments. Preserve server-side row locks and request-id idempotency.
 5. Re-run the product push/pull, sale, reversal and restock behavioural harness against the corrected SQL. Then ask the owner to test on Android preview.
+
+
+## 2026-12-02 — Product upsert DB defect and stock ordering correction
+- Live `qs_upsert_products_and_listings_v3(jsonb)` was confirmed to fail with SQLSTATE `42702` because its output parameter `id` conflicted with `ON CONFLICT (id)`. Corrected in migration `20261202140208_fix_product_upsert_conflict_and_stock_delta`.
+- The same migration adds optional `stock_delta` handling for existing-product updates. When supplied, the RPC changes quantity relative to the locked server quantity; this prevents a metadata edit carrying an already-decremented absolute local quantity from double-applying a sale.
+- Existing-product updates remain CAS-protected by `expected_updated_at`, row-locked, and reject resulting negative stock.
+- New product inserts retain absolute initial `qty` semantics; explicit stock changes continue to use the existing stock-intent RPC.
+- Client product-edit queue now calculates `stockDelta = editedQty - pre-editQty` and sends it as `stock_delta`. Metadata-only edits therefore send zero delta.
+- Production migration was applied and verified at the function-definition level; no vendor data was changed.
