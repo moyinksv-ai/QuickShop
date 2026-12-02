@@ -1459,6 +1459,36 @@ test('cloud pull cannot roll a confirmed product mutation back to an older serve
 });
 
 
+test('pending sale and reversal actions protect the affected product from stale cloud stock', () => {
+  const source = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+  const start = source.indexOf('function getPendingProductIds(');
+  const end = source.indexOf('async function fetchAllRows(', start);
+  assert.ok(start >= 0 && end > start, 'pending product protection helper must be present');
+
+  const vm = require('node:vm');
+  const sandbox = {};
+  vm.runInNewContext(
+    source.slice(start, end) + '\nthis.getPendingProductIds = getPendingProductIds;',
+    sandbox
+  );
+
+  const result = sandbox.getPendingProductIds([
+    { type: 'addSale', item: { id: 'sale-1', productId: 'product-sale' } },
+    { type: 'removeSale', item: { id: 'sale-2', productId: 'product-reversal' } },
+    { type: 'updateProduct', item: { id: 'product-edit' } },
+    { type: 'addStock', item: { productId: 'product-restock' } },
+    { type: 'removeProduct', item: { id: 'product-delete' } }
+  ]);
+
+  assert.deepEqual(Array.from(result).sort(), [
+    'product-delete',
+    'product-edit',
+    'product-restock',
+    'product-reversal',
+    'product-sale'
+  ]);
+});
+
 test('pending sale additions survive pulls and pending sale removals are not resurrected', () => {
   const source = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
   const start = source.indexOf('function mergeSalesWithPendingMutations(');
