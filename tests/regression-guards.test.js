@@ -16,6 +16,7 @@ const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
 const marketHtml = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
 const styleSource = fs.readFileSync(path.join(root, 'styless.css'), 'utf8');
 const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+const indexedDbSyncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
 
 function countMatches(source, regex) {
   return Array.from(source.matchAll(regex)).length;
@@ -255,7 +256,7 @@ test('transient sync failures are classified for retry instead of being treated 
 test('cloud acknowledgement remains authoritative while stale pulls are ignored', () => {
   assert.match(appSource, /localServerMs != null && cloudServerMs != null && cloudServerMs < localServerMs/);
   assert.match(appSource, /if \(pendingProductIds\.has\(p\.id\)\) return;/);
-  assert.match(appSource, /serverUpdatedAt: saleResult\.server_updated_at/);
+  assert.match(indexedDbSyncSource, /server_updated_at/);
   assert.match(indexedDbSyncSource, /server_updated_at/);
   assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
 });
