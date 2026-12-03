@@ -1645,7 +1645,7 @@ test('product updates carry an explicit stock delta so metadata edits cannot rep
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
   const handlerStart = inventorySource.indexOf("let product, syncType, expectedUpdatedAt = null, stockDelta = null");
   assert.ok(handlerStart >= 0, 'product save handler must calculate stock delta');
-  const handlerEnd = inventorySource.indexOf("const canonicalId = selectedCanonicalId();", handlerStart);
+  const handlerEnd = inventorySource.indexOf("if (cancelProductBtn)", handlerStart);
   assert.ok(handlerEnd > handlerStart, 'product save handler scope must be present');
   const handler = inventorySource.slice(handlerStart, handlerEnd);
   assert.match(handler, /stockDelta = qty - Number\(_existing && _existing\.qty \|\| 0\)/);
@@ -1667,7 +1667,7 @@ test('product RPC correction migration is tracked and protects stock ordering', 
   const sql = fs.readFileSync(path.join(migrationDir, migrationFiles[0]), 'utf8');
   assert.match(sql, /on conflict on constraint products_pkey do nothing/i);
   assert.match(sql, /v_stock_delta integer/i);
-  assert.match(sql, /when v_stock_delta is not null then v_existing_qty \\+ v_stock_delta/i);
+  assert.match(sql, /when v_stock_delta is not null then v_existing_qty \+ v_stock_delta/i);
   assert.match(sql, /raise exception 'Insufficient stock'/i);
 });
 
