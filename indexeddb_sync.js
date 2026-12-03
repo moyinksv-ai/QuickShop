@@ -203,6 +203,8 @@
         : null,
       expectedUpdatedAt: typeof p.expectedUpdatedAt === 'number' && isFinite(p.expectedUpdatedAt)
         ? p.expectedUpdatedAt : null,
+      stockDelta: typeof p.stockDelta === 'number' && isFinite(p.stockDelta)
+        ? Math.trunc(p.stockDelta) : null,
       icon:      p.icon     != null ? safeStr(p.icon,   10)     : null,
       canonicalId: (typeof p.canonicalId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.canonicalId)) ? p.canonicalId : null,
       createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
@@ -805,7 +807,8 @@
               created_at: new Date(p.createdAt).toISOString(),
               updated_at: new Date(p.updatedAt || p.createdAt).toISOString(),
               expected_updated_at: p.expectedUpdatedAt != null
-                ? new Date(p.expectedUpdatedAt).toISOString() : null
+                ? new Date(p.expectedUpdatedAt).toISOString() : null,
+              stock_delta: p.stockDelta != null ? Math.trunc(Number(p.stockDelta)) : null
             });
             productImageRefs.push({
               actionId: act.id,
