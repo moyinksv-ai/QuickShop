@@ -892,3 +892,11 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Undo-restock must enqueue `adjustStock` with the inverse quantity; undo-sale must enqueue `removeSale` using the original sale ID. Both reversals need their own UUID request IDs.
 - CI must run executable `tests/*.test.js` and ESLint `no-undef` over tracked JavaScript files.
 - Do not auto-replay historical local sales/restocks. Recovery requires per-vendor evidence, duplicate checks against cloud sale IDs and stock-mutation request IDs, and owner approval.
+
+
+## 2026-12-03 — Sale/restock release acceptance confirmation
+
+- The owner completed and confirmed all four controlled preview checks on the designated test vendor: restock, sale, undo-restock, and undo-sale. All four passed, including persistence after sync/refresh.
+- Keep the action-queue VM tests and CI `no-undef` lint as permanent release guards. Do not weaken the assertion that each handler durably queues exactly one UUID-tagged action before local state mutation.
+- Any future edits to `doAddStock`, `doSell`, `undoLastFor`, queue ownership, or the sync boundary must retain queue-failure/no-mutation behavior and rerun the full test suite plus the manual four-action acceptance matrix.
+- PR #19 merge was explicitly approved by the owner after successful preview acceptance. This approval does not authorize replaying historical local actions, clearing IndexedDB, or performing data recovery.
