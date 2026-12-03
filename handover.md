@@ -1,7 +1,7 @@
 # QuickShop Engineering Handover
-**Updated:** 2026-11-28  
+**Updated:** 2026-12-03  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** `fix/pwa-safe-update-rollout-2026-11-28` (PR #14 draft; first-rollout PWA update hardening)  
+**Active working branch:** `fix/queue-sale-restock-actions-2026-12-03` (PR #19; sale/restock queue-boundary correction; owner acceptance passed; merge approved)  
 **Production baseline:** `main`  
 **Release rule:** No merge to `main`, production deployment, schema change, or destructive data operation without explicit user approval.
 
@@ -1193,5 +1193,14 @@ Read-only logs were inspected for the connected QuickShop Supabase project on 20
 - Recovery remains read-only/investigation-only until the owner explicitly approves a per-vendor reconciliation plan. Never clear IndexedDB or overwrite local state to "repair" this incident.
 
 ### Verification status
-- The executable action harness and no-undef workflow are release gates. The user must still perform controlled preview acceptance for restock, sale, refresh/pull, and undo on the test vendor before any production merge/deploy.
-- No production database migration or vendor-data mutation is part of this correction.
+- GitHub Actions on exact application commit `1b432b408839bd5092822bdf5cb2da0b91ace500`: Regression guards passed (108/108) and ESLint `no-undef` passed across tracked JavaScript.
+- Vercel preview reached READY for the tested candidate. The user confirmed all four manual preview checks passed on the designated test vendor: restock, sale, undo-restock, and undo-sale, including persistence through sync/refresh.
+- The user explicitly approved merging PR #19 after these checks. No production database migration, vendor-data mutation, queue clearing, or historical replay is part of this correction.
+
+
+## 2026-12-03 — PR #19 release decision
+
+- PR #19 (`fix/queue-sale-restock-actions-2026-12-03`) fixes the `app()` cross-IIFE ReferenceError at the sale/restock UI queue boundary. Queue-before-mutation semantics, authenticated queue ownership, UUID request IDs, queue-failure handling, VM action tests, full test discovery, and tracked-JavaScript `no-undef` lint are required invariants.
+- Exact application commit tested by the user: `1b432b408839bd5092822bdf5cb2da0b91ace500`. GitHub Actions run `47055323245` completed successfully. The user manually confirmed all four preview checks passed: restock, sale, undo-restock, and undo-sale, with data surviving sync/refresh.
+- Release acceptance is therefore satisfied. Preserve these invariants in future changes; do not weaken or delete the executable action harness or lint gate. Any future change to these handlers or queue boundary must rerun the action harness and manual acceptance matrix.
+- Recovery remains separate: do not automatically replay historical sales/restocks or clear IndexedDB. Any reconciliation requires per-vendor evidence and explicit approval.
