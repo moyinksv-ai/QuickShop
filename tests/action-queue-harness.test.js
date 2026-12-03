@@ -29,10 +29,14 @@ function harness(queueImpl) {
   const context = {
     state,
     window: {
+      __QS_APP: { getUser: () => ({ id: 'vendor-test-uuid' }) },
       qsdb: {
         addPendingChange: async action => {
-          queued.push(action);
-          if (queueImpl) return queueImpl(action);
+          const storedAction = Object.assign({}, action);
+          const owner = context.window.__QS_APP.getUser();
+          if (owner && owner.id) storedAction.userId = String(owner.id);
+          queued.push(storedAction);
+          if (queueImpl) return queueImpl(storedAction);
           return queued.length;
         }
       },
@@ -67,6 +71,7 @@ test('restock is queued once with UUID before local quantity changes', async () 
   await action('p-1', 3);
   assert.equal(h.queued.length, 1);
   assert.equal(h.queued[0].type, 'addStock');
+  assert.equal(h.queued[0].userId, 'vendor-test-uuid');
   assert.equal(h.queued[0].item.productId, 'p-1');
   assert.equal(h.queued[0].item.qty, 3);
   assert.match(h.queued[0].item.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
@@ -89,8 +94,8 @@ test('sale is queued once with UUID before local sale and stock mutation', async
   await action('p-1', 2, 'cash');
   assert.equal(h.queued.length, 1);
   assert.equal(h.queued[0].type, 'addSale');
+  assert.equal(h.queued[0].userId, 'vendor-test-uuid');
   assert.equal(h.queued[0].item.id, 'sale-id-1');
-  assert.equal(h.queued[0].item.userId, undefined);
   assert.match(h.queued[0].item.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(h.product.qty, 8);
   assert.equal(h.state.sales.length, 1);
@@ -115,6 +120,7 @@ test('undo restock queues one UUID reversal before applying local reversal', asy
   await action('p-1');
   assert.equal(h.queued.length, 1);
   assert.equal(h.queued[0].type, 'adjustStock');
+  assert.equal(h.queued[0].userId, 'vendor-test-uuid');
   assert.equal(h.queued[0].item.qty, -3);
   assert.match(h.queued[0].item.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(h.product.qty, 10);
@@ -131,6 +137,7 @@ test('undo sale queues one UUID removal before restoring local stock', async () 
   await action('p-1');
   assert.equal(h.queued.length, 1);
   assert.equal(h.queued[0].type, 'removeSale');
+  assert.equal(h.queued[0].userId, 'vendor-test-uuid');
   assert.equal(h.queued[0].item.id, 'sale-id-1');
   assert.match(h.queued[0].item.requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(h.product.qty, 10);
