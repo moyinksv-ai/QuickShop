@@ -2507,39 +2507,60 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     if (exportAuditBtn) exportAuditBtn.addEventListener('click', exportAuditLog);
   }
 
+  // Queue first, then apply the optimistic UI mutation. IndexedDB is the
+  // durable offline boundary; never show success for a mutation that was not
+  // accepted into the account-scoped queue.
+  async function enqueueRequiredAction(action, label) {
+    if (!window.qsdb || typeof window.qsdb.addPendingChange !== 'function') {
+      throw new Error('Offline action queue is unavailable.');
+    }
+    const queuedId = await window.qsdb.addPendingChange(action);
+    if (queuedId == null) throw new Error('Offline action could not be saved.');
+    return queuedId;
+  }
+
   async function doAddStock(productId, qty) {
     const p = state.products.find(x => x.id === productId);
     if (!p) return;
-    p.qty = (typeof p.qty === 'number' ? p.qty : 0) + qty;
+    const amount = Number(qty);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      toast('Enter a valid restock quantity.', 'error');
+      return;
+    }
+
     const change = {
       type: 'addStock',
-      item: { productId: productId, qty: qty, requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }
+      item: { productId: productId, qty: amount, requestId: noteUid() }
     };
-    state.changes.push({ type: 'add', productId, qty, ts: Date.now() });
-    addActivityLog('Restock', `Added ${qty} to ${p.name}`);
-    // Optimistic: render immediately, sync in background
-    renderInventory(); renderProducts(); renderDashboard();
-    toast(`Added ${qty} to ${p.name}`);
-    // Schedule debounced write — flushes within 80 ms, coalesces rapid restocks.
-    // pagehide / visibilitychange=hidden will force-flush immediately if the
-    // user switches apps before the timer fires.
-    _scheduleLocalPersist();
-
-    if (window.qsdb && window.qsdb.addPendingChange) {
-      try {
-        await window.qsdb.addPendingChange(change);
-      } catch (e) { errlog('restock queue failed', e); }
+    try {
+      await enqueueRequiredAction(change, 'Restock');
+    } catch (e) {
+      errlog('restock queue failed', e);
+      toast('Restock was not saved. Please try again.', 'error');
+      return;
     }
+
+    p.qty = (typeof p.qty === 'number' ? p.qty : 0) + amount;
+    state.changes.push({ type: 'add', productId, qty: amount, ts: Date.now() });
+    addActivityLog('Restock', `Added ${amount} to ${p.name}`);
+    renderInventory(); renderProducts(); renderDashboard();
+    toast(`Added ${amount} to ${p.name}`);
+    _scheduleLocalPersist();
     saveState().catch(e => errlog('restock sync', e));
   }
 
   async function doSell(productId, qty, paymentMethod) {
     const p = state.products.find(x => x.id === productId);
     if (!p) return;
-    p.qty = p.qty - qty;
+    const amount = Number(qty);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > Number(p.qty || 0)) {
+      toast('Enter a valid sale quantity.', 'error');
+      return;
+    }
+
     const newSale = {
       productId,
-      qty,
+      qty: amount,
       price: window.n(p.price),
       cost: window.n(p.cost),
       ts: Date.now(),
@@ -2549,34 +2570,25 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       category: p.category || null,
       paymentMethod: paymentMethod || null
     };
-    state.sales.push(newSale);
-    state.changes.push({ type: 'sell', productId, qty, ts: newSale.ts });
-    addActivityLog('Sale', `Sold ${qty} x ${p.name} (${fmt(newSale.price * qty)})`);
 
-    // ── Render immediately — sale is in state, UI must update now ────
-    renderInventory(); renderProducts(); renderDashboard();
-    toast(`Sold ${qty} × ${p.name}`);
-
-    // ── Persist to localStorage (debounced, off hot path) ────────────
-    // _scheduleLocalPersist() defers JSON.stringify(state) 80 ms so the
-    // sell animation is never blocked by serializing 100 KB+ of state.
-    // pagehide / visibilitychange=hidden force-flushes immediately, so
-    // a sudden app switch never loses the sale.
-    _scheduleLocalPersist();
-
-    // ── Queue to IndexedDB for cloud sync (non-blocking) ─────────────
-    if (window.qsdb && window.qsdb.addPendingChange) {
-      try {
-        await window.qsdb.addPendingChange({ type: 'addSale', item: Object.assign({}, newSale, { requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }) });
-      } catch (e) {
-        errlog('sell queue failed', e);
-        // Sale is already in localStorage — it will not be lost.
-        // syncCloudData will push it when the user is back online
-        // via the saveState → Supabase path.
-      }
+    try {
+      await enqueueRequiredAction({
+        type: 'addSale',
+        item: Object.assign({}, newSale, { requestId: noteUid() })
+      }, 'Sale');
+    } catch (e) {
+      errlog('sell queue failed', e);
+      toast('Sale was not saved. Please try again.', 'error');
+      return;
     }
 
-    // Full saveState for notes/logs/categories (non-blocking)
+    p.qty = Number(p.qty || 0) - amount;
+    state.sales.push(newSale);
+    state.changes.push({ type: 'sell', productId, qty: amount, ts: newSale.ts });
+    addActivityLog('Sale', `Sold ${amount} x ${p.name} (${fmt(newSale.price * amount)})`);
+    renderInventory(); renderProducts(); renderDashboard();
+    toast(`Sold ${amount} × ${p.name}`);
+    _scheduleLocalPersist();
     saveState().catch(e => errlog('sell sync', e));
   }
 
@@ -2584,54 +2596,68 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     for (let i = state.changes.length - 1; i >= 0; i--) {
       const ch = state.changes[i];
       if (ch.productId !== productId) continue;
+
       if (ch.type === 'add') {
         const p = state.products.find(x => x.id === productId);
-        if (p) {
-          p.qty = (typeof p.qty === 'number' ? Math.max(0, p.qty - ch.qty) : 0);
-          addActivityLog('Undo', `Reverted Restock of ${ch.qty} ${p.name}`);
+        if (!p) return;
+        try {
+          await enqueueRequiredAction({
+            type: 'adjustStock',
+            item: { productId: productId, qty: -ch.qty, requestId: noteUid() }
+          }, 'Undo restock');
+        } catch (e) {
+          errlog('undo restock queue failed', e);
+          toast('Restock could not be undone because the change was not saved.', 'error');
+          return;
         }
-        state.changes.splice(i,1);
+        p.qty = (typeof p.qty === 'number' ? Math.max(0, p.qty - ch.qty) : 0);
+        addActivityLog('Undo', `Reverted Restock of ${ch.qty} ${p.name}`);
+        state.changes.splice(i, 1);
         renderInventory(); renderProducts(); renderDashboard();
         toast(`Reverted add of ${ch.qty}`);
-        if (p && window.qsdb && window.qsdb.addPendingChange) {
-          await window.qsdb.addPendingChange({
-            type: 'adjustStock',
-            item: { productId: productId, qty: -ch.qty, requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID()) }
-          });
-        }
         saveState().catch(e => errlog('undo sync', e));
         return;
       }
+
       if (ch.type === 'sell') {
+        let saleIndex = -1;
         for (let j = state.sales.length - 1; j >= 0; j--) {
-          const s = state.sales[j];
-          if (s.productId === productId && s.qty === ch.qty && Math.abs(s.ts - ch.ts) < 120000) {
-            const saleToRemove = state.sales.splice(j,1)[0];
-            const p = state.products.find(x => x.id === productId);
-            if (p) {
-              p.qty = (typeof p.qty === 'number' ? p.qty + ch.qty : ch.qty);
-              addActivityLog('Undo', `Reverted Sale of ${ch.qty} ${p.name}`);
-            }
-            state.changes.splice(i,1);
-            renderInventory(); renderProducts(); renderDashboard();
-            toast(`Reverted sale of ${ch.qty}`);
-            if (saleToRemove && window.qsdb && window.qsdb.addPendingChange) {
-              await window.qsdb.addPendingChange({
-                type: 'removeSale',
-                item: Object.assign({}, saleToRemove, { requestId: uid() })
-              });
-            }
-            saveState().catch(e => errlog('undo sync', e));
-            return;
+          const sale = state.sales[j];
+          if (sale.productId === productId && sale.qty === ch.qty && Math.abs(sale.ts - ch.ts) < 120000) {
+            saleIndex = j;
+            break;
           }
         }
-        toast('Could not find exact sale to revert.', 'error');
+        if (saleIndex < 0) {
+          toast('Could not find exact sale to revert.', 'error');
+          return;
+        }
+        const saleToRemove = state.sales[saleIndex];
+        try {
+          await enqueueRequiredAction({
+            type: 'removeSale',
+            item: Object.assign({}, saleToRemove, { requestId: noteUid() })
+          }, 'Undo sale');
+        } catch (e) {
+          errlog('undo sale queue failed', e);
+          toast('Sale could not be undone because the change was not saved.', 'error');
+          return;
+        }
+        state.sales.splice(saleIndex, 1);
+        const p = state.products.find(x => x.id === productId);
+        if (p) {
+          p.qty = (typeof p.qty === 'number' ? p.qty + ch.qty : ch.qty);
+          addActivityLog('Undo', `Reverted Sale of ${ch.qty} ${p.name}`);
+        }
+        state.changes.splice(i, 1);
+        renderInventory(); renderProducts(); renderDashboard();
+        toast(`Reverted sale of ${ch.qty}`);
+        saveState().catch(e => errlog('undo sync', e));
         return;
       }
     }
     toast('No recent changes to undo for this product', 'error');
   }
-
 
   // ═══════════════════════════════════════════════════════════════════════════
   // §8  INVENTORY — FORMS — imageUpload, clearAddForm, validateProduct,
