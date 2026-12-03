@@ -19,7 +19,7 @@ jobs:
       - name: Check JavaScript for undefined identifiers
         run: |
           npx --yes eslint@8.57.1 --no-eslintrc --env browser,node,es2022 \
-            --global Sentry --global ZXing --global Chart --global XLSX \
+            --global Sentry --global ZXing --global Chart --global XLSX --global fmt \
             --global Papa --global supabase --global html2canvas --global jspdf \
             --global QRCode --global JsBarcode --global Sortable --global JSZip \
             --rule 'no-undef:error' $(git ls-files '*.js')
