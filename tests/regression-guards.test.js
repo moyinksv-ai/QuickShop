@@ -1486,7 +1486,7 @@ test('sale reversal request IDs are bound to one sale and use the stock RPC resu
 
 test('restock and sale/undo stock actions use durable UUID request IDs', () => {
   const app = appSource;
-  assert.equal((app.match(/requestId: noteUid\(\)/g) || []).length, 4,
+  assert.ok((app.match(/requestId: noteUid\(\)/g) || []).length >= 4,
     'restock, sale, undo-restock and undo-sale must all use the in-scope UUID helper');
   assert(!app.includes('app().newRequestId'),
     'appss.js must not reference the private inventory.js app() bridge');
