@@ -1166,3 +1166,32 @@ Read-only logs were inspected for the connected QuickShop Supabase project on 20
 - New product inserts retain absolute initial `qty` semantics; explicit stock changes continue to use the existing stock-intent RPC.
 - Client product-edit queue now calculates `stockDelta = editedQty - pre-editQty` and sends it as `stock_delta`. Metadata-only edits therefore send zero delta.
 - Production migration was applied and verified at the function-definition level; no vendor data was changed.
+
+
+## 2026-12-03 sale/restock queue boundary correction
+
+### Confirmed root cause
+- `appss.js` is an IIFE and defines `noteUid()`, but it called `app().newRequestId` in `doAddStock()`, `doSell()`, and the undo-restock branch of `undoLastFor()`.
+- The `app()` bridge exists only inside the separate `inventory.js` IIFE; it is not visible in `appss.js`. `index.html` has no element with `id="app"` to create a named-element global.
+- `doAddStock()` built its queue action before its try/catch and after changing local quantity, so the ReferenceError could escape before the queue call.
+- `doSell()` called the same undefined helper inside a catch, so the sale could remain locally visible without an IndexedDB action.
+- The queue owner is obtained separately and safely from `window.__QS_APP.getUser()` inside `indexeddb_sync.js`; `addPendingChange()` copies that ID to `storedAction.userId` when the authenticated app identity is available. Do not replace this owner-binding logic with a cached last-user hint.
+
+### Client correction on branch
+- Use the in-scope RFC-4122 `noteUid()` for request IDs on restock, sale, undo-restock, and undo-sale actions.
+- Queue each operation before mutating local stock/sales or showing a success toast. A missing queue API, rejected IndexedDB write, or null queue result now produces a visible error and leaves the local business state unchanged.
+- Validate sale/restock quantities before queueing.
+- Undo operations also queue their compensating action before changing local state.
+- Service-worker app-shell cache version bumped to `qs-v2.1.13`; image and marketplace cache names are unchanged.
+- Added an executable VM harness for sale, restock, and both undo paths, including queue-failure behavior and UUID request IDs.
+- CI now runs all `tests/*.test.js` and an ESLint `no-undef` pass over tracked JavaScript files.
+
+### Recovery and data-integrity boundary
+- Do not automatically reconstruct or replay sales/restocks from localStorage or device snapshots. Local snapshots can be stale, partially overwritten, or contain an action already applied to cloud under another request ID.
+- Before any recovery, compare the vendor's confirmed local sale IDs / timestamps and quantities with cloud `sales` rows and stock mutation request IDs, and reconcile the product quantity against an independently verified physical count or vendor ledger.
+- A recovery tool must use the original sale ID and original request ID where available, query for an existing cloud row/mutation before replay, and rely on server-side unique constraints/idempotency. Never replay a stock delta solely because the local row is absent from a single query.
+- Recovery remains read-only/investigation-only until the owner explicitly approves a per-vendor reconciliation plan. Never clear IndexedDB or overwrite local state to "repair" this incident.
+
+### Verification status
+- The executable action harness and no-undef workflow are release gates. The user must still perform controlled preview acceptance for restock, sale, refresh/pull, and undo on the test vendor before any production merge/deploy.
+- No production database migration or vendor-data mutation is part of this correction.
