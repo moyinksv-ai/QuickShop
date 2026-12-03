@@ -881,3 +881,14 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Verify existing-product updates accept `stock_delta`, apply it to the locked server quantity, and reject negative resulting stock.
 - Product edit queue must calculate stock delta from the pre-edit local quantity and persist it with the update action.
 - Acceptance scenario: server qty 10; local queued sale makes local qty 9; metadata edit leaving qty 9 must sync as delta 0, then sale delta -1 must produce server qty 9, not 8. Explicit edit from 9 to 12 must sync delta +3 and, with the same queued sale, produce server qty 12.
+
+
+## 2026-12-03 sale/restock queue boundary regression requirements
+
+- `doAddStock`, `doSell`, undo-restock, and undo-sale must queue exactly one action with a valid UUID request ID before changing local business state.
+- Queue rejection, missing queue API, or a null queue result must show an error and must not claim success or mutate local stock/sales.
+- Queue ownership must continue to be assigned by `indexeddb_sync.js` from the authenticated `window.__QS_APP.getUser()` identity; never infer owner from cached user hints.
+- New sale/restock actions must survive an immediate reload and post-sync pull. A local optimistic mutation without a durable IndexedDB queue row is a failure.
+- Undo-restock must enqueue `adjustStock` with the inverse quantity; undo-sale must enqueue `removeSale` using the original sale ID. Both reversals need their own UUID request IDs.
+- CI must run executable `tests/*.test.js` and ESLint `no-undef` over tracked JavaScript files.
+- Do not auto-replay historical local sales/restocks. Recovery requires per-vendor evidence, duplicate checks against cloud sale IDs and stock-mutation request IDs, and owner approval.
