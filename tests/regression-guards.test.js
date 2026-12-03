@@ -882,7 +882,7 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.match(swSource, /credentials: 'same-origin'/);
   assert.match(swSource, /await self\.skipWaiting\(\)/,
     'the worker may activate only after all required assets have been fetched and cached');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.12'/,
+  assert.match(swSource, /var CACHE_NAME\\s*=\\s*'qs-v2\\.1\\.13'/,
     'use a new app-shell cache identity for each release so old and new static JS cannot be mixed');
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
@@ -955,8 +955,8 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.12'); return cache; },
-      keys: async () => ['qs-v2.1.12', 'qs-images-v4.0', 'qs-market-v2.1'],
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.13'); return cache; },
+      keys: async () => ['qs-v2.1.13', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };
     const fakeFetch = async (request) => {
@@ -1210,7 +1210,7 @@ test('stock and sale mutations are semantic atomic intents, never client-compute
   );
 
   assert.match(appSource, /type: 'addStock'/);
-  assert.match(appSource, /requestId: \(app\(\)\.newRequestId \? app\(\)\.newRequestId\(\) : crypto\.randomUUID\(\)\)/);
+  assert.match(appSource, /requestId: noteUid\(\)/);\n  assert.doesNotMatch(appSource, /app\(\)\.newRequestId/, 'appss.js must not call inventory.js private bridge helpers');
   assert.doesNotMatch(appSource, /doAddStock[\\s\\S]{0,1200}type: 'updateProduct'/,
     'restock must not queue a whole-product absolute quantity write');
   assert.match(appSource, /type: 'addSale'/);
@@ -1485,8 +1485,10 @@ test('sale reversal request IDs are bound to one sale and use the stock RPC resu
 
 test('restock and sale/undo stock actions use durable UUID request IDs', () => {
   const app = appSource;
-  assert(app.includes("requestId: (app().newRequestId ? app().newRequestId() : crypto.randomUUID())"),
-    'stock mutation paths must persist UUID request IDs instead of uid() text IDs');
+  assert.equal((app.match(/requestId: noteUid\(\)/g) || []).length, 4,
+    'restock, sale, undo-restock and undo-sale must all use the in-scope UUID helper');
+  assert(!app.includes('app().newRequestId'),
+    'appss.js must not reference the private inventory.js app() bridge');
   assert(!app.includes("item: { productId: productId, qty: qty, requestId: uid() }"),
     'restock must not queue non-UUID request IDs');
   assert(!app.includes("requestId: newSale.id })"),
