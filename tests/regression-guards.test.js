@@ -1670,3 +1670,29 @@ test('product RPC correction migration is tracked and protects stock ordering', 
   assert.match(sql, /when v_stock_delta is not null then v_existing_qty \\+ v_stock_delta/i);
   assert.match(sql, /raise exception 'Insufficient stock'/i);
 });
+
+
+test('product edit migration qualifies the products id/user/version predicates', () => {
+  const migrationDir = path.join(root, 'supabase', 'migrations');
+  const files = fs.readdirSync(migrationDir).filter(name =>
+    name.includes('fix_product_edit_id_ambiguity')
+  );
+  assert.equal(files.length, 1, 'product edit ambiguity migration must be tracked exactly once');
+  const sql = fs.readFileSync(path.join(migrationDir, files[0]), 'utf8');
+  assert.match(sql, /update public\.products as pr/i);
+  assert.match(sql, /where pr\.id = v_product_id/i);
+  assert.match(sql, /and pr\.user_id = v_uid/i);
+  assert.match(sql, /date_trunc\('milliseconds', pr\.updated_at\)/i);
+  assert.doesNotMatch(sql, /where id = v_product_id\s+and user_id = v_uid\s+and date_trunc\('milliseconds', updated_at\)/i);
+});
+
+test('product edit sync preserves add-product absolute quantity semantics', () => {
+  const syncSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
+  const productSwitchStart = syncSource.indexOf("case 'addProduct':");
+  const productSwitchEnd = syncSource.indexOf("case 'removeProduct':", productSwitchStart);
+  const productSwitch = syncSource.slice(productSwitchStart, productSwitchEnd);
+  assert.ok(productSwitchStart >= 0 && productSwitchEnd > productSwitchStart);
+  assert.match(productSwitch, /stock_delta: p\.stockDelta != null \? Math\.trunc\(Number\(p\.stockDelta\)\) : null/);
+  assert.match(productSwitch, /qty: p\.qty/);
+  assert.match(productSwitch, /expected_updated_at: p\.expectedUpdatedAt/);
+});
