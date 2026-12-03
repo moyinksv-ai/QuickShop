@@ -1210,7 +1210,8 @@ test('stock and sale mutations are semantic atomic intents, never client-compute
   );
 
   assert.match(appSource, /type: 'addStock'/);
-  assert.match(appSource, /requestId: noteUid\(\)/);\n  assert.doesNotMatch(appSource, /app\(\)\.newRequestId/, 'appss.js must not call inventory.js private bridge helpers');
+  assert.match(appSource, /requestId: noteUid\(\)/);
+  assert.doesNotMatch(appSource, /app\(\)\.newRequestId/, 'appss.js must not call inventory.js private bridge helpers');
   assert.doesNotMatch(appSource, /doAddStock[\\s\\S]{0,1200}type: 'updateProduct'/,
     'restock must not queue a whole-product absolute quantity write');
   assert.match(appSource, /type: 'addSale'/);
