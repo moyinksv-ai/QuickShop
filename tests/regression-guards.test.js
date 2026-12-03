@@ -40,7 +40,7 @@ test('sell and restock modal labels and mode-specific rows are set on every open
   assert.match(openModalSource, /titleEl\.textContent = isSell \? 'Sell item' : 'Restock';/);
   assert.match(openModalSource, /confirm\.textContent = isSell \? 'Confirm sale' : 'Confirm restock';/);
   assert.match(openModalSource, /totalEl\.style\.display = isSell \? '' : 'none';/);
-  assert.match(openModalSource, /if \\(isSell\\) totalEl\\.textContent = 'Total \\u2014 '/);
+  assert.match(openModalSource, /if \(isSell\) totalEl\.textContent = 'Total \\u2014 '/);
   assert.match(openModalSource, /const modalErrorEl = \$\('modalError'\);\s*if \(modalErrorEl\) modalErrorEl\.textContent = '';/);
   assert.match(openModalSource, /if \(confirm\) confirm\.disabled = isSell;/,
     'sell must remain disabled until a payment method is selected; restock remains enabled');
