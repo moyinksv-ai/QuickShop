@@ -100,7 +100,7 @@ test('an initially empty cached storefront fetches its first newly added product
 
   assert.equal(result.ok, true);
   assert.equal(result.changed, true);
-  assert.deepEqual(h.fetchCalls, [['first-product']]);
+  assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['first-product']]));
   assert.equal(h.context.allProducts.length, 1);
   assert.equal(h.context.allProducts[0].id, 'first-product');
   assert.equal(h.writes.length, 1);
@@ -172,7 +172,7 @@ test('a failed changed-product fetch does not persist incomplete reconciliation'
   }]);
 
   assert.equal(result.ok, false);
-  assert.deepEqual(h.fetchCalls, [['new-product']]);
+  assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['new-product']]));
   assert.equal(h.context.allProducts.length, 1);
   assert.equal(h.writes.length, 0);
 });
