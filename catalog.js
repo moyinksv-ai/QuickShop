@@ -1438,9 +1438,10 @@
         var previousRaw = localStorage.getItem(catalogCacheKey(input));
         previous = previousRaw ? JSON.parse(previousRaw) : null;
       } catch (_) {}
-      var checkedAt = profileCheckedAt != null
-        ? Number(profileCheckedAt)
-        : Number((previous && (previous.profileCheckedAt || previous.savedAt)) || Date.now());
+      var checkedAt = Number(profileCheckedAt);
+      if (!Number.isFinite(checkedAt)) checkedAt = Number(previous && previous.profileCheckedAt);
+      if (!Number.isFinite(checkedAt)) checkedAt = Number(previous && previous.savedAt);
+      if (!Number.isFinite(checkedAt)) checkedAt = Date.now();
       localStorage.setItem(catalogCacheKey(input), JSON.stringify({
         version: 1,
         savedAt: Date.now(),
