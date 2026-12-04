@@ -322,7 +322,7 @@ test('profile revalidation age is independent of successful product-cache writes
   assert.equal(context.readCatalogCache('vendor-test').isStale, true);
 
   written.savedAt = now - 60 * 60 * 1000;
-  written.profileCheckedAt = 'invalid';
+  written.profileCheckedAt = null;
   store.set(key, JSON.stringify(written));
   context.writeCatalogCache('vendor-test', 'vendor-test', { id: 'vendor-test' }, [], []);
   const recovered = JSON.parse(store.get(key));
