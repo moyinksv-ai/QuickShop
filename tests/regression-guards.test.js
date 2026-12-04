@@ -1775,3 +1775,18 @@ test('product edit sync preserves add-product absolute quantity semantics', () =
   assert.match(productSwitch, /qty: p\.qty/);
   assert.match(productSwitch, /expected_updated_at: p\.expectedUpdatedAt/);
 });
+
+
+test('marketplace memo is seeded only after cached-snapshot reconciliation completes', () => {
+  const source = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
+  const start = source.indexOf('var _cachedItems = _snapshot.items.slice();');
+  const end = source.indexOf('          return;', start);
+  assert.ok(start >= 0 && end > start, 'cached marketplace snapshot path must be present');
+  const cachedPath = source.slice(start, end);
+  assert.doesNotMatch(cachedPath, /_memo\.set\('home', _cachedItems\)/,
+    'an unverified persisted snapshot must not be marked as a completed in-session memo');
+  assert.match(cachedPath, /reconcileMarketSnapshot\(_snapshot\)\.then/);
+  assert.match(cachedPath, /if \(!result \|\| seq !== _navSeq\) return;/);
+  assert.match(cachedPath, /_memo\.set\('home', result\.items \|\| _cachedItems\)/,
+    'memo should be seeded only after the current navigation receives reconciliation');
+});
