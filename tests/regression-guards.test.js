@@ -737,7 +737,10 @@ test('storefront freshness uses cache metadata and incremental product fetches i
 test('stale storefront snapshots revalidate entitlement and metadata without refreshing cache age prematurely', () => {
   assert.match(catalogSource, /CATALOG_CACHE_MAX_AGE = 30 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(catalogSource, /CATALOG_CACHE_REVALIDATE_AFTER = 30 \* 60 \* 1000/);
-  assert.match(catalogSource, /parsed\.isStale = cacheAge > CATALOG_CACHE_REVALIDATE_AFTER/);
+  assert.match(catalogSource, /profileCheckedAt \|\| parsed\.savedAt/);
+  assert.match(catalogSource, /profileAge > CATALOG_CACHE_REVALIDATE_AFTER/);
+  assert.match(catalogSource, /profileCheckedAt: Number\.isFinite\(checkedAt\)/,
+    'product cache writes must preserve an independent entitlement-check timestamp');
   assert.match(catalogSource, /async function fetchCatalogProfile\(client, storeId\)[\s\S]*?from\('public_catalog_profiles'\)[\s\S]*?subscription_expires[\s\S]*?\.maybeSingle\(\)/,
     'expired snapshots must revalidate current public profile and entitlement fields');
   const initStart = catalogSource.indexOf('async function initCatalog()');
@@ -844,8 +847,13 @@ test('marketplace cached snapshot keeps its stored order when freshness is uncha
   const recent = marketHtml.slice(recentStart, recentEnd);
   assert.match(recent, /var _cachedItems = _snapshot\.items\.slice\(\);/,
     'cached first-page items must retain the exact persisted order');
-  assert.ok(recent.includes("_memo.set('home', _cachedItems)"),
-    'the unchanged snapshot order must also seed the in-session memo');
+  assert.doesNotMatch(recent, /_memo\.set\('home', _cachedItems\)/,
+    'an interrupted freshness probe must not mark the snapshot as fully reconciled');
+  const reconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
+  const reconcileEnd = recent.indexOf('}).catch', reconcileStart);
+  const reconcile = recent.slice(reconcileStart, reconcileEnd);
+  assert.ok(reconcile.includes("_memo.set('home', result.items || _cachedItems)"),
+    'the in-session memo must be seeded after the current route receives reconciliation');
   assert.doesNotMatch(recent, /weightedShuffle\(_snapshot\.items\.slice\(\)\)/,
     'refresh must not randomly reshuffle an unchanged persisted snapshot');
   const reconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
