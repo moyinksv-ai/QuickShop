@@ -780,6 +780,24 @@ test('marketplace refresh reuses a persisted first-page snapshot and probes fres
   assert.ok(marketHtml.includes(".select('id, display_name, slug, category, image_url, vendor_count, min_price, storefront_names, created_at')"));
 });
 
+test('marketplace cached snapshot keeps its stored order when freshness is unchanged', () => {
+  const recentStart = marketHtml.indexOf('async function loadRecent(append) {');
+  const recentEnd = marketHtml.indexOf('// ── LOAD MORE', recentStart);
+  const recent = marketHtml.slice(recentStart, recentEnd);
+  assert.match(recent, /var _cachedItems = _snapshot\.items\.slice\(\);/,
+    'cached first-page items must retain the exact persisted order');
+  assert.ok(recent.includes("_memo.set('home', _cachedItems)"),
+    'the unchanged snapshot order must also seed the in-session memo');
+  assert.doesNotMatch(recent, /weightedShuffle\(_snapshot\.items\.slice\(\)\)/,
+    'refresh must not randomly reshuffle an unchanged persisted snapshot');
+  const reconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
+  const reconcileEnd = recent.indexOf('}).catch', reconcileStart);
+  const reconcile = recent.slice(reconcileStart, reconcileEnd);
+  assert.ok(reconcile.indexOf("_memo.set('home', result.items || _cachedItems);") <
+    reconcile.indexOf('if (!result.changed) return;'),
+    'a successful no-change freshness result must preserve the cached order in memory');
+});
+
 test('marketplace incremental reconciliation fetches changed canonical products and protects deletions', () => {
   assert.ok(marketHtml.includes(".select('canonical_id, offer_updated_at')"));
   assert.ok(marketHtml.includes(".gte('offer_updated_at', previousFreshness.latestOfferUpdatedAt)"));
