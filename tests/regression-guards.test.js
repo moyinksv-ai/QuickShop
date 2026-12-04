@@ -849,10 +849,10 @@ test('marketplace cached snapshot keeps its stored order when freshness is uncha
     'cached first-page items must retain the exact persisted order');
   assert.doesNotMatch(recent, /_memo\.set\('home', _cachedItems\)/,
     'an interrupted freshness probe must not mark the snapshot as fully reconciled');
-  const reconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
-  const reconcileEnd = recent.indexOf('}).catch', reconcileStart);
-  const reconcile = recent.slice(reconcileStart, reconcileEnd);
-  assert.ok(reconcile.includes("_memo.set('home', result.items || _cachedItems)"),
+  const memoReconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
+  const memoReconcileEnd = recent.indexOf('}).catch', memoReconcileStart);
+  const memoReconcile = recent.slice(memoReconcileStart, memoReconcileEnd);
+  assert.ok(memoReconcile.includes("_memo.set('home', result.items || _cachedItems)"),
     'the in-session memo must be seeded after the current route receives reconciliation');
   assert.doesNotMatch(recent, /weightedShuffle\(_snapshot\.items\.slice\(\)\)/,
     'refresh must not randomly reshuffle an unchanged persisted snapshot');
