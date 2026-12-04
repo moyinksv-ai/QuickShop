@@ -1,8 +1,8 @@
 # QuickShop Engineering Handover
-**Updated:** 2026-12-03  
+**Updated:** 2026-12-04  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** `fix/queue-sale-restock-actions-2026-12-03` (PR #19; sale/restock queue-boundary correction; owner acceptance passed; merge approved)  
-**Production baseline:** `main`  
+**Active working branch:** `fix/marketplace-snapshot-order-2026-12-04` (draft PR #20; unchanged marketplace snapshot ordering correction; preview and CI ready; Android acceptance pending)  
+**Production baseline:** `main` at `0e39122e53a14afef7fe35da566582d97dbb3cbf` (PR #19 merge; production deployment READY)  
 **Release rule:** No merge to `main`, production deployment, schema change, or destructive data operation without explicit user approval.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
@@ -27,14 +27,14 @@
 
 ## 0. Immediate priorities (in order)
 
-1. **Current release candidate: PR #14.** Branch `fix/pwa-safe-update-rollout-2026-11-28`; latest code/tested candidate SHA: `ae83a662c197025bb8acd852e844464440afff44`. It is 24 commits ahead / 0 behind production `main` at `8d247c8c3ec6a911eeacde4042e84d16886bcd92`. Keep PR #14 draft and unmerged until the user completes Android PWA lifecycle QA. Do not merge or deploy production.
-2. **PWA rollout correction:** the first update of existing production installs cannot rely on the new `qs-init.js` message listener because those clients still run old bootstrap code. The candidate worker now validates the root document, `search.html`, all discovered same-origin scripts/styles, and the known dynamically loaded scripts during its install event. It updates the existing app-shell cache only after all network fetches succeed, then calls `skipWaiting()`. If a required fetch fails, install rejects and the previous worker/cache remain active. See the dated PWA strategy entry near the end of this file and the matching release gates in `regression.md`.
-3. **Verification:** latest functional candidate CI run #602 passed 62/62 regression guards on exact code commit `ae83a662c197025bb8acd852e844464440afff44`. Vercel preview deployment `dpl_C1MXfUdCw8cMiuykT5uQifAfZhUe` is READY for that exact SHA. Later commits, if any, must be checked for code changes before relying on this result. The browser lifecycle itself remains unverified and must be tested on the preview before merge.
-4. **Production baseline:** production remains on PR #12 merge commit `8d247c8c3ec6a911eeacde4042e84d16886bcd92`; no PR #14 code has been merged or deployed to production. Do not modify Supabase schema, cache configuration, or vendor data as part of this PWA task.
-5. **After PWA release gate:** resume the Supabase egress/catalogue investigation from the evidence and constraints in §3. Keep request-volume claims tied to comparable activity windows; do not claim savings from unmatched telemetry samples.
+1. **PR #20 — marketplace snapshot ordering correction.** Draft PR: https://github.com/moyinksv-ai/QuickShop/pull/20. Branch `fix/marketplace-snapshot-order-2026-12-04`, head `9edd0e07c70b2f9789c81d7effea84b0e629b472`, based directly on production `main` at `0e39122e53a14afef7fe35da566582d97dbb3cbf`. CI run #890 passed; Vercel preview `dpl_J7EYckukZFjx7KmBF8x55pewWGeR` is READY at https://quickshopper-16smaik7o-moyinks-projects-5a3815db.vercel.app. User Android refresh/re-entry acceptance is pending. Keep draft/unmerged until that check and explicit approval.
+2. **PWA update lifecycle — accepted.** The user physically tested the installed PWA update and confirmed it worked as expected. Close this verification gate; do not reopen or redesign the current `sw.js` update flow absent a new failure. Production SW shell cache is `qs-v2.1.13`; image and marketplace cache namespaces remain unchanged.
+3. **Continue Supabase egress/catalogue investigation from the 2026-12-04 read-only baseline** in the dated section near the end of this file. Main findings: storefront cache expiry at 30 minutes forces a full `qs_get_store` product payload; warm storefront visits still fetch compact product metadata; vendor sync still performs a full `get_my_products` pull on each actual sync; public image objects remain the largest measurable response-byte category. Do not claim savings from unmatched activity windows.
+4. **Production baseline and fixed work.** Main is `0e39122e53a14afef7fe35da566582d97dbb3cbf`; PR #19 sale/restock queue correction is merged and the user's four-action preview acceptance passed. Exact production deployment is READY for that SHA. Do not reopen PR #8, PR #19, product upsert/stock SQL, or PWA work without new evidence.
+5. **Release boundary.** No production merge/deploy, Supabase schema/RLS/RPC/Storage change, vendor-data mutation, IndexedDB clearing, or historical transaction replay without explicit user approval. Preview uses production Supabase, so use only the designated test vendor/test products.
 
-Protect existing vendor data and operational workflows above shipping speed. Re-fetch the exact branch head, CI result, preview deployment and diff before any release action. Passing source tests or a READY deployment is not a substitute for the required Android lifecycle test.
-
+Protect existing vendor data and operational workflows above shipping speed. Re-fetch the exact branch head, CI result, preview deployment and diff before any release action. Passing source tests or a READY deployment is not a substitute for the required Android test.
+ 
 ## 1. Product, workflow and non-negotiable engineering rules
 
 QuickShop is an active vendor/buyer marketplace PWA built with GitHub, Vercel previews and Supabase. The user is building it as a serious income-generating product. They prefer a professional, modern, restrained product experience—not a wholesale redesign when asking for operational improvements.
@@ -1204,3 +1204,39 @@ Read-only logs were inspected for the connected QuickShop Supabase project on 20
 - Exact application commit tested by the user: `1b432b408839bd5092822bdf5cb2da0b91ace500`. GitHub Actions run `47055323245` completed successfully. The user manually confirmed all four preview checks passed: restock, sale, undo-restock, and undo-sale, with data surviving sync/refresh.
 - Release acceptance is therefore satisfied. Preserve these invariants in future changes; do not weaken or delete the executable action harness or lint gate. Any future change to these handlers or queue boundary must rerun the action harness and manual acceptance matrix.
 - Recovery remains separate: do not automatically replay historical sales/restocks or clear IndexedDB. Any reconciliation requires per-vendor evidence and explicit approval.
+
+
+## 2026-12-04 — PWA acceptance, marketplace order correction, and current egress baseline
+
+### PWA acceptance
+- The user tested the installed QuickShop PWA update on a real device and reported that it worked as expected. Treat the PWA lifecycle gate as passed. No service-worker changes are included in the current PR #20 branch.
+
+### Marketplace unchanged-snapshot ordering regression — PR #20
+- Source review found that `loadRecent()` read the persisted first-page snapshot and immediately called `weightedShuffle(_snapshot.items.slice())`. This randomly changed card order on every refresh/re-entry even when the freshness probe returned no catalogue changes.
+- Corrected on `fix/marketplace-snapshot-order-2026-12-04`: render the saved snapshot order directly, seed the in-session `home` memo from it, and preserve that memo when a successful freshness result reports no change. Changed-data reconciliation still updates the grid.
+- Updated the exact inline-script CSP SHA-256 hash and added a regression guard for the unchanged-snapshot ordering invariant.
+- PR #20 is draft only. Head `9edd0e07c70b2f9789c81d7effea84b0e629b472`; CI run #890 passed; Vercel preview `dpl_J7EYckukZFjx7KmBF8x55pewWGeR` is READY. Android acceptance must verify repeated refresh and marketplace return from product detail preserve order when no product changes. Do not merge without user approval.
+
+### Read-only Supabase baseline — 2026-12-03 06:44Z through 2026-12-04 06:44Z
+- Project `wicpvvypqpaljuexmczi` is `ACTIVE_HEALTHY`.
+- Production-origin public Storage image responses in edge logs: 212 HTTP 200 CDN HIT GETs / 48,411,595 declared response bytes, plus 4 HTTP 200 MISS GETs / 843,960 bytes. Another 211 conditional HTTP 304 HIT responses declared zero response bytes. Combined observed image-body responses are about 49.3 MB decimal. Preview-origin image responses are separate: 13 HTTP 200 HIT GETs / 1,341,944 bytes and 9 HTTP 304 HITs / zero bytes.
+- A read-only join of product `image_url` and `image_url2` references to `storage.objects` found 640 distinct referenced image objects totalling 112,039,174 stored bytes; average 175,061 bytes, median 162,880, p90 321,410, p95 364,880, maximum 455,037. This is the current referenced image corpus, not daily egress. Storage metadata has size/content-type/cache fields but no image dimensions, so visual-size optimization still needs actual image inspection.
+- Production-origin API counts in this log window included 3 `qs_get_store` POSTs, 5 `public_catalog_products` GETs, 1 `qs_market_products_v2` GET, 1 `qs_market_offers_v2` GET (HTTP 206 freshness probe), and 8 `get_my_products` POSTs. There was one `qs_upsert_products_and_listings_v2` 204 and one `qs_upsert_products_and_listings_v3` 200. Gateway `content_length` was absent/zero for these PostgREST responses, so database response bytes cannot be calculated from this sample.
+- Four production `get_my_products` pulls occurred between 06:32:18Z and 06:33:20Z without a matching product-upsert request in that minute. This is a signal to correlate with sync triggers, not proof of a loop: initial auth, pull-to-refresh, and manual Sync Now intentionally use forced sync and bypass the 15-second automatic cooldown. Preview-origin tests also contributed 8 pulls in the 07:15–07:20Z window.
+- The image traffic sample is not comparable to the historical Nov 13 high-traffic day without matched visits/activity. Do not state that egress fell by a percentage or that these counts represent all billing egress.
+
+### Current source-level findings to carry forward
+- **Marketplace:** `search.html` persists the first page for 30 minutes and uses a 15-second freshness-probe cooldown. A no-change probe avoids the full first-page query; changed canonical products are fetched by ID. PR #20 fixes the separate random reshuffle of the persisted snapshot. Broad products Realtime events still schedule a refresh, but the persisted freshness path/coalescing should remain intact.
+- **Public storefront:** `catalog.js` uses a 30-minute localStorage cache. `readCatalogCache()` returns a miss after that age; `initCatalog()` then calls `qs_get_store`, whose RPC returns the complete active product JSON array with the profile. Thus a cache older than 30 minutes can cause a full product-catalogue payload even if nothing changed. A warm cache skips that RPC but still runs `fetchCatalogProductMeta()` on each page initialization, selecting `id, updated_at, qty` for the store from `public_catalog_products`; changed products are fetched by ID in batches of 100. Realtime applies single-row updates.
+- **Entitlement safety:** `qs_get_store` calculates effective active status using `is_active`, founder status, and `subscription_expires`. Any stale-cache extension must revalidate current profile/entitlement through the public profile projection before treating cached products as current; do not simply remove the 30-minute expiry. The existing `public_catalog_profiles` projection exposes the required profile fields, and `public_catalog_products` exposes active-stock rows plus `updated_at`. Do not grant anon access to the base `products` table.
+- **Vendor sync:** `indexeddb_sync.js` has a 750 ms queue/lifecycle debounce. `appss.js` has a 15-second automatic `syncCloudData` cooldown and a 5-minute visibility throttle, but initial auth, pull-to-refresh, and manual Sync Now call with `force: true`. Each real `syncCloudDataInternal()` pass currently fetches all `get_my_products` rows plus sales (90 days), notes, categories, and up to 200 audit logs. Keep queue-before-mutation and PR #19 action tests intact. Do not weaken explicit sync or offline semantics to reduce reads.
+- **Images:** marketplace image transform flag remains disabled; card loading is lazy. Do not recompress images, change image transforms, or alter service-worker image cache behavior until dimensions, rendered sizes, and visual quality are measured.
+
+### Next investigation steps
+1. Complete PR #20 Android preview acceptance; no merge until the user approves.
+2. Investigate a safe storefront stale-cache revalidation design: fresh profile/entitlement check plus compact product metadata, while retaining offline fallback and only fetching changed product rows. Measure the cache-expiry path before changing it.
+3. Correlate the 4 clustered `get_my_products` requests with actual UI/sync triggers; distinguish forced user actions from automatic lifecycle sync. The gateway logs do not identify the initiating JS call or response bytes.
+4. Continue image optimization as a separate measured workstream: obtain image dimensions and rendered card dimensions, then compare a preview-only transformation/variant for visual clarity and byte savings. Preserve originals and never overwrite existing vendor objects.
+5. Keep request counts, response bytes, and controlled user journeys separate; no before/after savings claim without comparable activity windows.
+
+No Supabase schema, RLS, RPC, Storage object, vendor data, IndexedDB, or production configuration was changed during this read-only baseline and PR #20 preparation.
