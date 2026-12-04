@@ -918,3 +918,12 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Current referenced product image corpus: 640 unique objects / 112,039,174 stored bytes; median 162,880 bytes, p90 321,410, p95 364,880, max 455,037. This is stored-object inventory, not daily egress.
 - The storefront's 30-minute cache expiry currently converts a stale cache into a full `qs_get_store` product fetch. Any optimization must revalidate profile entitlement and product metadata, preserve offline behavior, and fetch only changed IDs. Do not simply remove the expiry.
 - No percentage savings can be claimed from this window versus historical high-traffic samples; activity is not matched and REST payload bytes are unavailable.
+
+
+## 2026-12-04 — Storefront offscreen image loading guard
+
+- Source audit found that `catalog.js` marked the first image of every dual-image product card as `loading='eager'`, regardless of the card's position. The storefront had 87 in-stock dual-image products across 16 vendors; one vendor has 47 such products. This can fetch many offscreen originals before a buyer scrolls.
+- PR #20 now passes the filtered card index into `buildCard`: only the first four products may eagerly load their primary image; all later primary images and all secondary images remain lazy. Single-image cards use the same first-four policy. This changes loading timing only; it does not resize, recompress, rewrite, or replace any image URL.
+- Marketplace images were already lazy-loaded. Upload compression remains 1024 px maximum width / JPEG quality 0.7. Supabase Storage image transformation remains disabled; do not lower quality without visual comparison.
+- The service worker's existing cross-origin Supabase Storage cache-first image handler remains unchanged. Images are cached only after the browser fetches them online; lazy/offscreen images that were never requested cannot be expected offline. Do not pre-cache the entire catalogue, which would create large egress and storage pressure.
+- CI must guard the first-four eager policy and the existing `qs-images-v4.0` cache-first behavior. Android preview acceptance should scroll through a storefront while online, then check offline rendering for images already visited/cached; unvisited offscreen images are not expected to be present.
