@@ -2127,9 +2127,10 @@
 
   /* ── 10. BUILD PRODUCT CARD (DOM only, no innerHTML with user data) ─── */
 
-  function buildCard(p) {
+  function buildCard(p, index) {
     var inStock = typeof p.qty !== 'number' || p.qty > 0;
     var lowStock = inStock && typeof p.qty === 'number' && p.qty <= 3 && p.qty > 0;
+    var eagerPrimaryImage = typeof index === 'number' && index < 4;
     var images = [p.image_url, p.image_url2].filter(Boolean);
 
     var card = document.createElement('div');
@@ -2158,7 +2159,7 @@
         var img = document.createElement('img');
         img.src     = safeImgSrc(src);
         img.alt     = p.name || '';
-        img.loading = i === 0 ? 'eager' : 'lazy';
+        img.loading = i === 0 && eagerPrimaryImage ? 'eager' : 'lazy';
         slide.appendChild(img);
         track.appendChild(slide);
       });
@@ -2193,7 +2194,7 @@
       var imgEl = document.createElement('img');
       imgEl.src     = images[0];
       imgEl.alt     = p.name || '';
-      imgEl.loading = 'lazy';
+      imgEl.loading = eagerPrimaryImage ? 'eager' : 'lazy';
       imgEl.dataset.imgIndex = '0';
       imgEl.dataset.productId = p.id;
       thumb.appendChild(imgEl);
@@ -2371,8 +2372,8 @@
     } else {
       grid.style.display = '';
       if (empty) empty.classList.remove('show');
-      filtered.forEach(function (p) {
-        grid.appendChild(buildCard(p));
+      filtered.forEach(function (p, index) {
+        grid.appendChild(buildCard(p, index));
       });
     }
 
