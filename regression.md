@@ -900,3 +900,21 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Keep the action-queue VM tests and CI `no-undef` lint as permanent release guards. Do not weaken the assertion that each handler durably queues exactly one UUID-tagged action before local state mutation.
 - Any future edits to `doAddStock`, `doSell`, `undoLastFor`, queue ownership, or the sync boundary must retain queue-failure/no-mutation behavior and rerun the full test suite plus the manual four-action acceptance matrix.
 - PR #19 merge was explicitly approved by the owner after successful preview acceptance. This approval does not authorize replaying historical local actions, clearing IndexedDB, or performing data recovery.
+
+
+## 2026-12-04 — Marketplace unchanged-snapshot ordering guard
+
+- The marketplace first-page snapshot is an intentional persisted cache. When a valid snapshot is reused and the freshness probe reports no changes, the UI must preserve the exact saved item order; it must not call the randomized weighted shuffle again.
+- The cached snapshot must seed the in-session `home` memo so marketplace return within the same tab also preserves order.
+- A successful no-change freshness result must not rebuild the grid. A changed result may update the grid using the existing incremental reconciliation path.
+- PR #20 adds a regression guard for these invariants and updates the inline-script CSP hash. Android preview acceptance must repeat refresh and product-detail Back/re-entry with no catalogue changes and confirm the first-page order remains unchanged.
+- Do not change the marketplace freshness watermark, 15-second cooldown, deletion fallback, Realtime deferral, or product-detail navigation guard as part of this ordering correction.
+
+## 2026-12-04 — Egress baseline and investigation guardrails
+
+- Read-only 24-hour Supabase edge-log sample (2026-12-03 06:44Z to 2026-12-04 06:44Z) observed 212 production image GET 200 HIT responses / 48,411,595 bytes, 4 MISS / 843,960 bytes, and 211 conditional 304 HIT responses / zero bytes. These are log-observed response bytes, not a billing-meter reconciliation.
+- The same window had 3 production `qs_get_store` POSTs, 5 `public_catalog_products` GETs, 1 `qs_market_products_v2` GET, 1 `qs_market_offers_v2` freshness GET, and 8 `get_my_products` POSTs. REST response bytes are unavailable in the sampled gateway logs.
+- Four production `get_my_products` calls were clustered within about 62 seconds without an upsert in that minute. This is not sufficient to call a sync loop because forced initial auth, pull-to-refresh, and manual Sync Now bypass the automatic cooldown. Correlate actual initiators before changing sync triggers.
+- Current referenced product image corpus: 640 unique objects / 112,039,174 stored bytes; median 162,880 bytes, p90 321,410, p95 364,880, max 455,037. This is stored-object inventory, not daily egress.
+- The storefront's 30-minute cache expiry currently converts a stale cache into a full `qs_get_store` product fetch. Any optimization must revalidate profile entitlement and product metadata, preserve offline behavior, and fetch only changed IDs. Do not simply remove the expiry.
+- No percentage savings can be claimed from this window versus historical high-traffic samples; activity is not matched and REST payload bytes are unavailable.
