@@ -944,3 +944,9 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - `tests/storefront-cache-harness.test.js` executes the production `refreshCatalogIncrementally()` function in a VM with controlled metadata/fetch/cache dependencies.
 - Required cases: empty-store first insertion; full-bootstrap no-duplicate-fetch; out-of-stock/deleted removal; failed metadata does not write cache; failed changed-row fetch does not persist partial reconciliation.
 - This executable harness supplements source-level assertions. The CI run including the harness must pass before preview acceptance or merge.
+
+
+## 2026-12-04 — VM harness realm-boundary correction
+
+- First CI execution of the executable storefront harness failed two deepStrictEqual checks because arrays returned from the VM context have a different realm prototype. The function results and the other 115 regression tests passed.
+- The two assertions now compare JSON-serialized values. CI run #925 must remain green on the corrected harness; do not weaken the production behavior assertions.
