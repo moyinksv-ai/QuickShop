@@ -819,6 +819,12 @@ test('storefront product cards defer offscreen images while keeping the first vi
     'secondary images and offscreen dual-image primaries must remain lazy');
   assert.match(build, /imgEl\.loading = eagerPrimaryImage \? 'eager' : 'lazy';/,
     'single-image products must use the same first-four loading policy');
+  assert.ok(build.indexOf("img.loading = i === 0 && eagerPrimaryImage ? 'eager' : 'lazy';") <
+    build.indexOf('img.src     = safeImgSrc(src);'),
+    'the native lazy/eager policy must be set before assigning dual-image sources');
+  assert.ok(build.indexOf("imgEl.loading = eagerPrimaryImage ? 'eager' : 'lazy';") <
+    build.indexOf('imgEl.src     = images[0];'),
+    'the native lazy/eager policy must be set before assigning single-image sources');
   const gridStart = catalogSource.indexOf('function renderGrid() {');
   const gridEnd = catalogSource.indexOf('/* ── 12. CART UI', gridStart);
   const grid = catalogSource.slice(gridStart, gridEnd);
