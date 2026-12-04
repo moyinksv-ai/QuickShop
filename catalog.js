@@ -1392,7 +1392,11 @@
   // fetched; products that disappeared from the sellable set are removed
   // locally. Full catalogue loading remains the bootstrap/recovery path.
   var CATALOG_CACHE_PREFIX = 'qs_catalog_cache_v1:';
-  var CATALOG_CACHE_MAX_AGE = 30 * 60 * 1000;
+  // Keep a useful snapshot across long gaps; freshness is checked against the
+  // compact public metadata on every page entry. The hard limit only bounds
+  // abandoned/corruptly old browser storage.
+  var CATALOG_CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+  var CATALOG_CACHE_REVALIDATE_AFTER = 30 * 60 * 1000;
 
   function catalogCacheKey(input) {
     return CATALOG_CACHE_PREFIX + encodeURIComponent(String(input || '').slice(0, 160));
@@ -1405,7 +1409,9 @@
       var parsed = JSON.parse(raw);
       if (!parsed || parsed.version !== 1 || !parsed.storeId ||
           !Array.isArray(parsed.products) || !Array.isArray(parsed.meta)) return null;
-      if (Date.now() - Number(parsed.savedAt || 0) > CATALOG_CACHE_MAX_AGE) return null;
+      var cacheAge = Date.now() - Number(parsed.savedAt || 0);
+      if (!Number.isFinite(cacheAge) || cacheAge < 0 || cacheAge > CATALOG_CACHE_MAX_AGE) return null;
+      parsed.isStale = cacheAge > CATALOG_CACHE_REVALIDATE_AFTER;
       return parsed;
     } catch (_) {
       return null;
@@ -1446,6 +1452,14 @@
       .from('public_catalog_products')
       .select('id, updated_at, qty')
       .eq('user_id', storeId);
+  }
+
+  async function fetchCatalogProfile(client, storeId) {
+    return client
+      .from('public_catalog_profiles')
+      .select('id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug')
+      .eq('id', storeId)
+      .maybeSingle();
   }
 
   async function fetchCatalogProductsByIds(client, storeId, ids) {
@@ -1499,7 +1513,7 @@
     refreshCartUI();
   }
 
-  async function refreshCatalogIncrementally(client, storeId, cacheInput, cachedMeta, storeName) {
+  async function refreshCatalogIncrementally(client, storeId, cacheInput, cachedMeta, profile, storeName) {
     try {
       var metaResult = await fetchCatalogProductMeta(client, storeId);
       if (metaResult.error || !Array.isArray(metaResult.data)) {
@@ -1507,15 +1521,19 @@
       }
 
       var nextMeta = buildCatalogMeta(metaResult.data);
-      // A bootstrap catalogue already contains the complete product payload.
-      // On its first metadata pass, record fingerprints only; do not turn the
-      // initial load into a second full product fetch.
-      if (!Array.isArray(cachedMeta) || cachedMeta.length === 0) {
-        var bootstrapProfile = null;
-        try {
-          var bootstrapRaw = localStorage.getItem(catalogCacheKey(cacheInput));
-          bootstrapProfile = bootstrapRaw ? (JSON.parse(bootstrapRaw).profile || null) : null;
-        } catch (_) {}
+      // A full RPC bootstrap already supplied the complete catalogue. Seed
+      // its fingerprints without fetching those same products a second time.
+      // An actually empty cached catalogue is different: if products now
+      // exist, every current ID is new and must be fetched on this pass.
+      var hasBootstrapProducts = Array.isArray(allProducts) && allProducts.length > 0;
+      if ((!Array.isArray(cachedMeta) || cachedMeta.length === 0) && hasBootstrapProducts) {
+        var bootstrapProfile = profile || null;
+        if (!bootstrapProfile) {
+          try {
+            var bootstrapRaw = localStorage.getItem(catalogCacheKey(cacheInput));
+            bootstrapProfile = bootstrapRaw ? (JSON.parse(bootstrapRaw).profile || null) : null;
+          } catch (_) {}
+        }
         writeCatalogCache(cacheInput, storeId, bootstrapProfile, allProducts, nextMeta);
         return { ok: true, changed: false };
       }
@@ -1570,12 +1588,16 @@
         renderCatalogProductState(storeName);
       }
 
-      var cacheProfile = null;
-      try {
-        var raw = localStorage.getItem(catalogCacheKey(cacheInput));
-        cacheProfile = raw ? (JSON.parse(raw).profile || null) : null;
-      } catch (_) {}
+      var cacheProfile = profile || null;
+      if (!cacheProfile) {
+        try {
+          var raw = localStorage.getItem(catalogCacheKey(cacheInput));
+          cacheProfile = raw ? (JSON.parse(raw).profile || null) : null;
+        } catch (_) {}
+      }
 
+      // Advance the cache timestamp only after the authoritative metadata
+      // request and any changed-row fetches have succeeded.
       writeCatalogCache(cacheInput, storeId, cacheProfile, allProducts, nextMeta);
       return { ok: true, changed: changedIds.length > 0 || removedIds.length > 0 };
     } catch (e) {
@@ -3019,6 +3041,37 @@
       profile = _cachedCatalog.profile;
       _productsPayload = _cachedCatalog.products;
       _rpcDone = true;
+
+      // After a long gap, revalidate store identity and entitlement before
+      // rendering the cached catalogue. If offline, retain the local snapshot;
+      // if online validation fails, fall back to the authoritative full RPC.
+      if (_cachedCatalog.isStale) {
+        try {
+          var _freshProfile = await fetchCatalogProfile(client, storeId);
+          if (seq !== _navSeq) return;
+          if (!_freshProfile.error) {
+            if (!_freshProfile.data) {
+              showError('This catalog link is invalid or has expired.');
+              return;
+            }
+            profile = _freshProfile.data;
+          } else if (navigator.onLine !== false) {
+            _cachedCatalog = null;
+            storeId = null;
+            profile = null;
+            _productsPayload = null;
+            _rpcDone = false;
+          }
+        } catch (_) {
+          if (navigator.onLine !== false) {
+            _cachedCatalog = null;
+            storeId = null;
+            profile = null;
+            _productsPayload = null;
+            _rpcDone = false;
+          }
+        }
+      }
     }
 
     if (!_rpcDone && STORE_ID && _validStoreId) {
@@ -3266,8 +3319,11 @@
     allProducts = Array.isArray(_productsPayload) ? _productsPayload : [];
     _restoreCart(allProducts);
 
-    writeCatalogCache(_catalogCacheInput, storeId, profile, allProducts,
-      _cachedCatalog ? (_cachedCatalog.meta || buildCatalogMeta(allProducts)) : []);
+    // A cache hit is not itself a successful freshness check. Do not refresh
+    // its age here; the incremental probe below advances it only on success.
+    if (!_cachedCatalog) {
+      writeCatalogCache(_catalogCacheInput, storeId, profile, allProducts, []);
+    }
 
     var _ssub = document.getElementById('cat-store-sub');
     if (_ssub) {
@@ -3310,7 +3366,7 @@
     // that check. Cached cards still render immediately; only changed product
     // rows are fetched, never the full catalogue, when the fingerprint differs.
     refreshCatalogIncrementally(client, storeId, _catalogCacheInput,
-      _cachedCatalog ? _cachedCatalog.meta : [], storeName);
+      _cachedCatalog ? _cachedCatalog.meta : [], profile, storeName);
 
     // ── Realtime subscription — live inventory updates ──
     // Realtime is an optional fast path. Apply the changed row directly when
