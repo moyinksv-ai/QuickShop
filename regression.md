@@ -937,3 +937,10 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - A truly empty cached catalogue with one or more current metadata IDs must fetch those new IDs immediately. The no-second-fetch bootstrap shortcut is valid only when the in-memory catalogue already contains the full RPC payload.
 - Preserve the compact `public_catalog_products(id, updated_at, qty)` freshness probe, 100-ID fetch batches, deletion/out-of-stock removal, realtime single-row updates, and the server-side entitlement check. Do not expose or query base `products` from the anonymous storefront.
 - Manual preview acceptance: empty store receives first product; expired/inactive vendor is gated after stale profile revalidation; stale unchanged cache does not call full `qs_get_store`; one edited/new product is fetched by ID; removed/out-of-stock product disappears; offline cache fallback still renders previously fetched products/images.
+
+
+## 2026-12-04 — Executable storefront cache reconciliation tests
+
+- `tests/storefront-cache-harness.test.js` executes the production `refreshCatalogIncrementally()` function in a VM with controlled metadata/fetch/cache dependencies.
+- Required cases: empty-store first insertion; full-bootstrap no-duplicate-fetch; out-of-stock/deleted removal; failed metadata does not write cache; failed changed-row fetch does not persist partial reconciliation.
+- This executable harness supplements source-level assertions. The CI run including the harness must pass before preview acceptance or merge.
