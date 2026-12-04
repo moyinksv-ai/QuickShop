@@ -927,3 +927,13 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Marketplace images were already lazy-loaded. Upload compression remains 1024 px maximum width / JPEG quality 0.7. Supabase Storage image transformation remains disabled; do not lower quality without visual comparison.
 - The service worker's existing cross-origin Supabase Storage cache-first image handler remains unchanged. Images are cached only after the browser fetches them online; lazy/offscreen images that were never requested cannot be expected offline. Do not pre-cache the entire catalogue, which would create large egress and storage pressure.
 - CI must guard the first-four eager policy and the existing `qs-images-v4.0` cache-first behavior. Android preview acceptance should scroll through a storefront while online, then check offline rendering for images already visited/cached; unvisited offscreen images are not expected to be present.
+
+
+## 2026-12-04 — Storefront stale-cache and empty-catalogue regression guards
+
+- A storefront cache older than 30 minutes must not automatically trigger a full `qs_get_store` catalogue payload. The cached snapshot may be retained for up to 30 days, but after 30 minutes the current public profile/entitlement projection must be revalidated before the cached catalogue passes the soft gate.
+- Online failure to revalidate the stale profile must use the existing authoritative `qs_get_store` bootstrap fallback. Offline must retain the ability to render the saved snapshot; do not discard it solely because a network check cannot complete.
+- A cache hit must not refresh `savedAt` before the metadata probe succeeds. Successful metadata reconciliation advances the timestamp; a failed probe must leave the old timestamp intact so the next visit retries validation.
+- A truly empty cached catalogue with one or more current metadata IDs must fetch those new IDs immediately. The no-second-fetch bootstrap shortcut is valid only when the in-memory catalogue already contains the full RPC payload.
+- Preserve the compact `public_catalog_products(id, updated_at, qty)` freshness probe, 100-ID fetch batches, deletion/out-of-stock removal, realtime single-row updates, and the server-side entitlement check. Do not expose or query base `products` from the anonymous storefront.
+- Manual preview acceptance: empty store receives first product; expired/inactive vendor is gated after stale profile revalidation; stale unchanged cache does not call full `qs_get_store`; one edited/new product is fetched by ID; removed/out-of-stock product disappears; offline cache fallback still renders previously fetched products/images.
