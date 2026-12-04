@@ -950,3 +950,12 @@ This hardening is preview-only until the exact branch head has passed CI and the
 
 - First CI execution of the executable storefront harness failed two deepStrictEqual checks because arrays returned from the VM context have a different realm prototype. The function results and the other 115 regression tests passed.
 - The two assertions now compare JSON-serialized values. CI run #925 must remain green on the corrected harness; do not weaken the production behavior assertions.
+
+
+## 2026-12-04 — PR #20 storefront cache correctness follow-up
+
+- A non-empty cached catalogue with empty fingerprints is not a full bootstrap. Only a fresh authoritative bootstrap may seed metadata directly. A cache hit derives fingerprints from cached rows; missing cached updated_at values are treated as changed and fetched.
+- Product freshness and entitlement freshness are independent: successful metadata reconciliation advances savedAt, while only a successful profile/entitlement validation advances profileCheckedAt. Old cache records fall back to savedAt for their initial profile-check timestamp.
+- A Realtime revision barrier aborts an in-flight metadata/changed-row reconciliation if any newer Realtime event arrives before it commits. This prevents stale fetch results from overwriting newer update/delete state.
+- Marketplace memo is populated only after the current route's persisted-snapshot reconciliation resolves. A navigation-interrupted probe must not leave an unverified first-page memo that skips freshness on return.
+- Permanent executable coverage: cached non-empty catalogue with empty metadata; changed price at unchanged quantity; Realtime deletion racing a changed-row fetch; independent profile-check age; marketplace memo deferred until reconciliation. Preserve the full existing test suite and no-undef lint.
