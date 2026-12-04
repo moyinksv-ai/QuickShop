@@ -205,6 +205,25 @@ test('a cached non-empty catalogue with empty fingerprints fetches a changed pro
   assert.equal(h.writes.length, 1);
 });
 
+test('a cached product without updated_at is fetched rather than assumed fresh', async () => {
+  const cached = product('missing-cached-timestamp', null, 3);
+  cached.price = 100;
+  const current = product('missing-cached-timestamp', '2026-12-04T07:00:00.000Z', 3);
+  current.price = 125;
+  const h = makeHarness({
+    products: [cached],
+    metaRows: [{ id: current.id, updated_at: current.updated_at, qty: current.qty }],
+    fetchedRows: [current]
+  });
+
+  const result = await h.run([], false);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['missing-cached-timestamp']]));
+  assert.equal(h.context.allProducts[0].price, 125);
+});
+
 test('a price edit at unchanged quantity is detected by updated_at', async () => {
   const cached = product('price-edit', '2026-12-04T06:00:00.000Z', 5);
   cached.price = 250;
@@ -300,5 +319,14 @@ test('profile revalidation age is independent of successful product-cache writes
 
   written.profileCheckedAt = now - 31 * 60 * 1000;
   store.set(key, JSON.stringify(written));
+  assert.equal(context.readCatalogCache('vendor-test').isStale, true);
+
+  written.savedAt = now - 60 * 60 * 1000;
+  written.profileCheckedAt = 'invalid';
+  store.set(key, JSON.stringify(written));
+  context.writeCatalogCache('vendor-test', 'vendor-test', { id: 'vendor-test' }, [], []);
+  const recovered = JSON.parse(store.get(key));
+  assert.equal(recovered.profileCheckedAt, now - 60 * 60 * 1000,
+    'an invalid profile timestamp must fall back to the old snapshot time, not now');
   assert.equal(context.readCatalogCache('vendor-test').isStale, true);
 });
