@@ -900,3 +900,62 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Keep the action-queue VM tests and CI `no-undef` lint as permanent release guards. Do not weaken the assertion that each handler durably queues exactly one UUID-tagged action before local state mutation.
 - Any future edits to `doAddStock`, `doSell`, `undoLastFor`, queue ownership, or the sync boundary must retain queue-failure/no-mutation behavior and rerun the full test suite plus the manual four-action acceptance matrix.
 - PR #19 merge was explicitly approved by the owner after successful preview acceptance. This approval does not authorize replaying historical local actions, clearing IndexedDB, or performing data recovery.
+
+
+## 2026-12-04 — Marketplace unchanged-snapshot ordering guard
+
+- The marketplace first-page snapshot is an intentional persisted cache. When a valid snapshot is reused and the freshness probe reports no changes, the UI must preserve the exact saved item order; it must not call the randomized weighted shuffle again.
+- The cached snapshot must seed the in-session `home` memo so marketplace return within the same tab also preserves order.
+- A successful no-change freshness result must not rebuild the grid. A changed result may update the grid using the existing incremental reconciliation path.
+- PR #20 adds a regression guard for these invariants and updates the inline-script CSP hash. Android preview acceptance must repeat refresh and product-detail Back/re-entry with no catalogue changes and confirm the first-page order remains unchanged.
+- Do not change the marketplace freshness watermark, 15-second cooldown, deletion fallback, Realtime deferral, or product-detail navigation guard as part of this ordering correction.
+
+## 2026-12-04 — Egress baseline and investigation guardrails
+
+- Read-only 24-hour Supabase edge-log sample (2026-12-03 06:44Z to 2026-12-04 06:44Z) observed 212 production image GET 200 HIT responses / 48,411,595 bytes, 4 MISS / 843,960 bytes, and 211 conditional 304 HIT responses / zero bytes. These are log-observed response bytes, not a billing-meter reconciliation.
+- The same window had 3 production `qs_get_store` POSTs, 5 `public_catalog_products` GETs, 1 `qs_market_products_v2` GET, 1 `qs_market_offers_v2` freshness GET, and 8 `get_my_products` POSTs. REST response bytes are unavailable in the sampled gateway logs.
+- Four production `get_my_products` calls were clustered within about 62 seconds without an upsert in that minute. This is not sufficient to call a sync loop because forced initial auth, pull-to-refresh, and manual Sync Now bypass the automatic cooldown. Correlate actual initiators before changing sync triggers.
+- Current referenced product image corpus: 640 unique objects / 112,039,174 stored bytes; median 162,880 bytes, p90 321,410, p95 364,880, max 455,037. This is stored-object inventory, not daily egress.
+- The storefront's 30-minute cache expiry currently converts a stale cache into a full `qs_get_store` product fetch. Any optimization must revalidate profile entitlement and product metadata, preserve offline behavior, and fetch only changed IDs. Do not simply remove the expiry.
+- No percentage savings can be claimed from this window versus historical high-traffic samples; activity is not matched and REST payload bytes are unavailable.
+
+
+## 2026-12-04 — Storefront offscreen image loading guard
+
+- Source audit found that `catalog.js` marked the first image of every dual-image product card as `loading='eager'`, regardless of the card's position. The storefront had 87 in-stock dual-image products across 16 vendors; one vendor has 47 such products. This can fetch many offscreen originals before a buyer scrolls.
+- PR #20 now passes the filtered card index into `buildCard`: only the first four products may eagerly load their primary image; all later primary images and all secondary images remain lazy. Single-image cards use the same first-four policy. This changes loading timing only; it does not resize, recompress, rewrite, or replace any image URL.
+- Marketplace images were already lazy-loaded. Upload compression remains 1024 px maximum width / JPEG quality 0.7. Supabase Storage image transformation remains disabled; do not lower quality without visual comparison.
+- The service worker's existing cross-origin Supabase Storage cache-first image handler remains unchanged. Images are cached only after the browser fetches them online; lazy/offscreen images that were never requested cannot be expected offline. Do not pre-cache the entire catalogue, which would create large egress and storage pressure.
+- CI must guard the first-four eager policy and the existing `qs-images-v4.0` cache-first behavior. Android preview acceptance should scroll through a storefront while online, then check offline rendering for images already visited/cached; unvisited offscreen images are not expected to be present.
+
+
+## 2026-12-04 — Storefront stale-cache and empty-catalogue regression guards
+
+- A storefront cache older than 30 minutes must not automatically trigger a full `qs_get_store` catalogue payload. The cached snapshot may be retained for up to 30 days, but after 30 minutes the current public profile/entitlement projection must be revalidated before the cached catalogue passes the soft gate.
+- Online failure to revalidate the stale profile must use the existing authoritative `qs_get_store` bootstrap fallback. Offline must retain the ability to render the saved snapshot; do not discard it solely because a network check cannot complete.
+- A cache hit must not refresh `savedAt` before the metadata probe succeeds. Successful metadata reconciliation advances the timestamp; a failed probe must leave the old timestamp intact so the next visit retries validation.
+- A truly empty cached catalogue with one or more current metadata IDs must fetch those new IDs immediately. The no-second-fetch bootstrap shortcut is valid only when the in-memory catalogue already contains the full RPC payload.
+- Preserve the compact `public_catalog_products(id, updated_at, qty)` freshness probe, 100-ID fetch batches, deletion/out-of-stock removal, realtime single-row updates, and the server-side entitlement check. Do not expose or query base `products` from the anonymous storefront.
+- Manual preview acceptance: empty store receives first product; expired/inactive vendor is gated after stale profile revalidation; stale unchanged cache does not call full `qs_get_store`; one edited/new product is fetched by ID; removed/out-of-stock product disappears; offline cache fallback still renders previously fetched products/images.
+
+
+## 2026-12-04 — Executable storefront cache reconciliation tests
+
+- `tests/storefront-cache-harness.test.js` executes the production `refreshCatalogIncrementally()` function in a VM with controlled metadata/fetch/cache dependencies.
+- Required cases: empty-store first insertion; full-bootstrap no-duplicate-fetch; out-of-stock/deleted removal; failed metadata does not write cache; failed changed-row fetch does not persist partial reconciliation.
+- This executable harness supplements source-level assertions. The CI run including the harness must pass before preview acceptance or merge.
+
+
+## 2026-12-04 — VM harness realm-boundary correction
+
+- First CI execution of the executable storefront harness failed two deepStrictEqual checks because arrays returned from the VM context have a different realm prototype. The function results and the other 115 regression tests passed.
+- The two assertions now compare JSON-serialized values. CI run #925 must remain green on the corrected harness; do not weaken the production behavior assertions.
+
+
+## 2026-12-04 — PR #20 storefront cache correctness follow-up
+
+- A non-empty cached catalogue with empty fingerprints is not a full bootstrap. Only a fresh authoritative bootstrap may seed metadata directly. A cache hit derives fingerprints from cached rows; missing cached updated_at values are treated as changed and fetched.
+- Product freshness and entitlement freshness are independent: successful metadata reconciliation advances savedAt, while only a successful profile/entitlement validation advances profileCheckedAt. Old cache records fall back to savedAt for their initial profile-check timestamp.
+- A Realtime revision barrier aborts an in-flight metadata/changed-row reconciliation if any newer Realtime event arrives before it commits. This prevents stale fetch results from overwriting newer update/delete state.
+- Marketplace memo is populated only after the current route's persisted-snapshot reconciliation resolves. A navigation-interrupted probe must not leave an unverified first-page memo that skips freshness on return.
+- Permanent executable coverage: cached non-empty catalogue with empty metadata; changed price at unchanged quantity; Realtime deletion racing a changed-row fetch; independent profile-check age; marketplace memo deferred until reconciliation. Preserve the full existing test suite and no-undef lint.

@@ -713,8 +713,10 @@ test('storefront freshness uses cache metadata and incremental product fetches i
     'public storefront bootstrap and freshness paths must never fall back to the protected products table');
   assert.match(catalogSource, /return 'id, user_id, name, price, qty, category, image_url, image_url2, icon, description, updated_at'/,
     'changed-row projection must match the public view and exclude unavailable columns');
-  assert.match(catalogSource, /if \(!Array\.isArray\(cachedMeta\) \|\| cachedMeta\.length === 0\)/,
-    'bootstrap must seed freshness metadata without downloading the catalogue twice');
+  assert.match(catalogSource, /var hasBootstrapProducts = Array\.isArray\(allProducts\) && allProducts\.length > 0;/,
+    'only a non-empty full bootstrap catalogue may skip the first changed-ID fetch');
+  assert.match(catalogSource, /if \(\(!Array\.isArray\(cachedMeta\) \|\| cachedMeta\.length === 0\) && hasBootstrapProducts\)/,
+    'an empty cached catalogue must fetch products that appear after the cache was written');
   assert.match(catalogSource, /refreshCatalogIncrementally\(client, storeId, _catalogCacheInput/,
     'cached storefronts must use the incremental freshness path');
   const realtimeStart = catalogSource.indexOf("// ── Realtime subscription — live inventory updates ──");
@@ -731,6 +733,31 @@ test('storefront freshness uses cache metadata and incremental product fetches i
     'updated storefront state must be persisted back to the scoped cache');
 });
 
+
+test('stale storefront snapshots revalidate entitlement and metadata without refreshing cache age prematurely', () => {
+  assert.match(catalogSource, /CATALOG_CACHE_MAX_AGE = 30 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(catalogSource, /CATALOG_CACHE_REVALIDATE_AFTER = 30 \* 60 \* 1000/);
+  assert.match(catalogSource, /profileCheckedAt \|\| parsed\.savedAt/);
+  assert.match(catalogSource, /profileAge > CATALOG_CACHE_REVALIDATE_AFTER/);
+  assert.match(catalogSource, /profileCheckedAt: Number\.isFinite\(checkedAt\)/,
+    'product cache writes must preserve an independent entitlement-check timestamp');
+  assert.match(catalogSource, /async function fetchCatalogProfile\(client, storeId\)[\s\S]*?from\('public_catalog_profiles'\)[\s\S]*?subscription_expires[\s\S]*?\.maybeSingle\(\)/,
+    'expired snapshots must revalidate current public profile and entitlement fields');
+  const initStart = catalogSource.indexOf('async function initCatalog()');
+  const gateAt = catalogSource.indexOf('// ── SECURITY GATE', initStart);
+  const staleCheckAt = catalogSource.indexOf('if (_cachedCatalog.isStale)', initStart);
+  assert.ok(staleCheckAt > initStart && staleCheckAt < gateAt,
+    'stale cached profiles must be refreshed before the storefront entitlement gate');
+  assert.match(catalogSource, /else if \(navigator\.onLine !== false\)[\s\S]*?_cachedCatalog = null[\s\S]*?_rpcDone = false/,
+    'online profile-validation failure must use the authoritative bootstrap fallback');
+  assert.match(catalogSource, /if \(!_cachedCatalog\) \{\s*writeCatalogCache/,
+    'a cache hit must not refresh its age before freshness validation succeeds');
+  const freshnessStart = catalogSource.indexOf('async function refreshCatalogIncrementally');
+  const freshnessEnd = catalogSource.indexOf('/* ── PRODUCT DETAIL OVERLAY', freshnessStart);
+  const freshness = catalogSource.slice(freshnessStart, freshnessEnd);
+  assert.ok(freshness.indexOf('if (metaResult.error') < freshness.indexOf('writeCatalogCache('),
+    'cache validation time may advance only after the metadata request succeeds');
+});
 
 test('vendor sync coalesces rapid IndexedDB queue triggers and throttles automatic cloud pulls', () => {
   const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
@@ -765,6 +792,46 @@ test('marketplace product-card images use native lazy loading without changing t
 });
 
 
+test('Supabase Storage product images remain cache-first for offline reuse', () => {
+  const swSource = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  const imageStart = swSource.indexOf('/* 5. Product images — cache-first');
+  const imageEnd = swSource.indexOf('/* 6. App shell', imageStart);
+  const imageBlock = swSource.slice(imageStart, imageEnd);
+  assert.ok(imageStart >= 0 && imageEnd > imageStart, 'service-worker image handler must remain identifiable');
+  assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
+  assert.match(swSource, /var isSupabaseStorage = isSupabase && url\.includes\('\/storage\/v1\/object\/'\)/,
+    'Supabase Storage images must bypass the generic network-only API rule');
+  assert.match(imageBlock, /cache\.match\(request\)/);
+  assert.match(imageBlock, /fetch\(request\)/);
+  assert.match(imageBlock, /cache\.put\(request, response\.clone\(\)\)/);
+  assert.match(imageBlock, /statusText: 'Offline'/,
+    'an image not previously fetched should fail offline without changing the stored image URL');
+});
+
+test('storefront product cards defer offscreen images while keeping the first visible row responsive', () => {
+  const buildStart = catalogSource.indexOf('function buildCard(p, index) {');
+  const buildEnd = catalogSource.indexOf('/* ── 11. RENDER PRODUCT GRID', buildStart);
+  const build = catalogSource.slice(buildStart, buildEnd);
+  assert.ok(buildStart >= 0 && buildEnd > buildStart, 'storefront product-card renderer must remain identifiable');
+  assert.match(build, /var eagerPrimaryImage = typeof index === 'number' && index < 4;/,
+    'only the first four product cards may eagerly load a primary image');
+  assert.match(build, /img\.loading = i === 0 && eagerPrimaryImage \? 'eager' : 'lazy';/,
+    'secondary images and offscreen dual-image primaries must remain lazy');
+  assert.match(build, /imgEl\.loading = eagerPrimaryImage \? 'eager' : 'lazy';/,
+    'single-image products must use the same first-four loading policy');
+  assert.ok(build.indexOf("img.loading = i === 0 && eagerPrimaryImage ? 'eager' : 'lazy';") <
+    build.indexOf('img.src     = safeImgSrc(src);'),
+    'the native lazy/eager policy must be set before assigning dual-image sources');
+  assert.ok(build.indexOf("imgEl.loading = eagerPrimaryImage ? 'eager' : 'lazy';") <
+    build.indexOf('imgEl.src     = images[0];'),
+    'the native lazy/eager policy must be set before assigning single-image sources');
+  const gridStart = catalogSource.indexOf('function renderGrid() {');
+  const gridEnd = catalogSource.indexOf('/* ── 12. CART UI', gridStart);
+  const grid = catalogSource.slice(gridStart, gridEnd);
+  assert.match(grid, /filtered\.forEach\(function \(p, index\) \{\s*grid\.appendChild\(buildCard\(p, index\)\);\s*\}\);/,
+    'the grid must pass the visible product position into the card renderer');
+});
+
 test('marketplace refresh reuses a persisted first-page snapshot and probes freshness before full payload', () => {
   assert.match(marketHtml, /MARKET_CACHE_PREFIX = 'qs_market_snapshot_v1:'/);
   assert.match(marketHtml, /function readMarketSnapshot()/);
@@ -778,6 +845,29 @@ test('marketplace refresh reuses a persisted first-page snapshot and probes fres
   assert.ok(recent.indexOf('var res = await sb') > recent.indexOf('readMarketSnapshot()'),
     'a valid persisted snapshot must be considered before the full marketplace page query');
   assert.ok(marketHtml.includes(".select('id, display_name, slug, category, image_url, vendor_count, min_price, storefront_names, created_at')"));
+});
+
+test('marketplace cached snapshot keeps its stored order when freshness is unchanged', () => {
+  const recentStart = marketHtml.indexOf('async function loadRecent(append) {');
+  const recentEnd = marketHtml.indexOf('// ── LOAD MORE', recentStart);
+  const recent = marketHtml.slice(recentStart, recentEnd);
+  assert.match(recent, /var _cachedItems = _snapshot\.items\.slice\(\);/,
+    'cached first-page items must retain the exact persisted order');
+  assert.doesNotMatch(recent, /_memo\.set\('home', _cachedItems\)/,
+    'an interrupted freshness probe must not mark the snapshot as fully reconciled');
+  const memoReconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
+  const memoReconcileEnd = recent.indexOf('}).catch', memoReconcileStart);
+  const memoReconcile = recent.slice(memoReconcileStart, memoReconcileEnd);
+  assert.ok(memoReconcile.includes("_memo.set('home', result.items || _cachedItems)"),
+    'the in-session memo must be seeded after the current route receives reconciliation');
+  assert.doesNotMatch(recent, /weightedShuffle\(_snapshot\.items\.slice\(\)\)/,
+    'refresh must not randomly reshuffle an unchanged persisted snapshot');
+  const reconcileStart = recent.indexOf('reconcileMarketSnapshot(_snapshot).then(function (result) {');
+  const reconcileEnd = recent.indexOf('}).catch', reconcileStart);
+  const reconcile = recent.slice(reconcileStart, reconcileEnd);
+  assert.ok(reconcile.indexOf("_memo.set('home', result.items || _cachedItems);") <
+    reconcile.indexOf('if (!result.changed) return;'),
+    'a successful no-change freshness result must preserve the cached order in memory');
 });
 
 test('marketplace incremental reconciliation fetches changed canonical products and protects deletions', () => {
@@ -1698,4 +1788,19 @@ test('product edit sync preserves add-product absolute quantity semantics', () =
   assert.match(productSwitch, /stock_delta: p\.stockDelta != null \? Math\.trunc\(Number\(p\.stockDelta\)\) : null/);
   assert.match(productSwitch, /qty: p\.qty/);
   assert.match(productSwitch, /expected_updated_at: p\.expectedUpdatedAt/);
+});
+
+
+test('marketplace memo is seeded only after cached-snapshot reconciliation completes', () => {
+  const source = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
+  const start = source.indexOf('var _cachedItems = _snapshot.items.slice();');
+  const end = source.indexOf('          return;', start);
+  assert.ok(start >= 0 && end > start, 'cached marketplace snapshot path must be present');
+  const cachedPath = source.slice(start, end);
+  assert.doesNotMatch(cachedPath, /_memo\.set\('home', _cachedItems\)/,
+    'an unverified persisted snapshot must not be marked as a completed in-session memo');
+  assert.match(cachedPath, /reconcileMarketSnapshot\(_snapshot\)\.then/);
+  assert.match(cachedPath, /if \(!result \|\| seq !== _navSeq\) return;/);
+  assert.match(cachedPath, /_memo\.set\('home', result\.items \|\| _cachedItems\)/,
+    'memo should be seeded only after the current navigation receives reconciliation');
 });

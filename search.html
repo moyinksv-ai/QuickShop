@@ -7,7 +7,8 @@
     script-src 'self'
                'sha256-1ngHhG+jtkjNZ1OhhOBZyMOLJ2PqeAvmI5sT5FjKmXk='
                'sha256-ZMH39scBQgqlOcbd1loWWCDDRGICWxqbRdwWgbOjyDk='
-               'sha256-GvFVnSx48r4lL+E0rYe+Ubj4XORrs5LnqPhRWXNde4k='
+               'sha256-kn/kVYYtg/c1U23MEIQsmYhTBhU5kbIVCSjY3ef0C94='
+               'sha256-Tb2hdvsqVnFjA7+YxfPUmdPKW+zV/lOn9Q2KOsyeQRw='
                https://cdn.jsdelivr.net;
     connect-src 'self'
                 https://*.supabase.co
@@ -1890,7 +1891,13 @@
 
         var _snapshot = readMarketSnapshot();
         if (_snapshot) {
-          var _cachedItems = weightedShuffle(_snapshot.items.slice());
+          // The persisted snapshot already contains the chosen order. Do not
+          // reshuffle it on refresh/re-entry; doing so made an unchanged feed
+          // visibly jump even though the freshness probe found no changes.
+          var _cachedItems = _snapshot.items.slice();
+          // Do not mark this snapshot as a completed in-session memo until
+          // reconciliation resolves. If navigation interrupts the probe,
+          // returning to Home must retry/join freshness rather than trust it.
           productsGrid.innerHTML = '';
           _cachedItems.forEach(function (item) { productsGrid.appendChild(renderProductCard(item)); });
           _recentOffset = _cachedItems.length;
@@ -1898,9 +1905,10 @@
           if (!loadMoreBtn.hidden) { loadMoreBtn.textContent = 'Load more products'; loadMoreBtn.disabled = false; }
 
           reconcileMarketSnapshot(_snapshot).then(function (result) {
-            if (!result || !result.changed || seq !== _navSeq) return;
+            if (!result || seq !== _navSeq) return;
+            _memo.set('home', result.items || _cachedItems);
+            if (!result.changed) return;
             productsGrid.innerHTML = '';
-            _memo.set('home', result.items);
             result.items.forEach(function (item) { productsGrid.appendChild(renderProductCard(item)); });
             _recentOffset = result.items.length;
             loadMoreBtn.hidden = result.items.length < _RECENT_PAGE;
