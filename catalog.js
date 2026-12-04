@@ -2209,9 +2209,9 @@
         var slide = document.createElement('div');
         slide.className = 'cat-swipe-slide';
         var img = document.createElement('img');
-        img.src     = safeImgSrc(src);
-        img.alt     = p.name || '';
         img.loading = i === 0 && eagerPrimaryImage ? 'eager' : 'lazy';
+        img.alt     = p.name || '';
+        img.src     = safeImgSrc(src);
         slide.appendChild(img);
         track.appendChild(slide);
       });
@@ -2244,9 +2244,9 @@
     } else if (images.length === 1) {
       // Single image — tap opens lightbox
       var imgEl = document.createElement('img');
-      imgEl.src     = images[0];
-      imgEl.alt     = p.name || '';
       imgEl.loading = eagerPrimaryImage ? 'eager' : 'lazy';
+      imgEl.alt     = p.name || '';
+      imgEl.src     = images[0];
       imgEl.dataset.imgIndex = '0';
       imgEl.dataset.productId = p.id;
       thumb.appendChild(imgEl);
