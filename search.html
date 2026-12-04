@@ -1894,7 +1894,9 @@
           // reshuffle it on refresh/re-entry; doing so made an unchanged feed
           // visibly jump even though the freshness probe found no changes.
           var _cachedItems = _snapshot.items.slice();
-          _memo.set('home', _cachedItems);
+          // Do not mark this snapshot as a completed in-session memo until
+          // reconciliation resolves. If navigation interrupts the probe,
+          // returning to Home must retry/join freshness rather than trust it.
           productsGrid.innerHTML = '';
           _cachedItems.forEach(function (item) { productsGrid.appendChild(renderProductCard(item)); });
           _recentOffset = _cachedItems.length;
