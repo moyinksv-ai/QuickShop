@@ -765,6 +765,22 @@ test('marketplace product-card images use native lazy loading without changing t
 });
 
 
+test('Supabase Storage product images remain cache-first for offline reuse', () => {
+  const swSource = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  const imageStart = swSource.indexOf('/* 5. Product images — cache-first');
+  const imageEnd = swSource.indexOf('/* 6. App shell', imageStart);
+  const imageBlock = swSource.slice(imageStart, imageEnd);
+  assert.ok(imageStart >= 0 && imageEnd > imageStart, 'service-worker image handler must remain identifiable');
+  assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
+  assert.match(swSource, /var isSupabaseStorage = isSupabase && url\.includes\('\/storage\/v1\/object\/'\)/,
+    'Supabase Storage images must bypass the generic network-only API rule');
+  assert.match(imageBlock, /cache\.match\(request\)/);
+  assert.match(imageBlock, /fetch\(request\)/);
+  assert.match(imageBlock, /cache\.put\(request, response\.clone\(\)\)/);
+  assert.match(imageBlock, /statusText: 'Offline'/,
+    'an image not previously fetched should fail offline without changing the stored image URL');
+});
+
 test('storefront product cards defer offscreen images while keeping the first visible row responsive', () => {
   const buildStart = catalogSource.indexOf('function buildCard(p, index) {');
   const buildEnd = catalogSource.indexOf('/* ── 11. RENDER PRODUCT GRID', buildStart);
