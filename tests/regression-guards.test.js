@@ -713,8 +713,10 @@ test('storefront freshness uses cache metadata and incremental product fetches i
     'public storefront bootstrap and freshness paths must never fall back to the protected products table');
   assert.match(catalogSource, /return 'id, user_id, name, price, qty, category, image_url, image_url2, icon, description, updated_at'/,
     'changed-row projection must match the public view and exclude unavailable columns');
-  assert.match(catalogSource, /if \(!Array\.isArray\(cachedMeta\) \|\| cachedMeta\.length === 0\)/,
-    'bootstrap must seed freshness metadata without downloading the catalogue twice');
+  assert.match(catalogSource, /var hasBootstrapProducts = Array\.isArray\(allProducts\) && allProducts\.length > 0;/,
+    'only a non-empty full bootstrap catalogue may skip the first changed-ID fetch');
+  assert.match(catalogSource, /if \(\(!Array\.isArray\(cachedMeta\) \|\| cachedMeta\.length === 0\) && hasBootstrapProducts\)/,
+    'an empty cached catalogue must fetch products that appear after the cache was written');
   assert.match(catalogSource, /refreshCatalogIncrementally\(client, storeId, _catalogCacheInput/,
     'cached storefronts must use the incremental freshness path');
   const realtimeStart = catalogSource.indexOf("// ── Realtime subscription — live inventory updates ──");
@@ -731,6 +733,28 @@ test('storefront freshness uses cache metadata and incremental product fetches i
     'updated storefront state must be persisted back to the scoped cache');
 });
 
+
+test('stale storefront snapshots revalidate entitlement and metadata without refreshing cache age prematurely', () => {
+  assert.match(catalogSource, /CATALOG_CACHE_MAX_AGE = 30 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(catalogSource, /CATALOG_CACHE_REVALIDATE_AFTER = 30 \* 60 \* 1000/);
+  assert.match(catalogSource, /parsed\.isStale = cacheAge > CATALOG_CACHE_REVALIDATE_AFTER/);
+  assert.match(catalogSource, /async function fetchCatalogProfile\(client, storeId\)[\s\S]*?from\('public_catalog_profiles'\)[\s\S]*?subscription_expires[\s\S]*?\.maybeSingle\(\)/,
+    'expired snapshots must revalidate current public profile and entitlement fields');
+  const initStart = catalogSource.indexOf('async function initCatalog()');
+  const gateAt = catalogSource.indexOf('// ── SECURITY GATE', initStart);
+  const staleCheckAt = catalogSource.indexOf('if (_cachedCatalog.isStale)', initStart);
+  assert.ok(staleCheckAt > initStart && staleCheckAt < gateAt,
+    'stale cached profiles must be refreshed before the storefront entitlement gate');
+  assert.match(catalogSource, /else if \(navigator\.onLine !== false\)[\s\S]*?_cachedCatalog = null[\s\S]*?_rpcDone = false/,
+    'online profile-validation failure must use the authoritative bootstrap fallback');
+  assert.match(catalogSource, /if \(!_cachedCatalog\) \{\s*writeCatalogCache/,
+    'a cache hit must not refresh its age before freshness validation succeeds');
+  const freshnessStart = catalogSource.indexOf('async function refreshCatalogIncrementally');
+  const freshnessEnd = catalogSource.indexOf('/* ── PRODUCT DETAIL OVERLAY', freshnessStart);
+  const freshness = catalogSource.slice(freshnessStart, freshnessEnd);
+  assert.ok(freshness.indexOf('if (metaResult.error') < freshness.indexOf('writeCatalogCache('),
+    'cache validation time may advance only after the metadata request succeeds');
+});
 
 test('vendor sync coalesces rapid IndexedDB queue triggers and throttles automatic cloud pulls', () => {
   const idbSource = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
