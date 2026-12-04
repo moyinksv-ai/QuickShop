@@ -959,3 +959,39 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - A Realtime revision barrier aborts an in-flight metadata/changed-row reconciliation if any newer Realtime event arrives before it commits. This prevents stale fetch results from overwriting newer update/delete state.
 - Marketplace memo is populated only after the current route's persisted-snapshot reconciliation resolves. A navigation-interrupted probe must not leave an unverified first-page memo that skips freshness on return.
 - Permanent executable coverage: cached non-empty catalogue with empty metadata; changed price at unchanged quantity; Realtime deletion racing a changed-row fetch; independent profile-check age; marketplace memo deferred until reconciliation. Preserve the full existing test suite and no-undef lint.
+
+
+## 2026-12-04 — PR #20 release acceptance and production verification
+
+### Merged code and release identity
+- PR #20: https://github.com/moyinksv-ai/QuickShop/pull/20.
+- Source branch: fix/marketplace-snapshot-order-2026-12-04.
+- Exact tested PR head: ac327ced883f797b0e47b14edb2b29a37e733a07.
+- Squash merge commit on main: 40df1a3e25d2788cf19ec5d3cabf0565da711102.
+- Owner explicitly approved merge after Android preview acceptance.
+- PR-head regression workflow #957 (47298354472) completed successfully. Merge-commit push workflow #958 (47304458772) completed successfully.
+- Vercel production deployment dpl_CGukrDqp9tNA53Ga8UFkUza4sVY5 is READY and reports Git branch main with exact SHA 40df1a3e25d2788cf19ec5d3cabf0565da711102; production alias includes quickshopper.vercel.app.
+- Owner's Android report: “I have completed Android testing. Worked as expected as far as I know.” Treat this as owner-reported preview acceptance. The user did not provide per-case results, so do not claim each individual checklist item was explicitly verified. A separate post-deployment production-device smoke test is not recorded.
+
+### Required permanent automated invariants
+- Marketplace: when a valid persisted first-page snapshot has no changes, preserve exact item order; do not run randomized weighted shuffle again. Seed the in-session memo only after current-route reconciliation resolves; interrupted navigation/probe must not leave an unverified memo.
+- Storefront cache age: cache may be retained for up to 30 days, but product savedAt and profile/entitlement profileCheckedAt are independent. Metadata probes must not postpone profile revalidation. A cache hit/render alone must not advance freshness timestamps.
+- Storefront stale cache: after the 30-minute profile-check threshold, revalidate public profile/entitlement. If online profile validation fails, use the existing authoritative full-RPC fallback. If offline, retain usable local snapshot. Never silently discard offline catalogue data because metadata/profile request cannot complete.
+- Empty store: if a truly empty cached catalogue gains products, fetch the new IDs immediately. Only a true full bootstrap with complete in-memory product payload may seed fingerprints from server metadata without changed-row fetch.
+- Missing fingerprints: a non-empty cached catalogue with empty fingerprints must derive baseline from cached rows. Missing cached updated_at is treated as changed and must trigger a changed-ID fetch; do not bless stale rows using current server fingerprints.
+- Atomic incremental reconciliation: same-quantity price edits must still be detected; deleted/out-of-stock rows must be removed; changed rows are fetched by ID; failed metadata/changed-row requests must not advance cache timestamp or persist partial state.
+- Realtime race: if a newer Realtime event arrives while metadata or changed-row fetch is in flight, older reconciliation must abort rather than resurrect a deleted or stale product.
+- Images: only first four filtered storefront cards may eagerly load their primary image; all later primary images and every secondary image remain lazy. Set loading policy before assigning src. This changes loading timing only; do not resize/recompress/rewrite image assets.
+- Offline image contract: retain existing Supabase Storage cache-first service-worker path and namespace. Only images already fetched online are expected offline; unvisited lazy images are not expected to be cached. Do not pre-cache the full catalogue.
+- CSP: keep exact inline-script hash synchronized with router script in search.html.
+
+### Owner acceptance and evidence boundary
+- Owner approved merge after completing Android preview testing and reporting it worked as expected. This is the release acceptance record, not a claim that every detailed scenario was separately reported.
+- Automated regression coverage and CI passed on exact PR head; merge commit push workflow also passed.
+- Vercel production deployment is READY for exact merge SHA. READY plus commit identity proves deployment built/assigned, not that every live production interaction was smoke-tested.
+- Do not claim measured egress savings from this release. The change is designed to avoid unchanged full-catalogue refetches and offscreen image downloads, but no matched before/after billing or request-byte study is recorded here.
+
+### Independent Claude review — pending
+- Required target: deployed main commit 40df1a3e25d2788cf19ec5d3cabf0565da711102, not merely PR branch history.
+- Claude must independently inspect actual mainline source and tests for every invariant above, verify no PR-only changes were omitted by squash merge, and identify concrete defects, missing regression cases, or operational risks.
+- Record Claude's model/session date, exact SHA reviewed, files/tests inspected, findings with severity and evidence, and disposition. Do not write “approved/clean” until an actual review result is received.
