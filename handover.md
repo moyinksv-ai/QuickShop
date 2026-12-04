@@ -1263,3 +1263,13 @@ No Supabase schema, RLS, RPC, Storage object, vendor data, IndexedDB, or product
 ### CI harness correction — 2026-12-04
 - First execution of the new VM harness (run #919) passed 115 tests and failed two assertions because deepStrictEqual compares VM-created arrays with realm-specific prototypes. The application behavior was correct; the harness assertions were changed to compare serialized values.
 - Rerun #925 passed all 117 tests and no-undef lint on exact head `d60e31103dbfff123c7ff3083330b18c0da417ab`. Preview `dpl_7r5X9igHHLD5x4Aj2HL9s6ArB1KY` is READY for this exact code/test commit.
+
+
+## 2026-12-04 — PR #20 cache correctness hardening
+
+- Independent review confirmed that a non-empty cached catalogue with empty fingerprints could be mistaken for a fresh full bootstrap. The reconciliation path now receives an explicit bootstrap flag. Only a genuine full bootstrap seeds fingerprints from the server without fetching; a cache hit derives its baseline from cached product timestamps and forces rows with missing cached timestamps through the changed-ID fetch.
+- Product snapshot age and entitlement revalidation age are now separate. savedAt advances after successful product reconciliation; profileCheckedAt advances only after a successful profile check (or fresh authoritative bootstrap). Legacy cache entries without profileCheckedAt use their prior savedAt as the initial check time.
+- Realtime events increment a catalogue revision. A metadata/changed-row reconciliation that overlaps a newer Realtime event aborts before writing its older snapshot, preventing a fetched pre-delete row from resurrecting a deleted product.
+- Marketplace first-page memoization is deferred until the persisted snapshot's reconciliation resolves for the active navigation. If product-detail navigation interrupts the probe, returning Home cannot treat the unverified snapshot as a completed in-session memo; overlapping navigation can join the shared reconciliation promise.
+- New executable tests cover cached non-empty/empty-fingerprint recovery, price edits with unchanged quantity, Realtime delete during an in-flight fetch, and independent profile-check timestamps. A marketplace regression guard verifies deferred memo seeding.
+- No Supabase schema/RPC/RLS, vendor data, IndexedDB, Storage objects, or service-worker code/cache namespace was changed. Android acceptance and exact latest Vercel preview verification remain release gates.
