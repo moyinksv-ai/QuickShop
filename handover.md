@@ -3,8 +3,7 @@
 **Repository:** `moyinksv-ai/QuickShop`  
 **Active working branch:** none for PR #20; PR #20 merged and released to production. Next engineer: start from current main, inspect the independent Claude review outcome, then continue only from evidence-backed findings.  
 **Production code deployed:** commit `40df1a3e25d2788cf19ec5d3cabf0565da711102`; documentation-only follow-up commits are on main after this release. Vercel production deployment `dpl_CGukrDqp9tNA53Ga8UFkUza4sVY5` is READY for this exact SHA.  
-**Release rule:** PR #20 merge and production release were explicitly approved by the owner. Future merges/deployments still require explicit approval.
-**Release rule:** No merge to `main`, production deployment, schema change, or destructive data operation without explicit user approval.
+**Release rule:** PR #20 merge and production release were explicitly approved by the owner. All future merges/deployments, schema changes, and destructive data operations still require explicit user approval.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
