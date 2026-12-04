@@ -992,6 +992,8 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Do not claim measured egress savings from this release. The change is designed to avoid unchanged full-catalogue refetches and offscreen image downloads, but no matched before/after billing or request-byte study is recorded here.
 
 ### Independent Claude review — pending
+- A Claude Sonnet 5.5 review submission was attempted through the connected Vercel AI Gateway, but the request was rejected with HTTP 403 because the team has not configured a credit card for AI Gateway usage. No Claude analysis was received; do not treat this attempt as a review.
+- A complete handoff prompt is committed at CLAUDE_REVIEW_PR20.md. Run it with Claude Code or another Claude environment that has repository access, then append the actual review outcome here.
 - Required target: deployed main commit 40df1a3e25d2788cf19ec5d3cabf0565da711102, not merely PR branch history.
 - Claude must independently inspect actual mainline source and tests for every invariant above, verify no PR-only changes were omitted by squash merge, and identify concrete defects, missing regression cases, or operational risks.
 - Record Claude's model/session date, exact SHA reviewed, files/tests inspected, findings with severity and evidence, and disposition. Do not write “approved/clean” until an actual review result is received.
