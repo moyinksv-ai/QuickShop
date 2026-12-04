@@ -1,7 +1,7 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-04  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** `fix/marketplace-snapshot-order-2026-12-04` (draft PR #20; stable marketplace snapshot order + limited eager storefront images; preview/CI verification in progress; Android acceptance pending)  
+**Active working branch:** `fix/marketplace-snapshot-order-2026-12-04` (draft PR #20; stable marketplace snapshot order + limited eager storefront images; latest preview READY and CI test/lint steps passed; Android acceptance pending)  
 **Production baseline:** `main` at `0e39122e53a14afef7fe35da566582d97dbb3cbf` (PR #19 merge; production deployment READY)  
 **Release rule:** No merge to `main`, production deployment, schema change, or destructive data operation without explicit user approval.
 
@@ -27,14 +27,14 @@
 
 ## 0. Immediate priorities (in order)
 
-1. **PR #20 — marketplace snapshot ordering correction.** Draft PR: https://github.com/moyinksv-ai/QuickShop/pull/20. Branch `fix/marketplace-snapshot-order-2026-12-04`, head `9edd0e07c70b2f9789c81d7effea84b0e629b472`, based directly on production `main` at `0e39122e53a14afef7fe35da566582d97dbb3cbf`. CI run #890 passed; Vercel preview `dpl_J7EYckukZFjx7KmBF8x55pewWGeR` is READY at https://quickshopper-16smaik7o-moyinks-projects-5a3815db.vercel.app. User Android refresh/re-entry acceptance is pending. Keep draft/unmerged until that check and explicit approval.
+1. **PR #20 — catalogue browsing stability and image-load control.** Draft PR: https://github.com/moyinksv-ai/QuickShop/pull/20. Branch `fix/marketplace-snapshot-order-2026-12-04`, latest head `fed4a86c03eb64d8017b3aa5d28009c442a1f2b7`, based directly on production `main` at `0e39122e53a14afef7fe35da566582d97dbb3cbf`. Latest Vercel preview `dpl_HYoggQQvS1gFx1dGrUaKMvrCvuHV` is READY at https://quickshopper-5s089oiyw-moyinks-projects-5a3815db.vercel.app. CI run #902 has completed the regression tests and `no-undef` lint steps successfully and is finalizing. Android acceptance is pending: verify marketplace order remains unchanged on refresh/detail return when no data changes; verify storefront first four product cards load promptly, offscreen images load as the buyer scrolls, and already-fetched images remain available offline. Keep draft/unmerged until these checks and explicit approval.
 2. **PWA update lifecycle — accepted.** The user physically tested the installed PWA update and confirmed it worked as expected. Close this verification gate; do not reopen or redesign the current `sw.js` update flow absent a new failure. Production SW shell cache is `qs-v2.1.13`; image and marketplace cache namespaces remain unchanged.
-3. **Continue Supabase egress/catalogue investigation from the 2026-12-04 read-only baseline** in the dated section near the end of this file. Main findings: storefront cache expiry at 30 minutes forces a full `qs_get_store` product payload; warm storefront visits still fetch compact product metadata; vendor sync still performs a full `get_my_products` pull on each actual sync; public image objects remain the largest measurable response-byte category. Do not claim savings from unmatched activity windows.
+3. **Continue Supabase egress/catalogue investigation from the 2026-12-04 read-only baseline** in the dated section near the end of this file. Main findings: public image responses dominate measurable response bytes; storefront cache expiry at 30 minutes can trigger a full `qs_get_store` product payload; vendor sync pulls all product rows per actual sync but database-side payload estimates are relatively small. Do not claim savings from unmatched activity windows.
 4. **Production baseline and fixed work.** Main is `0e39122e53a14afef7fe35da566582d97dbb3cbf`; PR #19 sale/restock queue correction is merged and the user's four-action preview acceptance passed. Exact production deployment is READY for that SHA. Do not reopen PR #8, PR #19, product upsert/stock SQL, or PWA work without new evidence.
 5. **Release boundary.** No production merge/deploy, Supabase schema/RLS/RPC/Storage change, vendor-data mutation, IndexedDB clearing, or historical transaction replay without explicit user approval. Preview uses production Supabase, so use only the designated test vendor/test products.
 
 Protect existing vendor data and operational workflows above shipping speed. Re-fetch the exact branch head, CI result, preview deployment and diff before any release action. Passing source tests or a READY deployment is not a substitute for the required Android test.
- 
+
 ## 1. Product, workflow and non-negotiable engineering rules
 
 QuickShop is an active vendor/buyer marketplace PWA built with GitHub, Vercel previews and Supabase. The user is building it as a serious income-generating product. They prefer a professional, modern, restrained product experience—not a wholesale redesign when asking for operational improvements.
