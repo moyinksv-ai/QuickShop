@@ -765,6 +765,24 @@ test('marketplace product-card images use native lazy loading without changing t
 });
 
 
+test('storefront product cards defer offscreen images while keeping the first visible row responsive', () => {
+  const buildStart = catalogSource.indexOf('function buildCard(p, index) {');
+  const buildEnd = catalogSource.indexOf('/* ── 11. RENDER PRODUCT GRID', buildStart);
+  const build = catalogSource.slice(buildStart, buildEnd);
+  assert.ok(buildStart >= 0 && buildEnd > buildStart, 'storefront product-card renderer must remain identifiable');
+  assert.match(build, /var eagerPrimaryImage = typeof index === 'number' && index < 4;/,
+    'only the first four product cards may eagerly load a primary image');
+  assert.match(build, /img\.loading = i === 0 && eagerPrimaryImage \? 'eager' : 'lazy';/,
+    'secondary images and offscreen dual-image primaries must remain lazy');
+  assert.match(build, /imgEl\.loading = eagerPrimaryImage \? 'eager' : 'lazy';/,
+    'single-image products must use the same first-four loading policy');
+  const gridStart = catalogSource.indexOf('function renderGrid() {');
+  const gridEnd = catalogSource.indexOf('/* ── 12. CART UI', gridStart);
+  const grid = catalogSource.slice(gridStart, gridEnd);
+  assert.match(grid, /filtered\.forEach\(function \(p, index\) \{\s*grid\.appendChild\(buildCard\(p, index\)\);\s*\}\);/,
+    'the grid must pass the visible product position into the card renderer');
+});
+
 test('marketplace refresh reuses a persisted first-page snapshot and probes freshness before full payload', () => {
   assert.match(marketHtml, /MARKET_CACHE_PREFIX = 'qs_market_snapshot_v1:'/);
   assert.match(marketHtml, /function readMarketSnapshot()/);
