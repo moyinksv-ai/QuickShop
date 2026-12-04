@@ -12,6 +12,10 @@ const start = source.indexOf('async function refreshCatalogIncrementally(');
 const end = source.indexOf('/* ── PRODUCT DETAIL OVERLAY', start);
 assert.ok(start >= 0 && end > start, 'storefront freshness function must be extractable for its behavior harness');
 const functionSource = source.slice(start, end);
+const cacheStart = source.indexOf('var CATALOG_CACHE_PREFIX');
+const cacheEnd = source.indexOf('function catalogProductSelect', cacheStart);
+assert.ok(cacheStart >= 0 && cacheEnd > cacheStart, 'storefront cache helpers must be extractable');
+const cacheSource = source.slice(cacheStart, cacheEnd);
 
 function product(id, updatedAt, qty) {
   return {
@@ -36,6 +40,7 @@ function makeHarness(options) {
   const renders = [];
   const context = {
     allProducts: (opts.products || []).slice(),
+    _catalogRealtimeRevision: 0,
     IS_PROD: true,
     console: { warn() {} },
     localStorage: {
@@ -75,14 +80,16 @@ function makeHarness(options) {
     writes,
     fetchCalls,
     renders,
-    run(cachedMeta) {
+    run(cachedMeta, isBootstrap) {
       return context.refreshCatalogIncrementally(
         {},
         'vendor-test',
         'qs_catalog_cache_v1:vendor-test',
         cachedMeta,
         { id: 'vendor-test' },
-        'Test Store'
+        'Test Store',
+        Boolean(isBootstrap),
+        Date.now()
       );
     }
   };
@@ -113,7 +120,7 @@ test('a non-empty full bootstrap catalogue seeds fingerprints without fetching t
     metaRows: [{ id: existing.id, updated_at: existing.updated_at, qty: existing.qty }]
   });
 
-  const result = await h.run([]);
+  const result = await h.run([], true);
 
   assert.equal(result.ok, true);
   assert.equal(result.changed, false);
@@ -175,4 +182,123 @@ test('a failed changed-product fetch does not persist incomplete reconciliation'
   assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['new-product']]));
   assert.equal(h.context.allProducts.length, 1);
   assert.equal(h.writes.length, 0);
+});
+
+
+test('a cached non-empty catalogue with empty fingerprints fetches a changed product', async () => {
+  const cached = product('cached-product', '2026-12-04T06:00:00.000Z', 2);
+  cached.price = 100;
+  const current = product('cached-product', '2026-12-04T07:00:00.000Z', 2);
+  current.price = 175;
+  const h = makeHarness({
+    products: [cached],
+    metaRows: [{ id: current.id, updated_at: current.updated_at, qty: current.qty }],
+    fetchedRows: [current]
+  });
+
+  const result = await h.run([], false);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['cached-product']]));
+  assert.equal(h.context.allProducts[0].price, 175);
+  assert.equal(h.writes.length, 1);
+});
+
+test('a price edit at unchanged quantity is detected by updated_at', async () => {
+  const cached = product('price-edit', '2026-12-04T06:00:00.000Z', 5);
+  cached.price = 250;
+  const current = product('price-edit', '2026-12-04T07:00:00.000Z', 5);
+  current.price = 300;
+  const h = makeHarness({
+    products: [cached],
+    metaRows: [{ id: current.id, updated_at: current.updated_at, qty: current.qty }],
+    fetchedRows: [current]
+  });
+
+  const result = await h.run([{
+    id: cached.id,
+    updatedAt: cached.updated_at,
+    qty: cached.qty
+  }], false);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['price-edit']]));
+  assert.equal(h.context.allProducts[0].price, 300);
+});
+
+test('a realtime deletion interrupts an in-flight changed-row fetch without resurrecting the row', async () => {
+  const cached = product('deleted-during-fetch', '2026-12-04T06:00:00.000Z', 2);
+  const staleFetchedRow = product('deleted-during-fetch', '2026-12-04T07:00:00.000Z', 2);
+  const h = makeHarness({
+    products: [cached],
+    metaRows: [{ id: cached.id, updated_at: staleFetchedRow.updated_at, qty: staleFetchedRow.qty }],
+    fetchedRows: [staleFetchedRow]
+  });
+
+  h.context.fetchCatalogProductsByIds = async (_client, _storeId, ids) => {
+    h.fetchCalls.push(ids.slice());
+    // Simulate the synchronous part of the Realtime DELETE handler while the
+    // earlier PostgREST request is still in flight.
+    h.context.allProducts = [];
+    h.context._catalogRealtimeRevision += 1;
+    h.context.writeCatalogCache(
+      'qs_catalog_cache_v1:vendor-test',
+      'vendor-test',
+      { id: 'vendor-test' },
+      [],
+      [],
+      Date.now()
+    );
+    return { data: [staleFetchedRow], error: null };
+  };
+
+  const result = await h.run([{
+    id: cached.id,
+    updatedAt: cached.updated_at,
+    qty: cached.qty
+  }], false);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.interrupted, true);
+  assert.equal(h.context.allProducts.length, 0);
+  assert.equal(h.writes.length, 1, 'only the realtime handler cache write should remain');
+});
+
+test('profile revalidation age is independent of successful product-cache writes', () => {
+  const now = Date.now();
+  const store = new Map();
+  const context = {
+    Date: { now: () => now },
+    localStorage: {
+      getItem(key) { return store.get(key) || null; },
+      setItem(key, value) { store.set(key, value); }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(cacheSource, context, { filename: 'storefront-cache-helpers.js' });
+
+  const key = context.catalogCacheKey('vendor-test');
+  store.set(key, JSON.stringify({
+    version: 1,
+    savedAt: now - 60 * 60 * 1000,
+    profileCheckedAt: now - 10 * 60 * 1000,
+    storeId: 'vendor-test',
+    profile: { id: 'vendor-test' },
+    products: [],
+    meta: []
+  }));
+
+  const recentlyChecked = context.readCatalogCache('vendor-test');
+  assert.equal(recentlyChecked.isStale, false);
+
+  context.writeCatalogCache('vendor-test', 'vendor-test', { id: 'vendor-test' }, [], []);
+  const written = JSON.parse(store.get(key));
+  assert.equal(written.profileCheckedAt, now - 10 * 60 * 1000);
+  assert.ok(written.savedAt >= now - 1000);
+
+  written.profileCheckedAt = now - 31 * 60 * 1000;
+  store.set(key, JSON.stringify(written));
+  assert.equal(context.readCatalogCache('vendor-test').isStale, true);
 });
