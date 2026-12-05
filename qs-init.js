@@ -477,8 +477,5 @@
 
   // Mark the static loader as complete only after its guarded setup succeeds.
   window.__QS_INIT_READY = true;
-  if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
-    window.QSBootRecovery.hide();
-  }
 
 })();
