@@ -1881,6 +1881,8 @@ function handleTouchEnd() {
   }
 
   async function handleAuthUser(user) {
+    const startupLoading = $('qs-startup-loading');
+    if (startupLoading) startupLoading.remove();
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
       window.QSBootRecovery.hide();
     }
@@ -2069,6 +2071,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
   }
 
   function handleAuthLogout(options = {}) {
+    const startupLoading = $('qs-startup-loading');
+    if (startupLoading) startupLoading.remove();
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
       window.QSBootRecovery.hide();
     }
