@@ -95,7 +95,7 @@ test('navigation helper uses cached HTML for server errors and stalled requests'
   const cachedResponse = new Response('<h1>cached shell</h1>', { status: 200 });
   const caches = {
     open: async () => ({ put: async () => {} }),
-    match: async () => cachedResponse
+    match: async () => new Response('<h1>cached shell</h1>', { status: 200 })
   };
   const serverError = await boot.fetchNavigationResponse('/search.html', {
     fetch: async () => new Response('server error', { status: 503 }),
