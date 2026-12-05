@@ -129,6 +129,8 @@ test('auth listener is installed before bounded getSession and timeout is not tr
   assert.match(appSource, /settleWithin\(getSessionPromise, 8000\)/);
   assert.match(appSource, /auth listener remains active/);
   assert.match(appSource, /canUseOfflineSession\(localStorage, navigator\.onLine\)/);
+  assert.match(appSource, /currentUser = \{[\s\S]{0,100}id: cached\.id/);
+  assert.match(appSource, /setSupabaseUser\(currentUser\)/);
 });
 
 test('auth-pending pages show a first-paint loading surface before JavaScript recovery', () => {
