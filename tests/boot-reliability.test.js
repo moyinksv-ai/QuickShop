@@ -1,0 +1,160 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const boot = require('../boot-recovery.js');
+
+const root = path.resolve(__dirname, '..');
+const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const initSource = fs.readFileSync(path.join(root, 'qs-init.js'), 'utf8');
+const swSource = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+
+function memoryStorage(values) {
+  return { getItem: key => Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null };
+}
+
+test('auth startup timeout is distinguishable from a resolved empty session', async () => {
+  const resolved = await boot.settleWithin(Promise.resolve({ data: { session: null } }), 100);
+  assert.equal(resolved.status, 'resolved');
+  assert.equal(resolved.value.data.session, null);
+
+  const rejected = await boot.settleWithin(Promise.reject(new Error('offline')), 100);
+  assert.equal(rejected.status, 'rejected');
+  assert.match(rejected.error.message, /offline/);
+
+  const pending = new Promise(() => {});
+  const timedOut = await boot.settleWithin(pending, 5);
+  assert.equal(timedOut.status, 'timeout');
+});
+
+test('offline app fallback requires offline state and an exact cached user identity match', () => {
+  const valid = memoryStorage({
+    qs_session_active: 'true',
+    qs_last_user_id: 'vendor-1',
+    qs_user_cache: JSON.stringify({ id: 'vendor-1', email: 'vendor@example.test' })
+  });
+  assert.equal(boot.canUseOfflineSession(valid, false), true);
+  assert.equal(boot.canUseOfflineSession(valid, true), false);
+
+  const mismatch = memoryStorage({
+    qs_session_active: 'true',
+    qs_last_user_id: 'vendor-1',
+    qs_user_cache: JSON.stringify({ id: 'vendor-2' })
+  });
+  assert.equal(boot.canUseOfflineSession(mismatch, false), false);
+  assert.equal(boot.canUseOfflineSession(memoryStorage({ qs_session_active: 'true' }), false), false);
+});
+
+test('script load failure and script timeout invoke recovery exactly once', async () => {
+  const listeners = {};
+  const script = {
+    addEventListener: (name, callback) => { listeners[name] = callback; },
+    removeEventListener: name => { delete listeners[name]; }
+  };
+  const failures = [];
+  boot.watchScript(script, reason => failures.push(reason), 5);
+  listeners.error();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(failures, ['network error']);
+
+  const timedListeners = {};
+  const slowScript = {
+    addEventListener: (name, callback) => { timedListeners[name] = callback; },
+    removeEventListener: name => { delete timedListeners[name]; }
+  };
+  const timeouts = [];
+  boot.watchScript(slowScript, reason => timeouts.push(reason), 5);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(timeouts, ['timeout']);
+});
+
+test('navigation helper caches successful HTML and returns the network response', async () => {
+  let cachedPut = false;
+  const networkResponse = new Response('<h1>fresh</h1>', { status: 200 });
+  const caches = {
+    open: async () => ({ put: async () => { cachedPut = true; } }),
+    match: async () => null
+  };
+  const response = await boot.fetchNavigationResponse('/search.html', {
+    fetch: async () => networkResponse,
+    caches,
+    cacheName: 'qs-test',
+    timeoutMs: 50,
+    AbortController,
+    Response
+  });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '<h1>fresh</h1>');
+  assert.equal(cachedPut, true);
+});
+
+test('navigation helper uses cached HTML for server errors and stalled requests', async () => {
+  const cachedResponse = new Response('<h1>cached shell</h1>', { status: 200 });
+  const caches = {
+    open: async () => ({ put: async () => {} }),
+    match: async () => new Response('<h1>cached shell</h1>', { status: 200 })
+  };
+  const serverError = await boot.fetchNavigationResponse('/search.html', {
+    fetch: async () => new Response('server error', { status: 503 }),
+    caches, cacheName: 'qs-test', timeoutMs: 50, AbortController, Response
+  });
+  assert.equal(await serverError.text(), '<h1>cached shell</h1>');
+
+  const stalled = await boot.fetchNavigationResponse('/search.html', {
+    fetch: (_request, init) => new Promise((resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new Error('aborted')));
+    }),
+    caches, cacheName: 'qs-test', timeoutMs: 5, AbortController, Response
+  });
+  assert.equal(await stalled.text(), '<h1>cached shell</h1>');
+});
+
+test('navigation helper returns an explicit 503 when no cached shell exists', async () => {
+  const response = await boot.fetchNavigationResponse('/search.html', {
+    fetch: () => Promise.reject(new Error('offline')),
+    caches: { match: async () => null },
+    cacheName: 'qs-test', timeoutMs: 50, AbortController, Response
+  });
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /temporarily unavailable/);
+});
+
+test('auth listener is installed before bounded getSession and timeout is not treated as sign-out', () => {
+  const listenerPosition = appSource.indexOf('supabase.auth.onAuthStateChange((event, session) =>');
+  const sessionPosition = appSource.indexOf('supabase.auth.getSession()');
+  assert.ok(listenerPosition >= 0 && sessionPosition > listenerPosition);
+  assert.match(appSource, /settleWithin\(getSessionPromise, 8000\)/);
+  assert.match(appSource, /auth listener remains active/);
+  assert.match(appSource, /canUseOfflineSession\(localStorage, navigator\.onLine\)/);
+  assert.match(appSource, /currentUser = \{[\s\S]{0,100}id: cached\.id/);
+  assert.match(appSource, /setSupabaseUser\(currentUser\)/);
+});
+
+test('auth-pending pages show a first-paint loading surface before JavaScript recovery', () => {
+  assert.match(indexSource, /id="qs-startup-loading"/);
+  assert.match(indexSource, /body\.qs-auth-pending #qs-startup-loading/);
+  assert.match(appSource, /startupLoading\.remove\(\)/);
+  assert.equal(typeof boot.settleWithin, 'function');
+});
+
+test('static and dynamically loaded scripts have bounded recovery paths', () => {
+  assert.match(indexSource, /boot-recovery\.js/);
+  assert.match(initSource, /QSBootRecovery\.watchScript/);
+  assert.match(initSource, /window\.__QS_INIT_READY = true/);
+  assert.equal(typeof boot.fetchNavigationResponse, 'function');
+});
+
+test('navigation service worker uses bounded, tested fallback without changing cache namespace', () => {
+  assert.match(swSource, /importScripts\('boot-recovery\.js'\)/);
+  assert.match(swSource, /fetchNavigationResponse\(request/);
+  assert.match(swSource, /timeoutMs: 8000/);
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.13'/);
+});
+
+test('reduced-motion marketplace navigation bypasses the fade delay', () => {
+  assert.match(initSource, /prefers-reduced-motion: reduce/);
+  assert.match(initSource, /event\.stopImmediatePropagation\(\)/);
+});

@@ -1041,6 +1041,10 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
     const self = {
       location: { origin },
       addEventListener: (type, handler) => { handlers[type] = handler; },
+      importScripts: (scriptPath) => {
+        assert.equal(scriptPath, 'boot-recovery.js');
+        self.QSBootRecovery = require('../boot-recovery.js');
+      },
       skipWaiting: async () => { skipWaitingCalled = true; },
       clients: { claim: async () => {} }
     };
@@ -1054,7 +1058,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       requests.push(url);
       if (url === failUrl) return new Response('unavailable', { status: 503 });
       if (url === origin + '/') {
-        return new Response('<link rel="stylesheet" href="/styless.css"><script src="/qs-init.js"></script>', { status: 200 });
+        return new Response('<link rel="stylesheet" href="/styless.css"><script src="/boot-recovery.js"></script><script src="/qs-init.js"></script>', { status: 200 });
       }
       if (url === origin + '/search.html') {
         return new Response('<script src="/search.js"></script>', { status: 200 });
@@ -1090,7 +1094,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
   assert.ok(puts.includes(origin + '/'));
   assert.ok(puts.includes(origin + '/index.html'));
   assert.ok(puts.includes(origin + '/search.html'));
-  for (const asset of ['qs-init.js', 'styless.css', 'search.js', 'catalog.js', 'indexeddb_sync.js', 'share-catalog.js', 'appss.js', 'canonical.js', 'inventory.js']) {
+  for (const asset of ['boot-recovery.js', 'qs-init.js', 'styless.css', 'search.js', 'catalog.js', 'indexeddb_sync.js', 'share-catalog.js', 'appss.js', 'canonical.js', 'inventory.js']) {
     assert.ok(puts.includes(origin + '/' + asset), 'refreshed app shell must include ' + asset);
   }
   assert.ok(requests.indexOf(origin + '/appss.js') >= 0);

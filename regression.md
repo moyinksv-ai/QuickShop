@@ -1023,3 +1023,16 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Claude says earlier C1–C3 issues are fixed. It found corrupt/zero/future `savedAt`, legacy cache and clock-skew handling sound; failed requests do not advance cache; same-quantity price edits, deletions and first-product bootstrap work; product probes/Realtime do not renew profile clock; first-four primary eager/later and secondary lazy image policy is correct; `loading` precedes `src`; CSP hashes allow both inline scripts; marketplace ordering stable and memo deferred until reconciliation resolves for active navigation.
 - No critical issue; no rollback recommended. F1 and F2 should be investigated first in a focused follow-up. F3 is a policy/UX tradeoff. F4 cleanup and pre-existing image sanitizer issue are lower priority/separate. No application fix has yet been made or authorized by this report. No measured Supabase egress savings were proven.
 - Preserve the original review brief at `CLAUDE_REVIEW_PR20.md` for reproducibility; this section records the actual result supplied by the owner.
+
+
+## 2026-12-05 — startup and navigation reliability
+
+- [ ] A delayed or never-settling `getSession()` cannot keep the document blank indefinitely.
+- [ ] Auth listener registration occurs before the initial session read and survives rejected/timed-out reads.
+- [ ] A timeout is not interpreted as sign-out; online unresolved auth never exposes the vendor app.
+- [ ] Offline vendor access requires `qs_session_active`, a non-empty `qs_last_user_id`, and an exact matching `qs_user_cache.id`, while `navigator.onLine === false`.
+- [ ] Dynamic script network errors and timeouts display a recovery surface on app and storefront routes.
+- [ ] Service-worker navigation requests are bounded to 8 seconds, use cached HTML on network failure/5xx, and return an explicit 503 when no shell exists.
+- [ ] Successful navigation HTML remains cached in the existing cache namespace; image/API cache policies are unchanged.
+- [ ] Reduced-motion users navigate without waiting for the landing fade delay.
+- [ ] Verify Android Back → landing → cold refresh, PWA cold start, auth delayed/rejected/late success, offline vendor launch, storefront script failure, and stalled navigation on the preview deployment.

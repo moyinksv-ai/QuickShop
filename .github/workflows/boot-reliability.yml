@@ -1,0 +1,38 @@
+name: Boot and navigation reliability
+on:
+  push:
+    branches:
+      - fix/boot-navigation-reliability-2026-12-05
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'appss.js'
+      - 'index.html'
+      - 'qs-init.js'
+      - 'sw.js'
+      - 'boot-recovery.js'
+      - 'tests/**'
+      - '.github/workflows/boot-reliability.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax checks
+        run: |
+          node --check appss.js
+          node --check qs-init.js
+          node --check sw.js
+          node --check boot-recovery.js
+      - name: Boot and existing regression tests
+        run: node --test tests/boot-reliability.test.js tests/regression-guards.test.js
