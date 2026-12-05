@@ -1041,6 +1041,10 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
     const self = {
       location: { origin },
       addEventListener: (type, handler) => { handlers[type] = handler; },
+      importScripts: (scriptPath) => {
+        assert.equal(scriptPath, 'boot-recovery.js');
+        self.QSBootRecovery = require('../boot-recovery.js');
+      },
       skipWaiting: async () => { skipWaitingCalled = true; },
       clients: { claim: async () => {} }
     };
@@ -1062,11 +1066,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       return new Response('asset', { status: 200 });
     };
     vm.runInNewContext(swSource, {
-      self, caches, fetch: fakeFetch, URL, Request, Response, Promise, Set, console,
-      importScripts: (scriptPath) => {
-        assert.equal(scriptPath, 'boot-recovery.js');
-        self.QSBootRecovery = require('../boot-recovery.js');
-      }
+      self, caches, fetch: fakeFetch, URL, Request, Response, Promise, Set, console
     });
     let waitForInstall;
     cacheEntries = entries;
