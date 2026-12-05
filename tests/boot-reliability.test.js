@@ -135,7 +135,7 @@ test('auth-pending pages show a first-paint loading surface before JavaScript re
   assert.match(indexSource, /id="qs-startup-loading"/);
   assert.match(indexSource, /body\.qs-auth-pending #qs-startup-loading/);
   assert.match(appSource, /startupLoading\.remove\(\)/);
-  assert.match(boot.toString(), /function/);
+  assert.equal(typeof boot.settleWithin, 'function');
 });
 
 test('static and dynamically loaded scripts have bounded recovery paths', () => {
