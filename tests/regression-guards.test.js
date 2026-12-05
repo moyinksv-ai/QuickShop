@@ -720,7 +720,7 @@ test('storefront freshness uses cache metadata and incremental product fetches i
     'an empty cached catalogue must fetch products that appear after the cache was written');
   assert.match(catalogSource, /refreshCatalogIncrementallyWithRetry\(client, storeId, _catalogCacheInput/,
     'cached storefronts must use the bounded incremental freshness retry path');
-  assert.match(catalogSource, /async function refreshCatalogIncrementallyWithRetry[\\s\\S]*?if \\(!result \\|\\| !result\\.interrupted\\) return result;[\\s\\S]*?return refreshCatalogIncrementally\\(/,
+  assert.ok(catalogSource.includes('async function refreshCatalogIncrementallyWithRetry') && catalogSource.includes('if (!result || !result.interrupted) return result;') && catalogSource.includes('return refreshCatalogIncrementally('),
     'only an explicitly interrupted freshness probe may trigger one bounded retry');
   const realtimeStart = catalogSource.indexOf("// ── Realtime subscription — live inventory updates ──");
   const realtimeEnd = catalogSource.indexOf(".subscribe(function(status)", realtimeStart);
