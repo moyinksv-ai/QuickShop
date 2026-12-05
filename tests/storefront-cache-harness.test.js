@@ -42,6 +42,7 @@ function makeHarness(options) {
     allProducts: (opts.products || []).slice(),
     _catalogRealtimeRevision: 0,
     IS_PROD: true,
+    setTimeout,
     console: { warn() {} },
     localStorage: {
       getItem() {
@@ -82,6 +83,18 @@ function makeHarness(options) {
     renders,
     run(cachedMeta, isBootstrap) {
       return context.refreshCatalogIncrementally(
+        {},
+        'vendor-test',
+        'qs_catalog_cache_v1:vendor-test',
+        cachedMeta,
+        { id: 'vendor-test' },
+        'Test Store',
+        Boolean(isBootstrap),
+        Date.now()
+      );
+    },
+    runWithRetry(cachedMeta, isBootstrap) {
+      return context.refreshCatalogIncrementallyWithRetry(
         {},
         'vendor-test',
         'qs_catalog_cache_v1:vendor-test',
@@ -329,4 +342,98 @@ test('profile revalidation age is independent of successful product-cache writes
   assert.equal(recovered.profileCheckedAt, now - 60 * 60 * 1000,
     'an invalid profile timestamp must fall back to the old snapshot time, not now');
   assert.equal(context.readCatalogCache('vendor-test').isStale, true);
+});
+
+
+test('a page-entry metadata interruption retries once against the latest Realtime baseline', async () => {
+  const cached = product('realtime-added', '2026-12-04T06:00:00.000Z', 2);
+  const current = product('realtime-added', '2026-12-04T07:00:00.000Z', 2);
+  const metaRows = [{ id: current.id, updated_at: current.updated_at, qty: current.qty }];
+  const h = makeHarness({
+    products: [cached],
+    metaRows,
+    fetchedRows: [current]
+  });
+  let metaCalls = 0;
+  h.context.fetchCatalogProductMeta = async () => {
+    metaCalls += 1;
+    if (metaCalls === 1) h.context._catalogRealtimeRevision += 1;
+    return { data: metaRows, error: null };
+  };
+
+  const result = await h.runWithRetry([{
+    id: cached.id,
+    updatedAt: cached.updated_at,
+    qty: cached.qty
+  }], false);
+
+  assert.equal(metaCalls, 2, 'one interrupted probe must cause exactly one retry');
+  assert.equal(result.ok, true);
+  assert.equal(result.changed, true);
+  assert.equal(JSON.stringify(h.fetchCalls), JSON.stringify([['realtime-added']]));
+  assert.equal(h.context.allProducts[0].updated_at, current.updated_at);
+  assert.equal(h.writes.length, 1);
+});
+
+test('a changed-row interruption retries after Realtime deletion without resurrecting the deleted product', async () => {
+  const cached = product('deleted-during-retry', '2026-12-04T06:00:00.000Z', 2);
+  const staleFetchedRow = product('deleted-during-retry', '2026-12-04T07:00:00.000Z', 2);
+  const h = makeHarness({
+    products: [cached],
+    metaRows: [{ id: cached.id, updated_at: staleFetchedRow.updated_at, qty: staleFetchedRow.qty }],
+    fetchedRows: [staleFetchedRow]
+  });
+  let metaCalls = 0;
+  let fetchCalls = 0;
+  h.context.fetchCatalogProductMeta = async () => {
+    metaCalls += 1;
+    return {
+      data: metaCalls === 1
+        ? [{ id: cached.id, updated_at: staleFetchedRow.updated_at, qty: staleFetchedRow.qty }]
+        : [],
+      error: null
+    };
+  };
+  h.context.fetchCatalogProductsByIds = async () => {
+    fetchCalls += 1;
+    h.context.allProducts = [];
+    h.context._catalogRealtimeRevision += 1;
+    h.context.writeCatalogCache(
+      'qs_catalog_cache_v1:vendor-test',
+      'vendor-test',
+      { id: 'vendor-test' },
+      [],
+      [],
+      Date.now()
+    );
+    return { data: [staleFetchedRow], error: null };
+  };
+
+  const result = await h.runWithRetry([{
+    id: cached.id,
+    updatedAt: cached.updated_at,
+    qty: cached.qty
+  }], false);
+
+  assert.equal(metaCalls, 2);
+  assert.equal(fetchCalls, 1);
+  assert.equal(result.ok, true);
+  assert.equal(h.context.allProducts.length, 0);
+  assert.equal(h.writes.length, 2, 'Realtime deletion and the successful retry each persist the empty catalogue');
+});
+
+test('storefront freshness retry is bounded to one retry when Realtime keeps interrupting', async () => {
+  const h = makeHarness({ products: [] });
+  let metaCalls = 0;
+  h.context.fetchCatalogProductMeta = async () => {
+    metaCalls += 1;
+    h.context._catalogRealtimeRevision += 1;
+    return { data: [], error: null };
+  };
+
+  const result = await h.runWithRetry([], false);
+
+  assert.equal(result.interrupted, true);
+  assert.equal(metaCalls, 2, 'the initial probe plus one retry is the hard limit');
+  assert.equal(h.writes.length, 0);
 });

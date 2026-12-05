@@ -1460,6 +1460,24 @@
     return 'id, user_id, name, price, qty, category, image_url, image_url2, icon, description, updated_at';
   }
 
+  // Resolve a slug to its current canonical owner without downloading product rows.
+  // This protects slug-keyed browser caches when a vendor renames their store and
+  // the old, now-free slug is later claimed by another vendor.
+  async function fetchCatalogSlugOwner(client, slug) {
+    return client
+      .from('public_catalog_profiles')
+      .select('id')
+      .eq('slug', slug)
+      .maybeSingle();
+  }
+
+  function classifyCachedCatalogSlugOwner(cachedStoreId, lookupResult) {
+    if (!lookupResult || lookupResult.error) return 'unavailable';
+    var ownerId = lookupResult.data && lookupResult.data.id;
+    if (!ownerId) return 'missing';
+    return String(ownerId) === String(cachedStoreId) ? 'match' : 'mismatch';
+  }
+
   async function fetchCatalogProductMeta(client, storeId) {
     return client
       .from('public_catalog_products')
@@ -1635,6 +1653,22 @@
       if (!IS_PROD) console.warn('[Catalog] Incremental freshness check failed:', e);
       return { ok: false, changed: false };
     }
+  }
+
+  // A Realtime event can invalidate a page-entry metadata probe. The Realtime
+  // handler applies the newer row first; retry once against that resulting
+  // in-memory baseline. This is deliberately bounded to prevent retry storms.
+  async function refreshCatalogIncrementallyWithRetry(client, storeId, cacheInput, cachedMeta, profile, storeName, isBootstrap, profileCheckedAt) {
+    var result = await refreshCatalogIncrementally(
+      client, storeId, cacheInput, cachedMeta, profile, storeName, isBootstrap, profileCheckedAt
+    );
+    if (!result || !result.interrupted) return result;
+
+    await new Promise(function (resolve) { setTimeout(resolve, 180); });
+    var latestMeta = buildCatalogMeta(allProducts);
+    return refreshCatalogIncrementally(
+      client, storeId, cacheInput, latestMeta, profile, storeName, isBootstrap, profileCheckedAt
+    );
   }
 
   /* ── PRODUCT DETAIL OVERLAY ─────────────────────────────────────────────
@@ -3045,11 +3079,10 @@
     // where the CDN JS (~200KB) can take 10-30s to fully load.
     var client = await waitForClient(20000);
     if (!client) {
-      showError(
-        navigator.onLine === false
-          ? 'No internet connection. Please connect and try again.'
-          : 'Could not connect to the database. Your connection may be too slow — please wait a moment and refresh.'
-      );
+      // navigator.onLine is only a browser connectivity hint; it cannot prove
+      // that the device has no working network. The Supabase client may also be
+      // delayed by a CDN failure even while other sites remain reachable.
+      showError('Storefront could not connect to its data service. Check your connection and try again.');
       return;
     }
 
@@ -3070,6 +3103,42 @@
     var _profileCheckedAt = _cachedCatalog
       ? Number(_cachedCatalog.profileCheckedAt || _cachedCatalog.savedAt)
       : Date.now();
+
+    function discardCachedCatalogForBootstrap() {
+      _cachedCatalog = null;
+      _catalogBootstrap = true;
+      storeId = null;
+      profile = null;
+      _productsPayload = null;
+      _rpcDone = false;
+    }
+
+    // Slug caches are not identity proofs. A vendor rename clears their slug;
+    // that old slug can subsequently be claimed by another vendor. Revalidate
+    // the requested slug against the public profile projection before showing
+    // any cached products. This is a one-row lookup, not a catalogue fetch.
+    if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID)) {
+      try {
+        var _slugOwnerLookup = await fetchCatalogSlugOwner(client, STORE_ID);
+        if (seq !== _navSeq) return;
+        var _slugOwnerState = classifyCachedCatalogSlugOwner(_cachedCatalog.storeId, _slugOwnerLookup);
+        if (_slugOwnerState === 'missing') {
+          showError('This catalog link is invalid or has expired. Please ask the seller for a new link.');
+          return;
+        }
+        if (_slugOwnerState === 'mismatch' ||
+            (_slugOwnerState === 'unavailable' && navigator.onLine !== false)) {
+          // Do not show another vendor's old cached catalogue, or trust an
+          // unverified slug cache while the browser reports an online session.
+          // Continue through the normal authoritative slug/RPC resolution path.
+          discardCachedCatalogForBootstrap();
+        }
+        // If the browser reports offline, retain the last-known local snapshot.
+        // It remains subject to the existing offline/entitlement policy.
+      } catch (_) {
+        if (navigator.onLine !== false) discardCachedCatalogForBootstrap();
+      }
+    }
 
     if (_cachedCatalog) {
       storeId = _cachedCatalog.storeId;
@@ -3404,7 +3473,7 @@
     // snapshot was checked moments ago. A vendor may have edited stock since
     // that check. Cached cards still render immediately; only changed product
     // rows are fetched, never the full catalogue, when the fingerprint differs.
-    refreshCatalogIncrementally(client, storeId, _catalogCacheInput,
+    refreshCatalogIncrementallyWithRetry(client, storeId, _catalogCacheInput,
       _cachedCatalog ? _cachedCatalog.meta : [], profile, storeName,
       _catalogBootstrap, _profileCheckedAt);
 
