@@ -118,6 +118,12 @@
     #qs-landing { display: none !important; }
     body:not(.qs-show-auth):not(.mode-app):not(.qs-cat-early):not(.qs-auth-pending) #qs-landing:not(.qs-hidden) { display: block !important; }
 
+    /* Never expose the vendor shell until Supabase has validated the current session.
+       A previous local session marker is only a hint, not current authentication. */
+    body.qs-auth-pending #loginScreen,
+    body.qs-auth-pending .app,
+    body.qs-auth-pending .bottom-nav { display: none !important; }
+
     /* During auth startup, keep the landing hidden until session routing resolves. */
 
     @keyframes spin     { to { transform: rotate(360deg); } }
@@ -1523,5 +1529,5 @@
       schedule();
 
     }());
-  </script>  <script src="qs-init.js"></script></body>
+  </script>  <script src="boot-recovery.js"></script><script src="qs-init.js"></script></body>
 </html>
