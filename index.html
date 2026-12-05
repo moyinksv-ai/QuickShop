@@ -124,6 +124,23 @@
     body.qs-auth-pending .app,
     body.qs-auth-pending .bottom-nav { display: none !important; }
 
+    #qs-startup-loading {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 99998;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 14px;
+      padding: 24px;
+      background: #09090b;
+      color: #f5f5f5;
+      text-align: center;
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+    body.qs-auth-pending #qs-startup-loading { display: flex !important; }
+
     /* During auth startup, keep the landing hidden until session routing resolves. */
 
     @keyframes spin     { to { transform: rotate(360deg); } }
@@ -701,7 +718,10 @@
         }
       } catch(e) { console.warn('QuickShop: storage check failed', e); }
     })();
-  </script>  <div id="qs-landing">
+  </script>  <div id="qs-startup-loading" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p>Starting QuickShop securely…</p>
+  </div><div id="qs-landing">
     <nav class="ql-nav" aria-label="QuickShop">
       <a class="ql-brand" href="/">
         <span class="ql-brand-icon"><img src="pwa-192.png" alt="QuickShop"></span>
