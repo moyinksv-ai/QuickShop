@@ -1,4 +1,4 @@
-importScripts('boot-recovery.js');
+self.importScripts('boot-recovery.js');
 
 /* sw.js — QuickShop Service Worker v4.0
  *
