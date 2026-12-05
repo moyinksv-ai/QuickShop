@@ -1300,3 +1300,14 @@ No Supabase schema, RLS, RPC, Storage object, vendor data, IndexedDB, or product
 - Claude says C1–C3 from earlier review are fixed; cache timestamp corruption/clock skew, failures not advancing cache, same-quantity price edits, deletion, first-product bootstrap, independent profile clock, first-four image loading and marketplace memo behavior appear correct within reviewed scope.
 - **Recommended test gaps:** executable `initCatalog` stale-cache tests for success/no row/online error/offline; metadata-phase interruption; missing `updated_at` forcing fetch; profile-clock non-renewal; 100-ID (Claude also recommends 250-ID batching) batching; image loading; marketplace reconcile/memo seeding; retry-after-interrupt; slug remap. Resolve batch size from actual implementation before writing the assertion.
 - **Verdict:** findings require correction; no critical finding and no rollback recommended. Claude made no repository changes. F1/F2 are follow-up work candidates, not yet fixed or approved for production. No measured egress savings were established.
+
+
+## 2026-12-05 — boot/navigation reliability fix branch
+
+Focused branch: `fix/boot-navigation-reliability-2026-12-05`, based on verified `main` `4175a78da6170fc4ebcbcdd3c3015d8ad84580ac`.
+
+Scope: startup/auth visibility, bounded session initialization, dynamic script load recovery, service-worker navigation timeout/fallback, reduced-motion navigation, and executable regression tests. Marketplace freshness, Supabase schema/data, IndexedDB queues, storage objects, image cache namespace, and production deployment are explicitly out of scope.
+
+Safety behaviour: a timed-out or rejected online session check is not treated as signed out and does not expose the vendor shell. The auth-state listener is registered before the initial session read and remains active for late events. Offline vendor-shell fallback is allowed only when the browser is offline and the cached identity ID exactly matches `qs_last_user_id`. A recovery surface offers a reload without clearing local data.
+
+Validation target: run `node --test tests/boot-reliability.test.js tests/regression-guards.test.js`, inspect the full branch diff, and test landing → marketplace → Back → refresh, online auth delay/failure, offline cached vendor launch, storefront script failure, and navigation timeout on Android. A Vercel preview is for user testing only; no merge or production promotion is authorized by this work.
