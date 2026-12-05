@@ -13,6 +13,7 @@ const adminApiSource = fs.readFileSync(path.join(root, 'api/admin.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const qsInitSource = fs.readFileSync(path.join(root, 'qs-init.js'), 'utf8');
 const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
+const supabaseLoaderSource = fs.readFileSync(path.join(root, 'supabase-loader.js'), 'utf8');
 const marketHtml = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
 const styleSource = fs.readFileSync(path.join(root, 'styless.css'), 'utf8');
 const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
@@ -717,8 +718,10 @@ test('storefront freshness uses cache metadata and incremental product fetches i
     'only a non-empty full bootstrap catalogue may skip the first changed-ID fetch');
   assert.match(catalogSource, /if \(\(!Array\.isArray\(cachedMeta\) \|\| cachedMeta\.length === 0\) && hasBootstrapProducts\)/,
     'an empty cached catalogue must fetch products that appear after the cache was written');
-  assert.match(catalogSource, /refreshCatalogIncrementally\(client, storeId, _catalogCacheInput/,
-    'cached storefronts must use the incremental freshness path');
+  assert.match(catalogSource, /refreshCatalogIncrementallyWithRetry\(client, storeId, _catalogCacheInput/,
+    'cached storefronts must use the bounded incremental freshness retry path');
+  assert.match(catalogSource, /async function refreshCatalogIncrementallyWithRetry[\\s\\S]*?if \\(!result \\|\\| !result\\.interrupted\\) return result;[\\s\\S]*?return refreshCatalogIncrementally\\(/,
+    'only an explicitly interrupted freshness probe may trigger one bounded retry');
   const realtimeStart = catalogSource.indexOf("// ── Realtime subscription — live inventory updates ──");
   const realtimeEnd = catalogSource.indexOf(".subscribe(function(status)", realtimeStart);
   assert.ok(realtimeStart >= 0 && realtimeEnd > realtimeStart, 'storefront realtime block must remain intact');
@@ -1197,7 +1200,7 @@ test('storefront page entry always checks compact freshness metadata without a f
   const initStart = catalogSource.indexOf('async function initCatalog()');
   const initEnd = catalogSource.indexOf('/* ── 18.', initStart);
   const init = catalogSource.slice(initStart, initEnd);
-  assert.match(init, /refreshCatalogIncrementally\(client, storeId, _catalogCacheInput,/);
+  assert.match(init, /refreshCatalogIncrementallyWithRetry\(client, storeId, _catalogCacheInput,/);
   assert.match(catalogSource, /\.select\('id, updated_at, qty'\)/);
   assert.match(catalogSource, /fetchCatalogProductsByIds\(client, storeId, changedIds\)/);
   assert.match(catalogSource, /from\('public_catalog_products'\)/,
@@ -1807,4 +1810,24 @@ test('marketplace memo is seeded only after cached-snapshot reconciliation compl
   assert.match(cachedPath, /if \(!result \|\| seq !== _navSeq\) return;/);
   assert.match(cachedPath, /_memo\.set\('home', result\.items \|\| _cachedItems\)/,
     'memo should be seeded only after the current navigation receives reconciliation');
+});
+
+
+test('storefront startup uses a bounded Supabase CDN fallback and never mislabels client-load failure as no internet', () => {
+  assert.match(indexHtml, /<script src="supabase-loader\.js"><\/script>/);
+  assert.doesNotMatch(indexHtml, /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js/);
+  assert.match(supabaseLoaderSource, /cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2\.105\.4/);
+  assert.match(supabaseLoaderSource, /unpkg\.com\/@supabase\/supabase-js@2\.105\.4/);
+  assert.match(supabaseLoaderSource, /}, 7000\)/);
+  assert.match(catalogSource, /Storefront could not connect to its data service/);
+  assert.doesNotMatch(catalogSource, /No internet connection\. Please connect and try again\./);
+});
+
+test('WhatsApp checkout remains a direct user-gesture navigation, not a storefront loading state', () => {
+  const start = catalogSource.indexOf('  function doCheckout(storeName) {');
+  const end = catalogSource.indexOf('  /* ── 15. LIGHTBOX', start);
+  assert.ok(start >= 0 && end > start, 'WhatsApp checkout function must remain identifiable');
+  const checkout = catalogSource.slice(start, end);
+  assert.match(checkout, /window\.open\(href, '_blank', 'noopener,noreferrer'\)/);
+  assert.doesNotMatch(checkout, /showError|setTimeout|classList\.add\(['"]loading/);
 });

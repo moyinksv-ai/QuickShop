@@ -1036,3 +1036,35 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - [ ] Successful navigation HTML remains cached in the existing cache namespace; image/API cache policies are unchanged.
 - [ ] Reduced-motion users navigate without waiting for the landing fade delay.
 - [ ] Verify Android Back → landing → cold refresh, PWA cold start, auth delayed/rejected/late success, offline vendor launch, storefront script failure, and stalled navigation on the preview deployment.
+
+
+## 2026-12-05 — Storefront release-blocker follow-up (F1, F2, startup)
+
+### Scope and branch
+- Branch: `fix/storefront-reconciliation-slug-and-loading-2026-12-05`.
+- Reconciled base: `main` after PR #21 merge `d4a17987599aaa6b7c982ad04384a1f60188affe`.
+- PR #21 is merged. This follow-up is being revalidated against the updated `main`.
+- No Supabase schema/RPC/RLS/data changes, IndexedDB changes, service-worker cache namespace changes, marketplace freshness changes, image resizing/compression, or vendor-data mutations.
+
+### F1 — bounded recovery after Realtime interruption
+- The page-entry caller now observes the incremental refresh result and calls a wrapper that retries only when the result is explicitly `interrupted`.
+- Exactly one retry is allowed after 180 ms. The retry baseline is rebuilt from the current in-memory catalogue after the Realtime handler has had a chance to apply the newer event.
+- The original Realtime revision checks before metadata and after changed-row fetch remain in place. A second interruption is returned, not looped.
+- Required executable tests: metadata-phase interruption then successful reconciliation; changed-row interruption racing a Realtime deletion does not resurrect the deleted row; repeated interruptions stop after the single retry. Existing failed-fetch atomicity, changed-price, empty-store, delete/out-of-stock and cache timestamp tests must remain green.
+
+### F2 — slug cache owner verification
+- Live database evidence: `profiles.slug` is nullable and has a unique index. The account editor clears it on business-name change; share flow later generates a new slug. Uniqueness prevents simultaneous duplicates but does not prevent a released slug being reused.
+- The old slug-cache path trusted cached `storeId` without checking who currently owns the requested slug. This is a cross-vendor display risk.
+- Cache-hit validation queries only `public_catalog_profiles` for `id` filtered by requested slug. Same owner preserves cache; missing slug rejects the old link; different owner discards old cache and resolves the current slug through existing authoritative flow. Online lookup errors do not permit showing the unverified cache. Offline keeps the local snapshot.
+- Required tests: query must use the public profile projection and requested slug only; owner match, mismatch, missing and unavailable classifications; guard that identity validation precedes use of cached store identity/products.
+
+### Storefront startup / WhatsApp route
+- The marketplace `Order on WhatsApp` CTA navigates to the storefront route; the visible skeleton is storefront loading, not WhatsApp checkout loading. The cart's actual WhatsApp checkout remains a direct `window.open()` call.
+- The storefront waits for `window.__QS_SUPABASE.client`. The previous timeout used `navigator.onLine` to claim there was no internet, although that browser flag cannot establish whether a specific CDN or service is reachable.
+- A same-origin loader now tries the pinned Supabase JS `2.105.4` bundle on jsDelivr, then the same version on unpkg, with a 7-second bound per source. If both fail, the storefront shows a neutral data-service connection error. No spinner is added to WhatsApp checkout.
+- Required tests: loader fallback on primary CDN error and timeout, successful fallback, both-source failure, startup copy does not claim total network loss, and checkout remains a direct user-gesture navigation.
+
+### Android preview acceptance
+- Owner confirmed the Android preview acceptance checks passed. The refreshed branch still requires green CI and a READY preview for its exact reconciled head.
+- Realtime add/update/delete race-window coverage remains part of the executable regression tests.
+- No merge or production deployment is authorized by this work.
