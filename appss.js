@@ -1756,22 +1756,27 @@ function handleTouchEnd() {
       try {
         const cached = JSON.parse(localStorage.getItem('qs_user_cache') || 'null');
         const lastUserId = localStorage.getItem('qs_last_user_id');
-        if (!cached || cached.id !== lastUserId) return false;
-        currentUser = {
-          id: cached.id,
-          email: typeof cached.email === 'string' ? cached.email : '',
-          user_metadata: cached.user_metadata && typeof cached.user_metadata === 'object'
-            ? cached.user_metadata
-            : {}
-        };
-        setSupabaseUser(currentUser);
+        if (!cached || cached.id !== lastUserId) {
+          canUseOffline = false;
+        } else {
+          currentUser = {
+            id: cached.id,
+            email: typeof cached.email === 'string' ? cached.email : '',
+            user_metadata: cached.user_metadata && typeof cached.user_metadata === 'object'
+              ? cached.user_metadata
+              : {}
+          };
+          setSupabaseUser(currentUser);
+        }
       } catch (_) {
-        return false;
+        canUseOffline = false;
       }
-      document.body.classList.remove('qs-auth-pending');
-      document.body.classList.add('mode-app');
-      if (recovery && typeof recovery.hide === 'function') recovery.hide();
-      return true;
+      if (canUseOffline) {
+        document.body.classList.remove('qs-auth-pending');
+        document.body.classList.add('mode-app');
+        if (recovery && typeof recovery.hide === 'function') recovery.hide();
+        return true;
+      }
     }
     document.body.classList.remove('mode-app');
     if (recovery && typeof recovery.show === 'function') {
