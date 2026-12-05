@@ -131,10 +131,18 @@ test('auth listener is installed before bounded getSession and timeout is not tr
   assert.match(appSource, /canUseOfflineSession\(localStorage, navigator\.onLine\)/);
 });
 
+test('auth-pending pages show a first-paint loading surface before JavaScript recovery', () => {
+  assert.match(indexSource, /id="qs-startup-loading"/);
+  assert.match(indexSource, /body\.qs-auth-pending #qs-startup-loading/);
+  assert.match(appSource, /startupLoading\.remove\(\)/);
+  assert.match(boot.toString(), /function/);
+});
+
 test('static and dynamically loaded scripts have bounded recovery paths', () => {
   assert.match(indexSource, /boot-recovery\.js/);
   assert.match(initSource, /QSBootRecovery\.watchScript/);
   assert.match(initSource, /window\.__QS_INIT_READY = true/);
+  assert.match(boot.toString(), /fetchNavigationResponse/);
 });
 
 test('navigation service worker uses bounded, tested fallback without changing cache namespace', () => {
