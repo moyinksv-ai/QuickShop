@@ -142,7 +142,7 @@ test('static and dynamically loaded scripts have bounded recovery paths', () => 
   assert.match(indexSource, /boot-recovery\.js/);
   assert.match(initSource, /QSBootRecovery\.watchScript/);
   assert.match(initSource, /window\.__QS_INIT_READY = true/);
-  assert.match(boot.toString(), /fetchNavigationResponse/);
+  assert.equal(typeof boot.fetchNavigationResponse, 'function');
 });
 
 test('navigation service worker uses bounded, tested fallback without changing cache namespace', () => {
