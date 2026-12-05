@@ -1743,72 +1743,133 @@ function handleTouchEnd() {
     });
   }
 
+  function showAuthStartupRecovery() {
+    const recovery = window.QSBootRecovery;
+    let canUseOffline = false;
+    try {
+      canUseOffline = !!(recovery && recovery.canUseOfflineSession(localStorage, navigator.onLine));
+    } catch (_) {}
+    if (canUseOffline) {
+      // Offline access is allowed only for the exact locally cached identity.
+      // Never trust qs_session_active alone, and never show it while online
+      // session validation is merely slow.
+      document.body.classList.remove('qs-auth-pending');
+      document.body.classList.add('mode-app');
+      if (recovery && typeof recovery.hide === 'function') recovery.hide();
+      return true;
+    }
+    document.body.classList.remove('mode-app');
+    if (recovery && typeof recovery.show === 'function') {
+      recovery.show('QuickShop could not verify your session yet. Check your connection and retry. Your locally saved data is not cleared.');
+    } else {
+      document.body.classList.remove('qs-auth-pending');
+    }
+    return false;
+  }
+
   async function initAuth() {
-    const sb = await waitForSupabaseReady();
+    const sb = await waitForSupabaseReady(8000);
     if (!sb || !sb.client) {
-      log('No Supabase found. Running in offline/anon mode.');
-      document.body.classList.remove('qs-auth-pending'); // no auth to wait for
-      initAppUI();
+      log('Supabase client was not ready during startup.');
+      showAuthStartupRecovery();
       return;
     }
     const supabase = sb.client;
 
-    // Dedup guard: track the last user ID that handleAuthUser was called for
-    // so that getSession() and the immediate INITIAL_SESSION event — which
-    // both fire on a warm session — do not run the full boot sequence twice.
-    // SIGNED_IN always runs regardless (it represents a new login action).
+    // Register the auth listener BEFORE getSession(). Supabase may emit the
+    // initial session asynchronously; a failed or stalled getSession must not
+    // prevent future SIGNED_IN/SIGNED_OUT events from being observed.
     let _lastHandledUserId = null;
+    let _initialSessionEventSeen = false;
 
-    let session = null;
-    try {
-      const { data } = await supabase.auth.getSession();
-      session = data && data.session ? data.session : null;
-    } catch (e) {
-      errlog('getSession failed — booting in offline mode', e);
-      // Supabase unreachable on cold start. Boot the UI anyway so the vendor
-      // is not left on a blank screen. onAuthStateChange will fire when
-      // connectivity resumes and will complete the auth flow at that point.
-      document.body.classList.remove('qs-auth-pending');
-      initAppUI();
-      return;
-    }
-
-    if (session && session.user) {
-      _lastHandledUserId = session.user.id;
-      handleAuthUser(session.user);
-    }
-
-    supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === 'INITIAL_SESSION') {
-        if (session && session.user) {
-          // Skip if getSession() already handled this user above.
-          if (session.user.id !== _lastHandledUserId) {
-            _lastHandledUserId = session.user.id;
-            handleAuthUser(session.user);
-          }
-        } else {
-          // A cold visit with no session is a public landing-page visit, not an
-          // explicit sign-out. Preserve interrupted OTP/reset flows, but do not
-          // force every new visitor into the auth screen.
-          handleAuthLogout({ initialLoad: true });
+    function applyInitialSession(session) {
+      if (session && session.user) {
+        if (session.user.id !== _lastHandledUserId) {
+          _lastHandledUserId = session.user.id;
+          handleAuthUser(session.user);
         }
         return;
       }
-      if (event === 'SIGNED_IN' && session && session.user) {
-        // Always run on explicit sign-in — user may have switched accounts.
-        _lastHandledUserId = session.user.id;
-        handleAuthUser(session.user);
-      } else if (event === 'USER_UPDATED' && session && session.user) {
-        _lastHandledUserId = session.user.id;
-        handleAuthUser(session.user);
-      } else if (event === 'SIGNED_OUT') {
-        _lastHandledUserId = null;
-        handleAuthLogout();
-      } else if (event === 'TOKEN_REFRESH_ERROR') {
-        console.warn('[QS] Token refresh failed — forcing logout.');
-        _lastHandledUserId = null;
-        handleAuthLogout();
+      if (!showAuthStartupRecovery()) {
+        handleAuthLogout({ initialLoad: true });
       }
+    }
+
+    try {
+      supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'INITIAL_SESSION') {
+          _initialSessionEventSeen = true;
+          applyInitialSession(session);
+          return;
+        }
+        if (event === 'SIGNED_IN' && session && session.user) {
+          _lastHandledUserId = session.user.id;
+          handleAuthUser(session.user);
+        } else if (event === 'USER_UPDATED' && session && session.user) {
+          _lastHandledUserId = session.user.id;
+          handleAuthUser(session.user);
+        } else if (event === 'SIGNED_OUT') {
+          _lastHandledUserId = null;
+          handleAuthLogout();
+        } else if (event === 'TOKEN_REFRESH_ERROR') {
+          console.warn('[QS] Token refresh failed — forcing logout.');
+          _lastHandledUserId = null;
+          handleAuthLogout();
+        }
+      });
+    } catch (listenerError) {
+      errlog('Auth state listener registration failed', listenerError);
+      showAuthStartupRecovery();
+      return;
+    }
+
+    // Bound the first paint wait. The original promise remains observed after a
+    // timeout, so a late valid session can still complete the authenticated boot.
+    const getSessionPromise = Promise.resolve().then(() => supabase.auth.getSession());
+    const recovery = window.QSBootRecovery;
+    let result;
+    if (recovery && typeof recovery.settleWithin === 'function') {
+      result = await recovery.settleWithin(getSessionPromise, 8000);
+    } else {
+      let timeoutId;
+      result = await Promise.race([
+        getSessionPromise.then(value => ({ status: 'resolved', value }), error => ({ status: 'rejected', error })),
+        new Promise(resolve => { timeoutId = setTimeout(() => resolve({ status: 'timeout' }), 8000); })
+      ]);
+      clearTimeout(timeoutId);
+    }
+
+    if (result.status === 'resolved') {
+      const session = result.value && result.value.data ? result.value.data.session : null;
+      if (session && session.user) {
+        if (session.user.id !== _lastHandledUserId) {
+          _lastHandledUserId = session.user.id;
+          handleAuthUser(session.user);
+        }
+      } else if (!_initialSessionEventSeen) {
+        applyInitialSession(null);
+      }
+      return;
+    }
+
+    if (result.status === 'rejected') {
+      errlog('getSession failed during startup; auth listener remains active', result.error);
+    } else {
+      errlog('getSession timed out during startup; auth listener remains active');
+    }
+    showAuthStartupRecovery();
+    // Do not unsubscribe or treat timeout as sign-out. The registered listener
+    // and the observed getSession promise can still resolve a late auth state.
+    getSessionPromise.then(value => {
+      const lateSession = value && value.data ? value.data.session : null;
+      if (lateSession && lateSession.user && lateSession.user.id !== _lastHandledUserId) {
+        _lastHandledUserId = lateSession.user.id;
+        handleAuthUser(lateSession.user);
+      } else if (!lateSession && !_initialSessionEventSeen) {
+        applyInitialSession(null);
+      }
+    }).catch(error => {
+      errlog('Late getSession result failed', error);
     });
   }
 
@@ -1820,6 +1881,9 @@ function handleTouchEnd() {
   }
 
   async function handleAuthUser(user) {
+    if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
+      window.QSBootRecovery.hide();
+    }
     currentUser = user;
     setSupabaseUser(user);
     // Smart check: only block if BOTH fields are null.
@@ -2005,6 +2069,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
   }
 
   function handleAuthLogout(options = {}) {
+    if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
+      window.QSBootRecovery.hide();
+    }
     currentUser = null;
     setSupabaseUser(null);
     localStorage.removeItem('qs_session_active');
