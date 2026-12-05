@@ -53,6 +53,12 @@
         api.show('QuickShop could not finish starting. Check your connection and retry. Your locally saved data is not cleared.');
       }
     }, 12000);
+    // Catch an app script that loaded but failed before auth initialization.
+    root.setTimeout(function () {
+      if (root.document.body.classList.contains('qs-auth-pending')) {
+        api.show('QuickShop is taking longer than expected to start. Retry when your connection is stable. Your locally saved data is not cleared.');
+      }
+    }, 20000);
   }
 })(typeof window !== 'undefined' ? window : (typeof self !== 'undefined' ? self : null), function () {
   function settleWithin(promise, timeoutMs) {
