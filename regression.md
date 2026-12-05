@@ -991,9 +991,35 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Vercel production deployment is READY for exact merge SHA. READY plus commit identity proves deployment built/assigned, not that every live production interaction was smoke-tested.
 - Do not claim measured egress savings from this release. The change is designed to avoid unchanged full-catalogue refetches and offscreen image downloads, but no matched before/after billing or request-byte study is recorded here.
 
-### Independent Claude review — pending
-- A Claude Sonnet 5.5 review submission was attempted through the connected Vercel AI Gateway, but the request was rejected with HTTP 403 because the team has not configured a credit card for AI Gateway usage. No Claude analysis was received; do not treat this attempt as a review.
-- A complete handoff prompt is committed at CLAUDE_REVIEW_PR20.md. Run it with Claude Code or another Claude environment that has repository access, then append the actual review outcome here.
+### Independent Claude review — completed 2026-12-05; findings require correction
 - Required target: deployed main commit 40df1a3e25d2788cf19ec5d3cabf0565da711102, not merely PR branch history.
 - Claude must independently inspect actual mainline source and tests for every invariant above, verify no PR-only changes were omitted by squash merge, and identify concrete defects, missing regression cases, or operational risks.
 - Record Claude's model/session date, exact SHA reviewed, files/tests inspected, findings with severity and evidence, and disposition. Do not write “approved/clean” until an actual review result is received.
+
+
+## 2026-12-05 — Claude independent review report (owner-provided)
+
+### Identity and evidence reported by Claude
+- Reviewed production code commit: `40df1a3` (PR #20 squash; full SHA `40df1a3e25d2788cf19ec5d3cabf0565da711102`). Claude reports current main at `7a619f2`; only the three documentation files `CLAUDE_REVIEW_PR20.md`, `handover.md`, and `regression.md` differ from the production code commit. It reviewed six PR files: `catalog.js`, `search.html`, `tests/regression-guards.test.js`, `tests/storefront-cache-harness.test.js`, `handover.md`, `regression.md`.
+- Claude could not fetch deployed bytes and marks Vercel deployment identity unverified from its environment. Separately, our Vercel connector previously reported deployment `dpl_CGukrDqp9tNA53Ga8UFkUza4sVY5` READY with Git branch `main` and source SHA `40df1a3e25d2788cf19ec5d3cabf0565da711102`. Keep this distinction; Claude did not independently verify it.
+- Commands Claude reports actually run: `node --test tests/*.test.js` on Node 22: 123/123 passed (8 queue, 105 guards, 10 storefront); ESLint `no-undef` using CI globals: clean; recomputed CSP hashes: both inline scripts allowed; 19 executable cache-function probes: all passed. Claude notes CI uses Node 20. 15 mutation tests caught all injected mutations, but 8 (M2, M5, M6, M11–M15) were caught only by string-match guards. `initCatalog`, Realtime handler, marketplace reconcile and image loading were inspected but not executed. These are Claude-reported results, not independently rerun in this session.
+- Claude made no repository changes. Owner-provided review verdict: findings require correction; no critical findings; no rollback warranted.
+
+### Findings
+- **F1 — Medium, actionable:** Realtime event during page-entry probe increments `_catalogRealtimeRevision`; `refreshCatalogIncrementally` returns `interrupted`; caller near `catalog.js:3406` ignores the result and does not retry. A product added during the probe can remain hidden until a later visit. Claude's reproduction observed this behavior. Suggested fix: one or two bounded retries with short delay. Required before implementation: independently reproduce against exact source, inspect caller lifecycle and avoid retry storms; add executable test proving interrupted probe eventually reconciles while newer Realtime state is not overwritten.
+- **F2 — Low–Medium, potentially cross-vendor correctness risk:** storefront cache keyed by slug, but profile revalidation fetches by cached `storeId`. Claude reports `appss.js:7006` nulls slug when business name changes; returning buyer may keep old catalogue under old link. If slug is reassigned, buyer could see a different vendor's catalogue. Claude did not verify slug reassignment. Before changing query: inspect slug generation, uniqueness constraints, rename semantics, routing, profile schema/RPC and whether old slugs can be reused. If possible, revalidate requested slug to canonical store ID and invalidate mismatched cache. Add slug-remap/reassignment executable tests. Do not assume `.eq('slug', ...)` is valid without confirming source/schema.
+- **F3 — Low/design limitation:** when cache is older than 30 minutes and browser reports online but request fails, current flow shows an error rather than using stale cache; no request timeout exists. This is consistent with the no-silent-downgrade policy but offline fallback depends on `navigator.onLine`. Any change must preserve entitlement/security behavior; investigate bounded timeout and explicit stale/offline fallback semantics, not silent downgrade.
+- **F4 — Low/hygiene:** two apparently dead CSP hashes remain (`ZMH39…`, `kn/kVYY…`); verify they are unused before removing. Single-image card path uses `images[0]` without `safeImgSrc`; Claude says this predates PR #20, so treat as separate pre-existing issue, not a PR #20 regression.
+- **Fingerprint caveat:** Claude considers `updated_at` reliable only if all writers use relevant RPCs; DB triggers and complete writer coverage were not verified. Audit all write paths before treating timestamp fingerprints as globally authoritative.
+
+### Coverage gaps and follow-up tests
+- Executable `initCatalog` stale-cache tests: successful profile revalidation, no profile row, online error, offline; verify entitlement behavior and fallback.
+- Executable metadata-phase Realtime interruption and bounded retry test; changed-row-phase interruption too.
+- Missing `updated_at` forces changed-ID fetch; profile-clock non-renewal; batching boundary test (Claude mentions 100-ID coverage gap and recommends a 250-ID batching test; inspect actual batch size and assert its real boundary rather than assuming either number).
+- Executable image loading policy and marketplace reconcile/memo-seeding tests. Eight of fifteen mutation cases were caught only by string-match guards; convert high-value invariants to behavior-level tests.
+- Slug rename/reassignment test once actual slug lifecycle rules are established.
+
+### Positive evidence and disposition
+- Claude says earlier C1–C3 issues are fixed. It found corrupt/zero/future `savedAt`, legacy cache and clock-skew handling sound; failed requests do not advance cache; same-quantity price edits, deletions and first-product bootstrap work; product probes/Realtime do not renew profile clock; first-four primary eager/later and secondary lazy image policy is correct; `loading` precedes `src`; CSP hashes allow both inline scripts; marketplace ordering stable and memo deferred until reconciliation resolves for active navigation.
+- No critical issue; no rollback recommended. F1 and F2 should be investigated first in a focused follow-up. F3 is a policy/UX tradeoff. F4 cleanup and pre-existing image sanitizer issue are lower priority/separate. No application fix has yet been made or authorized by this report. No measured Supabase egress savings were proven.
+- Preserve the original review brief at `CLAUDE_REVIEW_PR20.md` for reproducibility; this section records the actual result supplied by the owner.
