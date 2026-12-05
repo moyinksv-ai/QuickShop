@@ -1751,8 +1751,23 @@ function handleTouchEnd() {
     } catch (_) {}
     if (canUseOffline) {
       // Offline access is allowed only for the exact locally cached identity.
-      // Never trust qs_session_active alone, and never show it while online
-      // session validation is merely slow.
+      // Restore the slim identity too: offline mutations and vendor-scoped
+      // queues need the same user ID that was used to load the local snapshot.
+      try {
+        const cached = JSON.parse(localStorage.getItem('qs_user_cache') || 'null');
+        const lastUserId = localStorage.getItem('qs_last_user_id');
+        if (!cached || cached.id !== lastUserId) return false;
+        currentUser = {
+          id: cached.id,
+          email: typeof cached.email === 'string' ? cached.email : '',
+          user_metadata: cached.user_metadata && typeof cached.user_metadata === 'object'
+            ? cached.user_metadata
+            : {}
+        };
+        setSupabaseUser(currentUser);
+      } catch (_) {
+        return false;
+      }
       document.body.classList.remove('qs-auth-pending');
       document.body.classList.add('mode-app');
       if (recovery && typeof recovery.hide === 'function') recovery.hide();
