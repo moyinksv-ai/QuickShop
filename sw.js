@@ -1,3 +1,5 @@
+importScripts('boot-recovery.js');
+
 /* sw.js — QuickShop Service Worker v4.0
  *
  * ARCHITECTURE: Runtime caching with a guarded worker-update preflight
@@ -272,22 +274,14 @@ self.addEventListener('fetch', function (event) {
    *    This is what makes the app open offline after first visit. */
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then(function (response) {
-          /* Cache the fresh page for offline use */
-          var clone = response.clone();
-          caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(request, clone);
-          });
-          return response;
-        })
-        .catch(function () {
-          /* Offline — serve cached version of this URL or fall back to index.html */
-          return caches.match(request)
-            .then(function (cached) {
-              return cached || caches.match('/index.html');
-            });
-        })
+      self.QSBootRecovery.fetchNavigationResponse(request, {
+        fetch: function (req, init) { return fetch(req, init); },
+        caches: caches,
+        cacheName: CACHE_NAME,
+        timeoutMs: 8000,
+        AbortController: AbortController,
+        Response: Response
+      })
     );
     return;
   }
