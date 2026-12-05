@@ -38,6 +38,24 @@
   var params = new URLSearchParams(window.location.search);
   var isCatalog = params.has('store') || params.has('token');
 
+  // Reduced-motion users should not wait for the landing-page fade timer.
+  // Capture phase prevents the older bubble-phase transition handler from
+  // cancelling the click and delaying navigation by 180ms.
+  if (!isCatalog) {
+    document.addEventListener('click', function (event) {
+      var target = event.target;
+      var link = target && typeof target.closest === 'function'
+        ? target.closest('a[href="search.html"]')
+        : null;
+      var reduceMotion = window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!link || !reduceMotion || !document.getElementById('qs-landing')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.location.assign(link.href);
+    }, true);
+  }
+
   /* ── 1. Service-worker registration + safe update propagation ─────────── */
   if ('serviceWorker' in navigator) {
     var hadServiceWorkerController = !!navigator.serviceWorker.controller;
@@ -372,15 +390,32 @@
     'inventory.js'
   ];
 
+  function showScriptRecovery(src, reason) {
+    console.error('[QS] Required script failed to load:', src, reason || '');
+    if (window.QSBootRecovery && typeof window.QSBootRecovery.show === 'function') {
+      window.QSBootRecovery.show('QuickShop could not finish loading a required component. Check your connection and retry. Your locally saved data is not cleared.');
+    } else {
+      document.body.classList.add('qs-boot-recovery');
+    }
+  }
+
   function addScript(src, ordered) {
     // Reject anything not in the allowlist to prevent injection
     if (SCRIPT_ALLOWLIST.indexOf(src) === -1) {
       console.error('[QS] Blocked attempt to load unlisted script:', src);
+      showScriptRecovery(src, 'not allowlisted');
       return;
     }
     var s = document.createElement('script');
     s.src = src;
     if (ordered) s.async = false;
+    if (window.QSBootRecovery && typeof window.QSBootRecovery.watchScript === 'function') {
+      window.QSBootRecovery.watchScript(s, function (reason) {
+        showScriptRecovery(src, reason);
+      }, 15000);
+    } else {
+      s.onerror = function () { showScriptRecovery(src, 'network error'); };
+    }
     (document.body || document.head || document.documentElement).appendChild(s);
   }
 
@@ -411,6 +446,12 @@
     addScript('appss.js',         true);
     addScript('canonical.js',     true);
     addScript('inventory.js',     true);
+  }
+
+  // Mark the static loader as complete only after its guarded setup succeeds.
+  window.__QS_INIT_READY = true;
+  if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
+    window.QSBootRecovery.hide();
   }
 
 })();
