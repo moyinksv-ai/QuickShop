@@ -11,6 +11,7 @@ const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
 const indexSource = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const initSource = fs.readFileSync(path.join(root, 'qs-init.js'), 'utf8');
 const swSource = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+const bootSource = fs.readFileSync(path.join(root, 'boot-recovery.js'), 'utf8');
 
 function memoryStorage(values) {
   return { getItem: key => Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null };
@@ -112,6 +113,29 @@ test('navigation helper uses cached HTML for server errors and stalled requests'
   assert.equal(await stalled.text(), '<h1>cached shell</h1>');
 });
 
+test('navigation helper does not time out a slow response when no cached fallback exists', async () => {
+  const response = await boot.fetchNavigationResponse('/search.html', {
+    fetch: () => new Promise(resolve => setTimeout(() => resolve(new Response('<h1>late but healthy</h1>', { status: 200 })), 25)),
+    caches: { match: async () => null, open: async () => ({ put: async () => {} }) },
+    cacheName: 'qs-test', timeoutMs: 5, AbortController, Response
+  });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '<h1>late but healthy</h1>');
+});
+
+test('marketplace navigation never falls back to the vendor landing document', async () => {
+  const indexFallback = new Response('<h1>vendor landing</h1>', { status: 200 });
+  const response = await boot.fetchNavigationResponse('/search.html', {
+    fetch: () => Promise.reject(new Error('offline')),
+    caches: {
+      match: async key => key === '/index.html' ? indexFallback.clone() : null
+    },
+    cacheName: 'qs-test', timeoutMs: 5, AbortController, Response
+  });
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /vendor landing/);
+});
+
 test('navigation helper returns an explicit 503 when no cached shell exists', async () => {
   const response = await boot.fetchNavigationResponse('/search.html', {
     fetch: () => Promise.reject(new Error('offline')),
@@ -133,10 +157,14 @@ test('auth listener is installed before bounded getSession and timeout is not tr
   assert.match(appSource, /setSupabaseUser\(currentUser\)/);
 });
 
-test('auth-pending pages show a first-paint loading surface before JavaScript recovery', () => {
+test('startup recovery is reserved for returning vendors and remains separate from OTP state', () => {
   assert.match(indexSource, /id="qs-startup-loading"/);
-  assert.match(indexSource, /body\.qs-auth-pending #qs-startup-loading/);
-  assert.match(appSource, /startupLoading\.remove\(\)/);
+  assert.match(indexSource, /body\.qs-startup-pending:not\(\.qs-cat-early\) #qs-startup-loading/);
+  assert.match(indexSource, /localStorage\.getItem\('qs_session_active'\) === 'true'/);
+  assert.doesNotMatch(indexSource, /<body class="qs-auth-pending">/);
+  assert.match(appSource, /classList\.contains\('qs-startup-pending'\)/);
+  assert.match(initSource, /qs-startup-pending/);
+  assert.match(bootSource, /contains\('qs-startup-pending'\)/);
   assert.equal(typeof boot.settleWithin, 'function');
 });
 
@@ -150,7 +178,7 @@ test('static and dynamically loaded scripts have bounded recovery paths', () => 
 test('navigation service worker uses bounded, tested fallback without changing cache namespace', () => {
   assert.match(swSource, /importScripts\('boot-recovery\.js'\)/);
   assert.match(swSource, /fetchNavigationResponse\(request/);
-  assert.match(swSource, /timeoutMs: 8000/);
+  assert.match(swSource, /timeoutMs: 15000/);
   assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.13'/);
 });
 
