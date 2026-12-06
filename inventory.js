@@ -508,6 +508,20 @@
   // ══════════════════════════════════════════════════════════════════════════
   // ADD / EDIT FORM
   // ══════════════════════════════════════════════════════════════════════════
+  // Commit the durable action before exposing a product mutation in live state.
+  // If IndexedDB rejects the queue write, the caller's product/form remains untouched.
+  async function queueProductMutationBeforeApply(syncType, queuedProduct, applyMutation) {
+    if (!window.qsdb || typeof window.qsdb.addPendingChange !== 'function') {
+      throw new Error('Offline sync queue is not ready.');
+    }
+    const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
+    if (queuedActionId == null) {
+      throw new Error('Product mutation was not persisted to the offline sync queue.');
+    }
+    if (typeof applyMutation === 'function') applyMutation();
+    return queuedActionId;
+  }
+
   function clearAddForm() {
     cancelAddProductDraftSave();
     ['invId','invName','invBarcode','invPrice','invDesc'].forEach(id => {
@@ -831,13 +845,12 @@
         try {
           let product, syncType, expectedUpdatedAt = null, stockDelta = null, _queuedLocalImageRefs = null;
           let _supersededLocalImageRefs = null;
+          let _editPatch = null;
           const canonicalId = selectedCanonicalId();
 
           if (editingId) {
-            // Snapshot the existing product BEFORE updateProduct mutates it in-place.
-            // FIXED: the original code called updateProduct first, then read the
-            // already-mutated live object and merged patch onto it again — a
-            // double-apply. We snapshot first so the sync payload is clean.
+            // Snapshot the existing product before building the queued patch.
+            // The live state is not changed until IndexedDB confirms the action.
             const _existing = state().products.find(p => p.id === editingId);
             _supersededLocalImageRefs = _existing && _existing.localImageRefs
               ? Object.assign({}, _existing.localImageRefs) : null;
@@ -848,18 +861,17 @@
             expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
               ? _existing.serverUpdatedAt : _existing.updatedAt);
             stockDelta = qty - Number(_existing && _existing.qty || 0);
-            const patch = {
+            _editPatch = {
               name, barcode: barcode || null, price, cost, qty, category,
               image, image2: image2 || null, description: desc || null,
               updatedAt: Date.now()
             };
-            const updated = app().updateProduct(editingId, patch);
-            if (!updated) { toast('Product not found', 'error'); return; }
-            product = Object.assign({}, _existing, patch);
+            product = Object.assign({}, _existing, _editPatch);
             syncType = 'updateProduct';
-            addActivityLog('Edit', 'Updated product: ' + name);
-            toast('Product updated successfully.', 'success');
-            hideAddForm();
+            _queuedLocalImageRefs = {
+              img1: _pendingLocalImageRefs.img1 || null,
+              img2: _pendingLocalImageRefs.img2 || null
+            };
           } else {
             product = {
               id: uid(), name, price, cost, qty: qty || 0, category,
@@ -867,71 +879,79 @@
               description: desc || null,
               barcode: barcode || null, createdAt: Date.now(), updatedAt: Date.now()
             };
-            app().addProduct(product);
             syncType = 'addProduct';
-            addActivityLog('Create', 'Created product: ' + name);
-            toast('Product saved successfully.', 'success');
-            // Capture durable offline-image references before clearing the add
-            // workspace. Without this snapshot, an offline image selected for a
-            // brand-new product was shown locally but its queued mutation lost
-            // the IndexedDB Blob reference, so the image could never reach Storage.
+            // Capture durable offline-image references before queueing. The
+            // Blobs remain in IndexedDB and the form pointers remain intact if
+            // the queue transaction fails.
             _queuedLocalImageRefs = {
               img1: _pendingLocalImageRefs.img1 || null,
               img2: _pendingLocalImageRefs.img2 || null
             };
-            // Clear only the workspace pointers before clearing the form. The
-            // IndexedDB Blobs now belong to the queued product and must survive.
+          }
+
+          const queuedProduct = Object.assign({}, product);
+          if (canonicalId) queuedProduct.canonicalId = canonicalId;
+          if (syncType === 'updateProduct' && expectedUpdatedAt != null) {
+            queuedProduct.expectedUpdatedAt = Number(expectedUpdatedAt);
+            queuedProduct.stockDelta = Number(stockDelta || 0);
+          }
+          const _localRefsForQueue = _queuedLocalImageRefs || {
+            img1: _pendingLocalImageRefs.img1 || null,
+            img2: _pendingLocalImageRefs.img2 || null
+          };
+          queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
+            ? _localRefsForQueue : null;
+          const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
+          queuedProduct.supersededLocalImageRefs = _supersededLocalImageRefs
+            ? Object.values(_supersededLocalImageRefs).filter(ref => ref && !_currentRefs.includes(ref))
+            : [];
+          // Keep the local object ready for the mutation that follows a durable
+          // queue commit; this object is not in state yet.
+          product.localImageRefs = queuedProduct.localImageRefs;
+
+          try {
+            await queueProductMutationBeforeApply(syncType, queuedProduct, function () {
+              if (syncType === 'addProduct') {
+                app().addProduct(product);
+              } else {
+                const updated = app().updateProduct(editingId, Object.assign({}, _editPatch, {
+                  localImageRefs: queuedProduct.localImageRefs
+                }));
+                if (!updated) throw new Error('Product not found after queue commit.');
+              }
+            });
+          } catch (queueError) {
+            errlog('product mutation queue commit failed', queueError);
+            toast('Product was not saved because its offline sync queue could not be persisted. Please retry.', 'error');
+            return;
+          }
+
+          if (syncType === 'addProduct') {
+            addActivityLog('Create', 'Created product: ' + name);
+            toast('Product saved successfully.', 'success');
             _pendingLocalImageRefs.img1 = null;
             _pendingLocalImageRefs.img2 = null;
             removeAddProductDraft();
-            // Persist last-used values so the next add starts pre-filled
+            // Persist last-used values so the next add starts pre-filled.
             try { localStorage.setItem('qs_last_cost', cost > 0 ? String(cost) : ''); } catch(e) {}
-            try { localStorage.setItem('qs_last_qty',  qty  > 0 ? String(qty)  : ''); } catch(e) {}
-            try { localStorage.setItem('qs_last_cat',  category || ''); }              catch(e) {}
+            try { localStorage.setItem('qs_last_qty', qty > 0 ? String(qty) : ''); } catch(e) {}
+            try { localStorage.setItem('qs_last_cat', category || ''); } catch(e) {}
             clearAddForm();
             populateCategoryDropdown();
             requestAnimationFrame(() => {
               const invName = $('invName');
               if (invName) invName.focus();
             });
+          } else {
+            addActivityLog('Edit', 'Updated product: ' + name);
+            toast('Product updated successfully.', 'success');
+            hideAddForm();
           }
 
           renderInventory();
           renderProducts();
           renderDashboard();
           renderChips();
-          if (window.qsdb && window.qsdb.addPendingChange) {
-            const queuedProduct = Object.assign({}, product);
-            if (canonicalId) queuedProduct.canonicalId = canonicalId;
-            if (syncType === 'updateProduct' && expectedUpdatedAt != null) {
-              queuedProduct.expectedUpdatedAt = Number(expectedUpdatedAt);
-              queuedProduct.stockDelta = Number(stockDelta || 0);
-            }
-            const _localRefsForQueue = syncType === 'addProduct'
-              ? _queuedLocalImageRefs
-              : {
-                  img1: _pendingLocalImageRefs.img1 || null,
-                  img2: _pendingLocalImageRefs.img2 || null
-                };
-            queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
-              ? _localRefsForQueue : null;
-            const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
-            queuedProduct.supersededLocalImageRefs = _supersededLocalImageRefs
-              ? Object.values(_supersededLocalImageRefs).filter(ref => ref && !_currentRefs.includes(ref))
-              : [];
-            // Persist the refs on the local product as well as in the queue. The
-            // app can then rebuild blob: preview URLs after a Safari/Chrome reload.
-            app().updateProduct(product.id, { localImageRefs: queuedProduct.localImageRefs });
-            const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
-            if (queuedActionId == null) {
-              toast('Product is saved on this device, but its sync queue could not be saved. Please retry sync before signing out.', 'error');
-              throw new Error('Product mutation was not persisted to the offline sync queue.');
-            }
-            if (syncType === 'addProduct') {
-              _pendingLocalImageRefs.img1 = null;
-              _pendingLocalImageRefs.img2 = null;
-            }
-          }
           saveState().catch(e => errlog('addProduct sync', e));
         } finally {
           addProductBtn.disabled     = false;
