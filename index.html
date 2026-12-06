@@ -27,7 +27,7 @@
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
     script-src 'self'
-               'sha256-IRjU6lBPCk7EgCADGvFxJ9He9WLVX/EI/yS9aW7SBgY='
+               'sha256-7vM9kcrLHNyVxB9D3HZlbDwpkoGWVkcFTeGAeUjjVe0='
                'sha256-H9D2721gaHb9zqSBbdjWBLDKEMqEtOpMRmtNzDJlKbM='
                https://unpkg.com
                https://cdn.jsdelivr.net
@@ -708,8 +708,13 @@
       try {
         var _p = new URLSearchParams(window.location.search);
         var _isCatalog = _p.has('store') || _p.has('token');
+        var _authIntent = false;
+        try { _authIntent = sessionStorage.getItem('qs_auth_screen_intent') === 'true'; } catch (_) {}
         if (_isCatalog) {
           document.body.classList.add('qs-cat-early');
+        } else if (_authIntent) {
+          // Keep an explicitly selected auth screen across reloads, before first paint.
+          document.body.classList.add('qs-show-auth');
         } else if (localStorage.getItem('qs_session_active') === 'true') {
           // Only a returning vendor needs a blocking startup state. Keep
           // qs-auth-pending reserved for interrupted OTP/reset flows.
