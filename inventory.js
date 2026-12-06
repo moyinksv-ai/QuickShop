@@ -518,7 +518,12 @@
     if (queuedActionId == null) {
       throw new Error('Product mutation was not persisted to the offline sync queue.');
     }
-    if (typeof applyMutation === 'function') applyMutation();
+    try {
+      if (typeof applyMutation === 'function') applyMutation();
+    } catch (error) {
+      if (error && typeof error === 'object') error.queueCommitted = true;
+      throw error;
+    }
     return queuedActionId;
   }
 
@@ -921,8 +926,12 @@
               }
             });
           } catch (queueError) {
-            errlog('product mutation queue commit failed', queueError);
-            toast('Product was not saved because its offline sync queue could not be persisted. Please retry.', 'error');
+            errlog('product mutation queue/apply failed', queueError);
+            if (queueError && queueError.queueCommitted) {
+              toast('Your change is safely queued, but this screen could not be updated. Refresh to reconcile it.', 'warning');
+            } else {
+              toast('Product was not saved because its offline sync queue could not be persisted. Please retry.', 'error');
+            }
             return;
           }
 
