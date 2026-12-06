@@ -1120,3 +1120,10 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Added guards for the marketplace CTA URL handoff, immediate creation of the storefront's own skeleton shell before the 20-second Supabase wait, and the bounded jsDelivr/unpkg CDN fallback with neutral service-error wording.
 - Latest exact head `d86ae56c3d00171e8515794c5050f1d16bde3076`: 179 tests passed, 0 failed; undefined-identifier lint passed; boot/navigation workflow passed; Vercel preview READY.
 - This does not claim real-device animation/performance verification. The marketplace-to-storefront route remains a document navigation with a storefront skeleton; a dedicated transition treatment is still a separate design/implementation decision.
+
+
+### 2026-12-06 — CSP-blocked public storefront route guard
+- Reproduced the structural failure condition in the route-classifier test: `index.html`'s early inline script had changed, but its CSP SHA-256 allowlist had not. The browser rejects the inline script; without `qs-cat-early`, landing DOM becomes eligible to paint before catalogue startup CSS is injected.
+- Updated the CSP hash to `sha256-IRjU6lBPCk7EgCADGvFxJ9He9WLVX/EI/yS9aW7SBgY=`.
+- Added an automated CSP integrity test over every inline script in `index.html`, plus computed-style checks that the landing, login, vendor app, and bottom-nav surfaces are hidden on public catalogue entry, including when `qs_session_active=true`.
+- Regression suite passed and undefined-identifier lint passed at `521c27e8246065a99932aba1cab2a19f95ee9ee1`. The exact-head preview and Android customer journey still require verification.
