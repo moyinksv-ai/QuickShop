@@ -1142,3 +1142,12 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 
 - The pending profile/security migration revokes anon/PUBLIC execution for user-scoped profile/product/listing SECURITY DEFINER RPCs and trigger-only helpers. The intentional public vendor-phone lookup is retained but gated by active/founder/unexpired entitlement.
 - Supabase Auth leaked-password protection is disabled; enable it in Auth password-security settings as a separate dashboard configuration change.
+
+
+## 2026-12-06 — Marketplace image eligibility
+
+- Marketplace eligibility is now stock AND at least one non-empty `image_url` / `image_url2`. The rule is enforced in `qs_market_offers_v2` and `qs_market_product_category_membership_v2`, which also cover canonical aggregation, marketplace search, and category product browsing.
+- Storefront remains stock-only. Do not add image requirements to `public_catalog_products` or vendor storefront queries.
+- Migration `20261206183000_marketplace_require_product_images.sql` is applied to production. Verified 356 marketplace offers, zero image-less offers, 352 canonical marketplace products, 225 category memberships with zero invalid image-less rows; storefront view still returns 364 in-stock products including one without images.
+- Existing offer-count freshness reconciliation observes the one-offer decrease and rebuilds the authoritative first page. Preserve this egress behavior.
+- Exact-head regression and boot/navigation CI passed; no app JavaScript was changed in this follow-up.
