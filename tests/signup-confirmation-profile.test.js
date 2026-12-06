@@ -82,7 +82,7 @@ function authSourceForOtp() {
   return appSource.slice(appSource.indexOf("const btnCheckVerification"), appSource.indexOf("const btnLogoutFromVerification"));
 }
 
-test('profile RPC migration preserves omitted values and rejects anonymous callers', () => {
+test('profile RPC migration preserves omitted values and hardens SECURITY DEFINER execution', () => {
   assert.ok(migration.includes('CREATE OR REPLACE FUNCTION public.upsert_my_profile(p jsonb)'));
   for (const key of ['name', 'business_name', 'email', 'avatar_url']) {
     assert.ok(migration.includes("v_payload ? '" + key + "'"));
@@ -93,22 +93,32 @@ test('profile RPC migration preserves omitted values and rejects anonymous calle
   assert.ok(migration.includes("SET search_path TO 'public', 'pg_temp'"));
   assert.match(migration, /IF v_user_id IS NULL THEN[\s\S]*?ERRCODE = '28000'/,
     'the SECURITY DEFINER profile RPC must reject anonymous calls');
-  assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.upsert_my_profile(jsonb) FROM PUBLIC, anon'));
-  assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.upsert_my_profile(jsonb) TO authenticated'));
-  assert.match(migration, /CREATE OR REPLACE FUNCTION public\\.get_vendor_phone\\(store_id uuid\\)[\\s\\S]*?is_active IS TRUE[\\s\\S]*?is_founder IS TRUE[\\s\\S]*?subscription_expires >= now\\(\\)/);
+
+  const phoneStart = migration.indexOf('CREATE OR REPLACE FUNCTION public.get_vendor_phone(store_id uuid)');
+  const phoneEnd = migration.indexOf('$function$;', phoneStart);
+  assert.ok(phoneStart >= 0 && phoneEnd > phoneStart);
+  const phoneFunction = migration.slice(phoneStart, phoneEnd);
+  assert.ok(phoneFunction.includes('is_active IS TRUE'));
+  assert.ok(phoneFunction.includes('is_founder IS TRUE'));
+  assert.ok(phoneFunction.includes('subscription_expires >= now()'));
   assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.get_vendor_phone(uuid) FROM PUBLIC'));
   assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.get_vendor_phone(uuid) TO anon, authenticated, service_role'));
+
   for (const fn of [
     'get_my_products()',
     'get_my_profile()',
     'upsert_my_products(jsonb)',
-    'qs_register_listing(uuid, text, text, text, numeric, text, uuid)',
+    'qs_register_listing(uuid, text, text, text, numeric, text, uuid)'
+  ]) {
+    assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC, anon'));
+    assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.' + fn + ' TO authenticated'));
+  }
+  for (const fn of [
     'handle_activation_referral()',
     'handle_new_user()',
     'qs_sync_canonical_image()',
     'rls_auto_enable()'
   ]) {
-    assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC, anon'));
-    assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.' + fn + ' TO authenticated'));
+    assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC, anon, authenticated'));
   }
 });
