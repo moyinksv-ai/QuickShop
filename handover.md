@@ -1411,3 +1411,11 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 
 ### Owner's product direction
 - Restore the reliability and quality of the full live product before shifting focus to positioning and landing-page readjustment. The next positioning work should reflect the current product capabilities and real vendor usage, not the older early-stage landing copy.
+
+
+### Latest onboarding follow-up validation — 2026-12-06
+- Branch head: `98fc198175f74ebe8c9084dc9994b34bb802971b`; base `main` remains `a91a4cb04000e5dae37ab9346bfb9baec0195271`.
+- GitHub Actions run `47620516076`: **177 tests passed, 0 failed**; JavaScript undefined-identifier lint passed. Boot/navigation run `47620516024` passed.
+- Vercel preview for this exact head is READY: `quickshopper-i4kssie79-moyinks-projects-5a3815db.vercel.app`.
+- The profile hydration migration and public catalogue activation migration are both committed to the PR branch only. Neither has been applied to production.
+- No Android/real-device smoke test has been run; the full public-to-first-vendor journey above remains a release gate.
