@@ -1324,3 +1324,38 @@ Validation target: run `node --test tests/boot-reliability.test.js tests/regress
 - Regression coverage: executable tests cover metadata-phase retry, changed-row-phase Realtime deletion retry, retry hard limit, slug lookup query shape and owner classification, plus both CDN fallback paths and accurate startup messaging. CI must run all `tests/*.test.js` and syntax/no-undef checks before preview acceptance.
 - Android preview acceptance: owner confirmed the Android checks passed on the branch preview. Additional Realtime race-window tests remain covered by CI. from a marketplace vendor card's `Order on WhatsApp` CTA on a normal connection; confirm storefront skeleton resolves into the correct vendor catalogue, no false no-network message appears, and WhatsApp checkout opens only after the buyer presses Checkout. Also test an offline cached storefront, a vendor slug rename followed by another vendor claiming the old slug, and a Realtime add/delete during freshness reconciliation.
 - Safety: no production data or Supabase schema was modified. This follow-up remains preview-only until the refreshed CI and preview checks pass; no Supabase schema/data changes were made.
+
+
+## 2026-12-06 — Onboarding, boot, entitlement and cache audit follow-up
+
+### Verified release baseline
+- Verified `main` at `a91a4cb04000e5dae37ab9346bfb9baec0195271`.
+- Verified production alias `quickshopper.vercel.app` deployed that exact SHA (READY deployment `dpl_5tEtNewL8cBfFKrm8MmRUoNV8wnS`).
+- No production database writes, migrations, merges or production deployments were performed during this audit.
+- Read `handover.md`, `regression.md` and `CLAUDE_REVIEW_PR20.md`; historical top-level entries contain older SHAs, so the verified repository/deployment SHA above supersedes them.
+
+### Audit branch
+- Branch: `fix/onboarding-boot-entitlement-audit-2026-12-06` (created from the verified main SHA).
+- Startup state is now separate from `qs-auth-pending`: only a returning vendor with `qs_session_active` gets `qs-startup-pending`; OTP/reset state no longer triggers the startup surface. Storefront and first-time landing entries do not receive the startup blocker.
+- Auth startup recovery is limited to the returning-vendor startup state; script-load recovery is route-aware.
+- Sync uses a 15-second bounded caller promise, invalidates late local application, and only blocks when the vendor has neither usable local data nor a successful initial-sync marker. Existing local data gets a non-blocking status toast. The timeout does not abort every already-issued queue/Supabase HTTP request; do not describe it as network cancellation.
+- Service-worker navigation timeout is now 15 seconds and applies only when a route-correct cached fallback exists. Marketplace routes cannot fall back to vendor `index.html`.
+- Cached slug identity and current profile/entitlement now use one 5-second abortable profile query. Offline cache use skips the network identity check; online failure does not authorize an unverified slug cache.
+- Marketplace first-page reconciliation performs an authoritative refresh on either increase or decrease in eligible offer count, covering activation of vendors whose existing listing timestamps predate the current freshness cursor.
+- Added migration `20261206070000_enforce_public_catalog_activation_gate.sql` to make the directly readable `public_catalog_products` view apply the same active/founder/expiry gate as `qs_get_store`. **Migration is committed to the branch only and has NOT been applied to Supabase.** Apply only after owner review/approval.
+
+### Tests and preview
+- GitHub Actions run `47617699997`: 160/160 tests passed; JavaScript undefined-identifier lint passed.
+- Added real-index jsdom entry-mode tests, OTP separation and mutation check; sync timeout/local-data tests; slow-navigation and route-fallback tests; slug query/timeout tests; marketplace activation-freshness tests; migration guard tests.
+- Vercel preview deployment for branch SHA `822558b669a71ccc92f49388535777a3d1a38e62` is READY: `quickshopper-h12zfxurw-moyinks-projects-5a3815db.vercel.app`. Preview does not apply the SQL migration.
+- No Android/real-device smoke test has been performed for this branch.
+
+### Remaining audit findings / owner decisions
+- The public projection currently exposes in-stock products for inactive vendors until the new migration is applied. Read-only DB snapshot counted 101 such products and 8 products without a matching profile; marketplace eligibility views themselves showed zero inactive/expired vendor leaks.
+- Signup trigger creates the profile with defaults and does not copy submitted name/business metadata. The subsequent profile RPC depends on `auth.uid()`; if email confirmation leaves signup without a session, the submitted business name can be lost. Live Auth confirmation settings were not available to verify.
+- Stock/cost fields are hidden by default in Add Product; zero quantity passes validation and is excluded from public catalog/marketplace.
+- Pro report range, CSV export and barcode scanner have no observed client-side entitlement gate. Do not change plan boundaries without owner decision.
+- Landing page says ₦1,500/month while Share Catalog copy says ₦1,500 once-for-life; the activation RPC grants 30 days. Payment claims remain pending after activation, and no admin rejection action was found in the current UI/API.
+- Marketplace snapshot now handles offer-count increases in code; the new test covers an older timestamp becoming eligible.
+- Sentry/Chart.js are synchronous in `index.html`. Simply adding `defer` is unsafe because `qs-init.js` synchronously injects the vendor app scripts before deferred head scripts execute. Defer/lazy-load only with a dependency-aware loader change.
+- No price/plan changes, admin claim workflow changes, real-device checks, migration application or production data changes were performed.
