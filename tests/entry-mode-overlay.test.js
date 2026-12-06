@@ -9,6 +9,9 @@ const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const styleSource = fs.readFileSync(path.join(root, 'styless.css'), 'utf8');
+const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
+const marketplaceSource = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
+const supabaseLoaderSource = fs.readFileSync(path.join(root, 'supabase-loader.js'), 'utf8');
 
 function renderEntry(search, sessionActive, html = indexHtml) {
   // Inline the repository's actual stylesheet so jsdom can compute the same
@@ -41,12 +44,44 @@ function renderEntry(search, sessionActive, html = indexHtml) {
   };
 }
 
-test('real index.html keeps startup overlay hidden for storefront and first-time landing entries', () => {
-  for (const query of ['?store=vendor-slug', '?token=share-token', '']) {
-    const entry = renderEntry(query, false);
-    assert.equal(entry.display, 'none', 'overlay must be hidden for ' + (query || 'plain landing'));
-    entry.dom.window.close();
+function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html = indexHtml) {
+  const entry = renderEntry(query, sessionActive, html);
+  assert.equal(entry.body.classList.contains('qs-cat-early'), true, 'catalog routes must be identified before first paint');
+  assert.equal(entry.body.classList.contains('qs-startup-pending'), false, 'catalog routes must not inherit vendor startup state');
+  assert.equal(entry.display, 'none', 'catalog must not show the generic full-screen startup overlay');
+  entry.dom.window.close();
+}
+
+test('real index.html keeps the generic startup overlay hidden for first-time landing and public catalog entries', () => {
+  const landing = renderEntry('', false);
+  assert.equal(landing.display, 'none', 'first-time landing must paint without a startup blocker');
+  landing.dom.window.close();
+
+  // Exercise the exact persisted-session condition that previously caused
+  // vendor startup UI to leak into public customer routes.
+  for (const query of [
+    '?store=vendor-123&pid=product-456&from=market&market_product=rice',
+    '?store=vendor-123',
+    '?token=share-token'
+  ]) {
+    assertCatalogEntryHasNoGenericStartupOverlay(query, true);
+    assertCatalogEntryHasNoGenericStartupOverlay(query, false);
   }
+});
+
+test('marketplace vendor CTA carries a public storefront handoff, not a vendor-app route', () => {
+  assert.match(marketplaceSource, /var storeUrl\s*=\s*'\\/\\?store='[\\s\\S]{0,260}&from=market/);
+  assert.match(catalogSource, /var MARKET_ORIGIN = _p\.get\('from'\) === 'market'/);
+  assert.match(catalogSource, /var skels = document\.createElement\('div'\);[\\s\\S]{0,100}skels\.id = 'cat-skeletons'/);
+  assert.match(catalogSource, /injectCSS\(\);[\\s\\S]{0,180}document\.body\.classList\.add\('qs-cat'\);[\\s\\S]{0,220}buildShell\(\);[\\s\\S]{0,220}waitForClient\(20000\)/);
+});
+
+test('storefront client bootstrap has a bounded second CDN fallback and a neutral service error', () => {
+  assert.match(supabaseLoaderSource, /cdn\.jsdelivr\.net\\/npm\\/@supabase\\/supabase-js/);
+  assert.match(supabaseLoaderSource, /unpkg\.com\\/@supabase\\/supabase-js/);
+  assert.match(supabaseLoaderSource, /}, 7000\)/);
+  assert.match(catalogSource, /Storefront could not connect to its data service\. Check your connection and try again\./);
+  assert.doesNotMatch(catalogSource, /You have no internet connection/);
 });
 
 test('real index.html shows exactly the startup overlay for a returning vendor hint', () => {
@@ -64,13 +99,14 @@ test('OTP/reset auth-pending state does not activate the startup overlay', () =>
   entry.dom.window.close();
 });
 
-test('mutation check: coupling startup overlay back to qs-auth-pending is detected', () => {
+test('mutation check: losing the early catalog route guard is detected for a returning vendor', () => {
   const mutant = indexHtml.replace(
-    "} else if (localStorage.getItem('qs_session_active') === 'true') {",
-    '} else {'
+    'if (_isCatalog) {',
+    'if (false) {'
   );
-  assert.notEqual(mutant, indexHtml, 'the mutation must remove the returning-vendor-only condition');
-  const entry = renderEntry('', false, mutant);
-  assert.equal(entry.display, 'flex', 'the first-time landing assertion would fail if every visitor got startup-pending');
-  entry.dom.window.close();
+  assert.notEqual(mutant, indexHtml, 'the mutation must remove the early catalog route guard');
+  assert.throws(
+    () => assertCatalogEntryHasNoGenericStartupOverlay('?store=vendor-123&from=market', true, mutant),
+    /catalog routes must be identified before first paint/
+  );
 });
