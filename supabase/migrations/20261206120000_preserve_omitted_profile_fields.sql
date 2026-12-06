@@ -1,34 +1,50 @@
 -- Preserve profile columns omitted by a partial upsert payload.
--- This is required for email-confirmation onboarding: the signup request has no
--- authenticated session, so profile metadata is applied after verification.
--- A partial profile patch must not erase existing business/profile fields.
+-- Email-confirmation signup has no authenticated session before verification;
+-- profile hydration therefore happens only after Supabase supplies a verified user.
+-- Partial patches must preserve omitted fields, and anonymous callers must not
+-- be able to invoke this SECURITY DEFINER function without an auth.uid().
 
 CREATE OR REPLACE FUNCTION public.upsert_my_profile(p jsonb)
 RETURNS void
-LANGUAGE sql
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_payload jsonb := coalesce(p, '{}'::jsonb);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required'
+      USING ERRCODE = '28000';
+  END IF;
+
   INSERT INTO public.profiles (
     id, name, business_name, email, created_at, avatar_url
   )
   VALUES (
-    auth.uid(),
-    CASE WHEN coalesce(p, '{}'::jsonb) ? 'name' THEN p->>'name' ELSE NULL END,
-    CASE WHEN coalesce(p, '{}'::jsonb) ? 'business_name' THEN p->>'business_name' ELSE 'My Store' END,
-    CASE WHEN coalesce(p, '{}'::jsonb) ? 'email' THEN p->>'email' ELSE NULL END,
-    coalesce(nullif(p->>'created_at', '')::timestamptz, now()),
-    CASE WHEN coalesce(p, '{}'::jsonb) ? 'avatar_url' THEN p->>'avatar_url' ELSE NULL END
+    v_user_id,
+    CASE WHEN v_payload ? 'name' THEN v_payload->>'name' ELSE NULL END,
+    CASE WHEN v_payload ? 'business_name' THEN v_payload->>'business_name' ELSE 'My Store' END,
+    CASE WHEN v_payload ? 'email' THEN v_payload->>'email' ELSE NULL END,
+    coalesce(nullif(v_payload->>'created_at', '')::timestamptz, now()),
+    CASE WHEN v_payload ? 'avatar_url' THEN v_payload->>'avatar_url' ELSE NULL END
   )
   ON CONFLICT (id) DO UPDATE SET
-    name = CASE WHEN coalesce(p, '{}'::jsonb) ? 'name'
+    name = CASE WHEN v_payload ? 'name'
       THEN excluded.name ELSE public.profiles.name END,
-    business_name = CASE WHEN coalesce(p, '{}'::jsonb) ? 'business_name'
+    business_name = CASE WHEN v_payload ? 'business_name'
       THEN excluded.business_name ELSE public.profiles.business_name END,
-    email = CASE WHEN coalesce(p, '{}'::jsonb) ? 'email'
+    email = CASE WHEN v_payload ? 'email'
       THEN excluded.email ELSE public.profiles.email END,
-    created_at = CASE WHEN nullif(p->>'created_at', '') IS NOT NULL
+    created_at = CASE WHEN nullif(v_payload->>'created_at', '') IS NOT NULL
       THEN excluded.created_at ELSE public.profiles.created_at END,
-    avatar_url = CASE WHEN coalesce(p, '{}'::jsonb) ? 'avatar_url'
+    avatar_url = CASE WHEN v_payload ? 'avatar_url'
       THEN excluded.avatar_url ELSE public.profiles.avatar_url END;
+END;
 $function$;
+
+-- This RPC is only for a verified signed-in user's own profile.
+-- Keep service_role access for trusted server-side maintenance and the owner.
+REVOKE ALL ON FUNCTION public.upsert_my_profile(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.upsert_my_profile(jsonb) TO authenticated;
