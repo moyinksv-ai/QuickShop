@@ -1387,13 +1387,15 @@ test('sale and reversal request IDs cannot be reused across unrelated stock oper
 
 test('new-product offline image refs are queued before add and cleared only after the queue commit', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
-  const queueBlock = inventorySource.indexOf('const _localRefsForQueue');
+  const handlerStart = inventorySource.indexOf('const canonicalId = selectedCanonicalId()');
+  const addBranchStart = inventorySource.indexOf('} else {\n            product = {', handlerStart);
+  const queueCall = inventorySource.indexOf('await queueProductMutationBeforeApply(syncType, queuedProduct', addBranchStart);
   const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
-  assert.ok(queueBlock >= 0 && addSuccess > queueBlock);
-  const queueToSuccess = inventorySource.slice(queueBlock, addSuccess);
-  assert.match(queueToSuccess, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  assert.ok(handlerStart >= 0 && addBranchStart > handlerStart && queueCall > addBranchStart && addSuccess > queueCall);
+  const addBranch = inventorySource.slice(addBranchStart, queueCall);
+  assert.match(addBranch, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  const queueToSuccess = inventorySource.slice(queueCall, addSuccess);
   assert.match(queueToSuccess, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
-  assert.match(queueToSuccess, /await queueProductMutationBeforeApply\(syncType, queuedProduct/);
   const clearRefsAt = inventorySource.indexOf('_pendingLocalImageRefs.img1 = null', addSuccess);
   const clearFormAt = inventorySource.indexOf('clearAddForm()', addSuccess);
   assert.ok(clearRefsAt > addSuccess && clearFormAt > clearRefsAt,
