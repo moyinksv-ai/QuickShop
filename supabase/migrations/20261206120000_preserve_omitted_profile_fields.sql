@@ -63,3 +63,11 @@ GRANT EXECUTE ON FUNCTION public.upsert_my_products(jsonb) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.qs_register_listing(uuid, text, text, text, numeric, text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.qs_register_listing(uuid, text, text, text, numeric, text, uuid) TO authenticated;
+
+-- Trigger/event-trigger helpers are not API endpoints. Their installed
+-- triggers continue to invoke them, but direct PostgREST RPC execution is
+-- unnecessary for anon or authenticated clients.
+REVOKE ALL ON FUNCTION public.handle_activation_referral() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.qs_sync_canonical_image() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated;
