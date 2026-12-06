@@ -26,7 +26,7 @@ test('public catalogue projection applies the same active/founder/expiry gate as
 });
 
 test('mutation check: removing activation eligibility is detected by the migration guard', () => {
-  const mutant = migration.replace('AND vendor.is_active IS TRUE', 'AND TRUE');
+  const mutant = migration.replaceAll('AND vendor.is_active IS TRUE', 'AND TRUE');
   assert.notEqual(mutant, migration);
   assert.doesNotMatch(mutant, /vendor\.is_active IS TRUE/);
 });
