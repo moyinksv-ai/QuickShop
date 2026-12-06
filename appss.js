@@ -1122,6 +1122,9 @@ function handleTouchEnd() {
 
   // Concurrent callers for the same vendor await one real push+pull result.
   // A second account must never inherit another vendor's sync result.
+  let _syncRunSequence = 0;
+  let _syncBlockingOverlayActive = false;
+
   async function syncCloudData(user, options = {}) {
     const requestedUserId = user && user.id ? String(user.id) : null;
     if (syncCloudInFlightPromise) {
@@ -1132,13 +1135,53 @@ function handleTouchEnd() {
         error: 'Another account sync is still finishing.'
       };
     }
+
+    const runId = ++_syncRunSequence;
+    const runPromise = syncCloudDataInternal(user, Object.assign({}, options, { _syncRunId: runId }));
     syncCloudInFlightUserId = requestedUserId;
-    syncCloudInFlightPromise = syncCloudDataInternal(user, options);
+    syncCloudInFlightPromise = runPromise;
+    let timeoutId = null;
     try {
-      return await syncCloudInFlightPromise;
+      const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
+      const outcome = await Promise.race([
+        runPromise.then(
+          value => ({ status: 'resolved', value: value }),
+          error => ({ status: 'rejected', error: error })
+        ),
+        new Promise(resolve => {
+          timeoutId = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs);
+        })
+      ]);
+
+      if (outcome.status === 'timeout') {
+        // Invalidate the late run before allowing a retry. Its continuation
+        // checks this generation before applying any fetched state.
+        if (_syncRunSequence === runId) {
+          _syncRunSequence += 1;
+          isSyncInProgress = false;
+          if (_syncBlockingOverlayActive) {
+            showLoading(false);
+            _syncBlockingOverlayActive = false;
+          }
+          if (syncCloudInFlightPromise === runPromise) {
+            syncCloudInFlightPromise = null;
+            syncCloudInFlightUserId = null;
+          }
+        }
+        return {
+          ok: false, pullOk: false, skipped: true, timedOut: true,
+          reason: 'timeout',
+          error: 'Cloud sync is taking longer than expected. You can keep using QuickShop; retry sync when ready.'
+        };
+      }
+      if (outcome.status === 'rejected') throw outcome.error;
+      return outcome.value;
     } finally {
-      syncCloudInFlightPromise = null;
-      syncCloudInFlightUserId = null;
+      if (timeoutId) clearTimeout(timeoutId);
+      if (syncCloudInFlightPromise === runPromise) {
+        syncCloudInFlightPromise = null;
+        syncCloudInFlightUserId = null;
+      }
     }
   }
 
@@ -1180,7 +1223,22 @@ function handleTouchEnd() {
         error: 'A cloud sync is already in progress.' };
     }
     isSyncInProgress = true;
-    showLoading(true, 'Syncing data...');
+    const hasLocalData = !!(
+      (state.products && state.products.length) ||
+      (state.sales && state.sales.length) ||
+      (state.notes && state.notes.length) ||
+      (state.logs && state.logs.length)
+    );
+    const shouldBlockForInitialSync = !hasLocalData &&
+      document.body.classList.contains('mode-app') &&
+      !document.body.classList.contains('qs-cat-early');
+    if (shouldBlockForInitialSync) {
+      showLoading(true, 'Syncing your data for the first time...');
+      _syncBlockingOverlayActive = true;
+    } else if (options.suppressToast !== true) {
+      toast('Syncing data...', 'info', 1800);
+    }
+    const isCurrentSyncRun = () => !options._syncRunId || options._syncRunId === _syncRunSequence;
     // Callers (Sync Now, pull-to-refresh) need the real outcome instead of
     // assuming success — record it here instead of only toasting internally.
     let pendingResult = null;
@@ -1188,6 +1246,7 @@ function handleTouchEnd() {
     let syncError = null;
     try {
       if (window.qsdb && window.qsdb.syncPendingToSupabase) pendingResult = await window.qsdb.syncPendingToSupabase();
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
       const supabase = getClient();
       // products and notes use fetchAllRows to page past Supabase's 1 000-row
       // silent cap. sales/categories/logs are range-bounded or small by design.
@@ -1199,6 +1258,7 @@ function handleTouchEnd() {
         supabase.from('categories').select('*').eq('user_id', user.id),
         supabase.from('audit_logs').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(200)
       ]);
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
       const cloudProducts = (cloudProductRows || []).map(p => ({
         id: p.id, name: p.name, barcode: p.barcode, price: p.price, cost: p.cost, qty: p.qty,
         category: p.category || 'Others', image: p.image_url, image2: p.image_url2 || null, icon: p.icon,
@@ -1232,6 +1292,7 @@ function handleTouchEnd() {
           ? window.qsdb.getStablePending(user.id)
           : window.qsdb.getAllPending(user.id)
       )) || [];
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
       const pendingProductIds = getPendingProductIds(pendingChanges);
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
       cloudProducts.forEach(p => {
@@ -1283,6 +1344,7 @@ function handleTouchEnd() {
             type: 'addNote',
             item: Object.assign({}, localNote, { expectedUpdatedAt: null, requestId: noteUid() })
           });
+          if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
         }
       }
       state.categories = cloudCategories.length > 0 ? cloudCategories : (state.categories.length > 0 ? state.categories : [...DEFAULT_CATEGORIES]);
@@ -1297,15 +1359,23 @@ function handleTouchEnd() {
       syncError = e;
     }
     finally {
-      showLoading(false);
-      isSyncInProgress = false;
-      _lastSyncAt = Date.now();
+      if (isCurrentSyncRun()) {
+        if (_syncBlockingOverlayActive) {
+          showLoading(false);
+          _syncBlockingOverlayActive = false;
+        }
+        isSyncInProgress = false;
+        _lastSyncAt = Date.now();
+      }
     }
+    if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
     initAppUI();
     if (window.__QS_INVENTORY && typeof window.__QS_INVENTORY.restorePendingProductImagePreviews === 'function') {
       await window.__QS_INVENTORY.restorePendingProductImagePreviews();
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
     }
     await saveState();
+    if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
 
     // A product can be edited while the cloud pull is running. Re-check this
     // vendor's queue after reconciliation and flush any actions that arrived
@@ -1314,8 +1384,10 @@ function handleTouchEnd() {
         typeof window.qsdb.syncPendingToSupabase === 'function') {
       try {
         const queuedAfterPull = await window.qsdb.getAllPending(user.id);
+        if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
         if (queuedAfterPull && queuedAfterPull.length > 0) {
           pendingResult = await window.qsdb.syncPendingToSupabase();
+          if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
         }
       } catch (queueCheckError) {
         errlog('post-pull pending queue check failed', queueCheckError);
