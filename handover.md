@@ -1365,3 +1365,11 @@ Validation target: run `node --test tests/boot-reliability.test.js tests/regress
 - The Add Product form now commits the durable `addProduct`/`updateProduct` action to IndexedDB before mutating live product state. Queue failure leaves the form, draft and offline-image references intact; a post-commit local apply failure is reported separately because the action is already safely queued.
 - The shared helper is covered by executable queue-success, queue-failure, queue-rejection and post-commit-apply-failure tests.
 - **Bulk CSV import remains a separate path** and still calls `app().importProduct` before its queue write. It was not changed in this PR because safe batch idempotency/partial-failure semantics need a dedicated test and design. Do not claim all product-import paths are queue-before-mutation until that is addressed.
+
+
+### Final validation update — Add Product queue ordering included
+- Latest application-code SHA: `ee5aea0344e3f83544a3deb8f59b1b4923ae9315`.
+- GitHub Actions run `47618172504`: 165 tests passed, 0 failed; JavaScript undefined-identifier lint passed. Boot/navigation reliability run `47618176130` passed.
+- Vercel preview for that application-code SHA is READY: `quickshopper-5f73abz8y-moyinks-projects-5a3815db.vercel.app`.
+- Add Product/Edit Product form mutations now follow durable IndexedDB queue commit. Queue failure preserves the form and offline-image refs. Bulk CSV import remains a separate queue-order follow-up.
+- This validation does not include Android/real-device testing and does not include applying the public-catalog SQL migration.
