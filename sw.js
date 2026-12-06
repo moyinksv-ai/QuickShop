@@ -270,7 +270,7 @@ self.addEventListener('fetch', function (event) {
   /* 3. Chrome extensions / non-http — ignore */
   if (!url.startsWith('http')) return;
 
-  /* 4. Navigation (page loads) — network-first, fall back to cached index.html
+  /* 4. Navigation (page loads) — network-first, use only route-correct cached fallback
    *    This is what makes the app open offline after first visit. */
   if (request.mode === 'navigate') {
     event.respondWith(
@@ -278,7 +278,7 @@ self.addEventListener('fetch', function (event) {
         fetch: function (req, init) { return fetch(req, init); },
         caches: caches,
         cacheName: CACHE_NAME,
-        timeoutMs: 8000,
+        timeoutMs: 15000,
         AbortController: AbortController,
         Response: Response
       })

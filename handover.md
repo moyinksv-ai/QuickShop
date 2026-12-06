@@ -1324,3 +1324,154 @@ Validation target: run `node --test tests/boot-reliability.test.js tests/regress
 - Regression coverage: executable tests cover metadata-phase retry, changed-row-phase Realtime deletion retry, retry hard limit, slug lookup query shape and owner classification, plus both CDN fallback paths and accurate startup messaging. CI must run all `tests/*.test.js` and syntax/no-undef checks before preview acceptance.
 - Android preview acceptance: owner confirmed the Android checks passed on the branch preview. Additional Realtime race-window tests remain covered by CI. from a marketplace vendor card's `Order on WhatsApp` CTA on a normal connection; confirm storefront skeleton resolves into the correct vendor catalogue, no false no-network message appears, and WhatsApp checkout opens only after the buyer presses Checkout. Also test an offline cached storefront, a vendor slug rename followed by another vendor claiming the old slug, and a Realtime add/delete during freshness reconciliation.
 - Safety: no production data or Supabase schema was modified. This follow-up remains preview-only until the refreshed CI and preview checks pass; no Supabase schema/data changes were made.
+
+
+## 2026-12-06 — Onboarding, boot, entitlement and cache audit follow-up
+
+### Verified release baseline
+- Verified `main` at `a91a4cb04000e5dae37ab9346bfb9baec0195271`.
+- Verified production alias `quickshopper.vercel.app` deployed that exact SHA (READY deployment `dpl_5tEtNewL8cBfFKrm8MmRUoNV8wnS`).
+- No production database writes, migrations, merges or production deployments were performed during this audit.
+- Read `handover.md`, `regression.md` and `CLAUDE_REVIEW_PR20.md`; historical top-level entries contain older SHAs, so the verified repository/deployment SHA above supersedes them.
+
+### Audit branch
+- Branch: `fix/onboarding-boot-entitlement-audit-2026-12-06` (created from the verified main SHA).
+- Startup state is now separate from `qs-auth-pending`: only a returning vendor with `qs_session_active` gets `qs-startup-pending`; OTP/reset state no longer triggers the startup surface. Storefront and first-time landing entries do not receive the startup blocker.
+- Auth startup recovery is limited to the returning-vendor startup state; script-load recovery is route-aware.
+- Sync uses a 15-second bounded caller promise, invalidates late local application, and only blocks when the vendor has neither usable local data nor a successful initial-sync marker. Existing local data gets a non-blocking status toast. The timeout does not abort every already-issued queue/Supabase HTTP request; do not describe it as network cancellation.
+- Service-worker navigation timeout is now 15 seconds and applies only when a route-correct cached fallback exists. Marketplace routes cannot fall back to vendor `index.html`.
+- Cached slug identity and current profile/entitlement now use one 5-second abortable profile query. Offline cache use skips the network identity check; online failure does not authorize an unverified slug cache.
+- Marketplace first-page reconciliation performs an authoritative refresh on either increase or decrease in eligible offer count, covering activation of vendors whose existing listing timestamps predate the current freshness cursor.
+- Added migration `20261206070000_enforce_public_catalog_activation_gate.sql` to make the directly readable `public_catalog_products` view apply the same active/founder/expiry gate as `qs_get_store`. **Migration is committed to the branch only and has NOT been applied to Supabase.** Apply only after owner review/approval.
+
+### Tests and preview
+- GitHub Actions run `47617699997`: 160/160 tests passed; JavaScript undefined-identifier lint passed.
+- Added real-index jsdom entry-mode tests, OTP separation and mutation check; sync timeout/local-data tests; slow-navigation and route-fallback tests; slug query/timeout tests; marketplace activation-freshness tests; migration guard tests.
+- Vercel preview deployment for branch SHA `822558b669a71ccc92f49388535777a3d1a38e62` is READY: `quickshopper-h12zfxurw-moyinks-projects-5a3815db.vercel.app`. Preview does not apply the SQL migration.
+- No Android/real-device smoke test has been performed for this branch.
+
+### Remaining audit findings / owner decisions
+- The public projection currently exposes in-stock products for inactive vendors until the new migration is applied. Read-only DB snapshot counted 101 such products and 8 products without a matching profile; marketplace eligibility views themselves showed zero inactive/expired vendor leaks.
+- Signup trigger creates the profile with defaults and does not copy submitted name/business metadata. The subsequent profile RPC depends on `auth.uid()`; if email confirmation leaves signup without a session, the submitted business name can be lost. Live Auth confirmation settings were not available to verify.
+- Stock/cost fields are hidden by default in Add Product; zero quantity passes validation and is excluded from public catalog/marketplace.
+- Pro report range, CSV export and barcode scanner have no observed client-side entitlement gate. Do not change plan boundaries without owner decision.
+- Landing page says ₦1,500/month while Share Catalog copy says ₦1,500 once-for-life; the activation RPC grants 30 days. Payment claims remain pending after activation, and no admin rejection action was found in the current UI/API.
+- Marketplace snapshot now handles offer-count increases in code; the new test covers an older timestamp becoming eligible.
+- Sentry/Chart.js are synchronous in `index.html`. Simply adding `defer` is unsafe because `qs-init.js` synchronously injects the vendor app scripts before deferred head scripts execute. Defer/lazy-load only with a dependency-aware loader change.
+- No price/plan changes, admin claim workflow changes, real-device checks, migration application or production data changes were performed.
+
+
+### Add Product queue ordering follow-up
+- The Add Product form now commits the durable `addProduct`/`updateProduct` action to IndexedDB before mutating live product state. Queue failure leaves the form, draft and offline-image references intact; a post-commit local apply failure is reported separately because the action is already safely queued.
+- The shared helper is covered by executable queue-success, queue-failure, queue-rejection and post-commit-apply-failure tests.
+- **Bulk CSV import remains a separate path** and still calls `app().importProduct` before its queue write. It was not changed in this PR because safe batch idempotency/partial-failure semantics need a dedicated test and design. Do not claim all product-import paths are queue-before-mutation until that is addressed.
+
+
+### Final validation update — Add Product queue ordering included
+- Latest application-code SHA: `ee5aea0344e3f83544a3deb8f59b1b4923ae9315`.
+- GitHub Actions run `47618172504`: 165 tests passed, 0 failed; JavaScript undefined-identifier lint passed. Boot/navigation reliability run `47618176130` passed.
+- Vercel preview for that application-code SHA is READY: `quickshopper-5f73abz8y-moyinks-projects-5a3815db.vercel.app`.
+- Add Product/Edit Product form mutations now follow durable IndexedDB queue commit. Queue failure preserves the form and offline-image refs. Bulk CSV import remains a separate queue-order follow-up.
+- This validation does not include Android/real-device testing and does not include applying the public-catalog SQL migration.
+
+
+## Owner priority — restore the complete first-time QuickShop journey (2026-12-06)
+
+**Owner confirmed Supabase email confirmation is enabled.** Treat this as a verified production setting, not an unknown.
+
+### Signup/profile risk and current fix in PR #23
+- Supabase `auth.signUp()` stores `full_name` and `business_name` in `auth.users.raw_user_meta_data`. With email confirmation enabled, signup has no authenticated session; `upsert_my_profile` uses `auth.uid()`, so the signup-time profile RPC cannot reliably write the profile.
+- The auth trigger creates the profile row with defaults but does not copy submitted name/business metadata. Before this patch, the signup handler ignored the false result from `setUserProfile` and continued to the verification notice; after OTP, `handleAuthUser` did not hydrate the missing fields.
+- PR #23 removes the pre-verification profile RPC. Once a verified `INITIAL_SESSION`/`SIGNED_IN` is received, it reads the existing profile, fills only missing profile fields from the durable auth user metadata, and bounds this setup wait to 5 seconds so a slow profile RPC cannot strand first login. It retries on a later login if the profile update fails.
+- The profile RPC payload now includes only explicitly supplied fields. Migration `20261206120000_preserve_omitted_profile_fields.sql` makes `upsert_my_profile` preserve omitted columns instead of replacing them with NULL. **This migration is branch-only and has NOT been applied to production.** Review and approve it before merging the application code.
+- Metadata is profile display data only; never use `user_metadata` for plan, activation, referral payout, or other authorization decisions.
+
+### Add Product form / scrolling
+- Cost price and stock quantity are now expanded by default for both Add and Edit Product; the vendor can still collapse the row manually. Last-used values remain preserved.
+- The Add Product workspace now locks background page scrolling, restores the exact previous scroll position on close, resets its own scroll position on open, uses a single momentum-enabled inner scroll surface with safe-area padding, and does not automatically summon the Android keyboard when opening. Desktop pointer devices retain first-field focus.
+- A rapid reopen cancels the pending close timer so a stale close callback cannot hide the reopened workspace.
+- This is a targeted scrolling/first-use improvement, not a general animation redesign.
+
+### Required end-to-end journey before production release
+Run on a real Android device, including a cold browser tab and installed PWA where possible:
+
+1. **Public entry:** open the landing page from a clean session; it paints without waiting for auth and has no returning-vendor blocker.
+2. **Landing → marketplace:** open the marketplace; verify loading, empty/error and populated states; open a marketplace card to `/?store=<id>`.
+3. **Marketplace → storefront:** storefront renders without the startup or sync blocker; test active/founder, inactive/expired soft gate, zero products and zero stock.
+4. **Storefront → marketplace → landing:** browser Back and the visible home/landing navigation return to the correct prior surface without reopening the wrong product/store route or blanking the page.
+5. **Signup:** start from landing, optionally through `/r/<code>`; verify referral capture survives navigation/reload. Test required name/email/password validation, optional business name, duplicate email and repeated taps.
+6. **Email verification:** signup must not depend on a session or profile RPC before verification. Verify valid, wrong, expired and resent codes; test verification on the same device and a different device. After verification, confirm the auth metadata hydrates `profiles.name` and `profiles.business_name`, and referral attribution resolves once.
+7. **First authenticated boot:** dashboard and inventory become usable even if profile hydration or first sync is slow; no indefinite spinner, no blank panel, no false no-network message. Confirm initial local state and cloud sync complete or report a recoverable state.
+8. **First product:** open Add Product; confirm Cost & stock is visible, page scrolling is natural, keyboard does not unexpectedly open, and Save works online and offline. Verify queue-before-mutation, offline image persistence, sync, refresh, and eventual storefront/marketplace eligibility.
+9. **Return/sign out:** navigate among vendor views, back to landing, sign out, reload, and sign in again. Confirm the auth screen and return path are correct and no stale overlay blocks the public page.
+
+### Deferred interaction-design follow-up (not part of this patch)
+- Audit the app's form open/close, modal presentation, button press feedback and panel transitions as one coherent interaction language. Aim for consistent timing/easing, no layout jumps, stable scroll anchoring and reduced-motion support. Do not introduce a broad transition framework or redesign as part of the current onboarding fix.
+- The owner's phrase "semantic conversation" needs clarification before translating it into an implementation spec; preserve the stated goal of a uniform feel without guessing at the design system.
+
+### Owner's product direction
+- Restore the reliability and quality of the full live product before shifting focus to positioning and landing-page readjustment. The next positioning work should reflect the current product capabilities and real vendor usage, not the older early-stage landing copy.
+
+
+### Latest onboarding follow-up validation — 2026-12-06
+- Branch head: `98fc198175f74ebe8c9084dc9994b34bb802971b`; base `main` remains `a91a4cb04000e5dae37ab9346bfb9baec0195271`.
+- GitHub Actions run `47620516076`: **177 tests passed, 0 failed**; JavaScript undefined-identifier lint passed. Boot/navigation run `47620516024` passed.
+- Vercel preview for this exact head is READY: `quickshopper-i4kssie79-moyinks-projects-5a3815db.vercel.app`.
+- The profile hydration migration and public catalogue activation migration are both committed to the PR branch only. Neither has been applied to production.
+- No Android/real-device smoke test has been run; the full public-to-first-vendor journey above remains a release gate.
+
+
+### Storefront first-paint follow-up — 2026-12-06
+- The entry-mode test now covers the marketplace CTA route (`?store=...&from=market`) and direct vendor catalogue (`?store=...`) with `qs_session_active=true` as well as a clean visitor. This is the previously missing persisted-vendor-session/public-customer-route combination.
+- The test verifies the early `qs-cat-early` route guard prevents the generic startup overlay and that the catalogue shell's own product skeleton is built before waiting for the Supabase client.
+- It also guards the marketplace CTA handoff, the bounded jsDelivr → unpkg Supabase loader fallback, and the neutral storefront data-service error wording. The storefront loading skeleton is intentional; it is not the generic vendor startup overlay.
+- Latest branch head: `d86ae56c3d00171e8515794c5050f1d16bde3076`; regression CI: 179/179 passed, lint passed; boot/navigation workflow passed; exact-head Vercel preview READY.
+- This is automated entry/shell coverage, not a real Android animation/performance test. The marketplace-to-storefront navigation remains a document navigation followed by the storefront skeleton; no new shared-element or crossfade transition was introduced.
+
+
+### Critical public-storefront regression found and corrected — 2026-12-06
+- Owner reported that opening a vendor from marketplace flashed the landing page and exposed landing/vendor interactions (including a floating checkout/cart surface) over the customer storefront.
+- Root cause: the early inline route-classifier in `index.html` had been changed to set `qs-cat-early`, but the Content Security Policy still contained the previous SHA-256 hash. Browsers therefore rejected the classifier before it could set the class. The landing page was eligible to paint during the interval before `catalog.js` injected its own `body.qs-cat` styles.
+- Corrected the CSP hash to the exact SHA-256 of the current inline route-classifier: `sha256-IRjU6lBPCk7EgCADGvFxJ9He9WLVX/EI/yS9aW7SBgY=`.
+- Added a regression guard that hashes every inline script in `index.html` and verifies that each exact hash is present in `script-src`. Also verifies that public catalog entries with a pre-existing vendor session hide the landing, login, vendor app, and bottom navigation surfaces at first paint.
+- Latest code commit before documentation update: `521c27e8246065a99932aba1cab2a19f95ee9ee1`; regression suite and undefined-identifier lint passed. Do not release until exact-head preview is rechecked and owner confirms the marketplace → product → vendor storefront → checkout flow on Android.
+- This is a correction to the prior "spinner removal" change: do not treat hidden generic overlay as success unless the public route guard is executing under the production CSP and all unrelated surfaces remain hidden.
+
+
+## 2026-12-06 — signed-out auth persistence and Supabase access audit
+
+### Auth/navigation follow-up
+- The sign-out flow now persists `qs_auth_screen_intent` in `sessionStorage` before Supabase local sign-out and same-path reload.
+- The early inline route classifier reads that intent before first paint and applies `qs-show-auth`, so the landing page cannot flash while the signed-out auth screen initializes.
+- The canonical landing/Home transition clears the intent. A successful verified sign-in also clears it. Interrupted OTP/password-reset state remains governed by its existing persistent markers.
+- Regression coverage checks early auth restoration, no generic startup overlay, landing hidden state, CSS auth visibility rule, sign-out intent, cold reload decision and clearing on Home/successful login.
+- The auth route is per-tab/session, not a global redirect: a fresh tab without an explicit auth intent still starts on landing.
+
+### Migration corrections — branch only; not applied
+- `20261206070000_enforce_public_catalog_activation_gate.sql` now updates both direct `products` table catalogue RLS policies (`anon` and `authenticated`) as well as the public catalogue view. The previous live policies allowed qty-positive products to be selected directly without checking vendor activation/expiry; this bypassed the view-level gate. New policies require active + founder/unexpired eligibility. Owner policies remain separate so vendors can still access their own records.
+- `20261206120000_preserve_omitted_profile_fields.sql` now uses a PL/pgSQL auth.uid() guard, preserves omitted partial-patch fields, revokes anon/PUBLIC execution from the profile upsert, and restricts user-scoped profile/product/listing SECURITY DEFINER RPCs to authenticated callers.
+- Do not apply these migrations until the owner explicitly authorizes the production schema change. They have not been applied in this work.
+
+### Access/security audit snapshot (read-only)
+- Vercel team membership for the QuickShop project: one confirmed team member, role OWNER. The five configured project environment keys include `ADMIN_PASSWORD_HASH` and `SUPABASE_SERVICE_KEY`; they are marked secret and were inspected with values masked. The listed environment variables were created/last edited by that same owner.
+- The admin UI uses the server-side `ADMIN_PASSWORD_HASH` gate; `admin_users` currently contains zero rows and is not the mechanism authorizing this admin UI. The service key is consumed by `api/admin.js` server-side.
+- Supabase Auth currently has 81 user records, 78 email-confirmed. Therefore QuickShop does not literally have only one app account; vendor/customer sign-in accounts already exist. This is distinct from Vercel project/admin access.
+- Supabase security checks returned no critical findings. Warnings include GraphQL schema visibility for public/authenticated roles. Reviewed policies show public product/profile/marketplace fields are exposed intentionally, while vendor sales, referral and payout rows are scoped by RLS. The anon profile column grants do not include profile email or phone_number. Public product column grants do not include cost.
+- The live `products_anon_catalog` and `products_authenticated_catalog` policies were only `qty > 0`; this is the direct catalogue activation-gate bypass now corrected in the pending migration.
+- `get_vendor_phone(uuid)` remains publicly executable to support public storefront WhatsApp contact; it returns the active vendor contact number by store ID. This is intentional public business-contact data.
+- Supabase organization membership enumeration is not available through the connected project tools, and Vercel Security Review findings could not be retrieved (API returned 404). Do not claim a complete audit of every Supabase organization member or every possible compromise path.
+- Admin API has a 600 ms delay for invalid tokens; no durable server-side rate limiter was found in the inspected handler. Use a long random admin password and rotate it if ever shared/exposed.
+
+- The pending profile/security migration also revokes direct anon/PUBLIC execution from user-scoped profile/product/listing SECURITY DEFINER RPCs and trigger-only SECURITY DEFINER helpers. The intentional public `get_vendor_phone(uuid)` contact RPC is retained but now applies the same active/founder/unexpired entitlement filter.
+- Supabase Auth's leaked-password protection setting is currently disabled. Recommend enabling it in Supabase Auth password-security settings; this was read-only audited and not changed.
+
+
+## 2026-12-06 — Marketplace image eligibility (production migration applied)
+
+- Confirmed live root cause: `qs_market_offers_v2` filtered on `p.qty > 0` but did not require `image_url` or `image_url2`. A product edit could therefore leave an image-less in-stock offer eligible for marketplace aggregation.
+- Added migration `20261206183000_marketplace_require_product_images.sql`. It updates only `qs_market_offers_v2` and `qs_market_product_category_membership_v2`, requiring at least one non-empty image URL alongside stock. This also excludes image-less products from search results and product-category browsing through the dependent aggregate views/RPC.
+- Deliberately did not change `public_catalog_products`, storefront queries, product owner reads, or stock eligibility. Storefront remains stock-based and may show products without images.
+- Applied the three release migrations to Supabase production in order: `enforce_public_catalog_activation_gate`, `preserve_omitted_profile_fields`, `marketplace_require_product_images`. All returned success.
+- Live verification after application: marketplace offers 356; offers without either image 0; canonical marketplace products 352; marketplace category memberships 225; invalid/image-less category memberships 0. Storefront public catalogue still returns 364 in-stock rows, including 1 without an image. This confirms the marketplace-only rule and unchanged storefront behavior.
+- The offer count changed from 357 to 356, so existing marketplace freshness reconciliation detects the eligibility change and rebuilds the authoritative first page; no new client fetch loop or broad catalogue reload was introduced.
+- Regression CI passed for the exact branch head. Android auth journey was confirmed by the owner earlier; this image eligibility update is database-view-only plus migration/test files. Verify a marketplace refresh on Android if convenient.

@@ -198,7 +198,9 @@
       var landing = document.getElementById('qs-landing');
       var app = document.querySelector('.app');
       var bottomNav = document.querySelector('.bottom-nav');
-      body.classList.remove('qs-show-auth', 'qs-auth-pending', 'mode-app', 'qs-cat-early');
+      // An explicit Home/back-to-landing action ends the auth-screen intent.
+      try { sessionStorage.removeItem('qs_auth_screen_intent'); } catch (_) {}
+      body.classList.remove('qs-show-auth', 'qs-auth-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early');
       if (auth) { auth.removeAttribute('style'); auth.style.display = 'none'; }
       if (app) { app.removeAttribute('style'); app.style.display = 'none'; }
       if (bottomNav) { bottomNav.removeAttribute('style'); bottomNav.style.display = 'none'; }
@@ -238,7 +240,9 @@
       // A pending verification/reset step owns the auth surface. Do not clear its
       // persistence marker just because browser Back/Forward restores this entry.
       var hasPendingAuthFlow = body.classList.contains('qs-auth-pending');
-      body.classList.remove('mode-app', 'qs-cat-early');
+      // Persist an explicit auth-screen choice for reloads in this tab/PWA.
+      try { sessionStorage.setItem('qs_auth_screen_intent', 'true'); } catch (_) {}
+      body.classList.remove('mode-app', 'qs-cat-early', 'qs-startup-pending');
       if (!hasPendingAuthFlow) body.classList.remove('qs-auth-pending');
       body.classList.add('qs-show-auth');
       if (landing) landing.classList.add('qs-hidden');
@@ -392,8 +396,19 @@
 
   function showScriptRecovery(src, reason) {
     console.error('[QS] Required script failed to load:', src, reason || '');
+    // A failed storefront bundle is a storefront error, not an app-startup
+    // recovery state. Plain landing visitors should never be blocked by a
+    // vendor-app script that they do not need yet.
+    var recoveryMessage = isCatalog
+      ? 'This storefront could not finish loading. Please refresh to try again.'
+      : 'QuickShop could not finish loading a required component. Check your connection and retry. Your locally saved data is not cleared.';
+    if (!isCatalog &&
+        !document.body.classList.contains('qs-startup-pending') &&
+        !document.body.classList.contains('qs-show-auth')) {
+      return;
+    }
     if (window.QSBootRecovery && typeof window.QSBootRecovery.show === 'function') {
-      window.QSBootRecovery.show('QuickShop could not finish loading a required component. Check your connection and retry. Your locally saved data is not cleared.');
+      window.QSBootRecovery.show(recoveryMessage);
     } else {
       // The recovery helper is itself a static dependency. If it failed too,
       // build a minimal recovery surface here rather than leaving a hidden page.
@@ -404,7 +419,7 @@
         panel.setAttribute('role', 'alert');
         panel.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#09090b;color:#f5f5f5;font:16px/1.5 system-ui,sans-serif;text-align:center;';
         var message = document.createElement('p');
-        message.textContent = 'QuickShop could not finish loading. Check your connection and retry.';
+        message.textContent = recoveryMessage;
         var retry = document.createElement('button');
         retry.type = 'button';
         retry.textContent = 'Retry';

@@ -27,7 +27,7 @@
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
     script-src 'self'
-               'sha256-eSpIvWwELLQenk+JZ2B5OZ1KSCqJomPFU/uQbg67J8Q='
+               'sha256-7vM9kcrLHNyVxB9D3HZlbDwpkoGWVkcFTeGAeUjjVe0='
                'sha256-H9D2721gaHb9zqSBbdjWBLDKEMqEtOpMRmtNzDJlKbM='
                https://unpkg.com
                https://cdn.jsdelivr.net
@@ -139,7 +139,7 @@
       text-align: center;
       font: 15px/1.5 system-ui, sans-serif;
     }
-    body.qs-auth-pending #qs-startup-loading { display: flex !important; }
+    body.qs-startup-pending:not(.qs-cat-early) #qs-startup-loading { display: flex !important; }
 
     /* During auth startup, keep the landing hidden until session routing resolves. */
 
@@ -703,18 +703,22 @@
       #qs-landing .ql-nav-signin { padding-left: 4px; padding-right: 4px; }
     }
 </style></head>
-<body class="qs-auth-pending">  <script>
+<body>  <script>
     (function() {
       try {
         var _p = new URLSearchParams(window.location.search);
         var _isCatalog = _p.has('store') || _p.has('token');
+        var _authIntent = false;
+        try { _authIntent = sessionStorage.getItem('qs_auth_screen_intent') === 'true'; } catch (_) {}
         if (_isCatalog) {
           document.body.classList.add('qs-cat-early');
-        } else {
-          document.body.classList.add('qs-auth-pending');
-          if (localStorage.getItem('qs_session_active') === 'true') {
-            document.body.classList.add('mode-app');
-          }
+        } else if (_authIntent) {
+          // Keep an explicitly selected auth screen across reloads, before first paint.
+          document.body.classList.add('qs-show-auth');
+        } else if (localStorage.getItem('qs_session_active') === 'true') {
+          // Only a returning vendor needs a blocking startup state. Keep
+          // qs-auth-pending reserved for interrupted OTP/reset flows.
+          document.body.classList.add('qs-startup-pending', 'mode-app');
         }
       } catch(e) { console.warn('QuickShop: storage check failed', e); }
     })();
@@ -1131,17 +1135,18 @@
       <input id="invPrice" type="number" placeholder="Selling price *" min="0" step="0.01"
              inputmode="decimal" style="flex:1;" />
     </div>
-    <div class="add-row" id="invMoreDetailsRow" style="display:none;">
+    <div class="add-row" id="invMoreDetailsRow" style="display:flex;" aria-label="Cost and stock details">
       <input id="invCost" type="number" placeholder="Cost price" min="0" step="0.01"
-             inputmode="decimal" style="flex:1;" />
+             inputmode="decimal" aria-label="Cost price" style="flex:1;" />
       <input id="invQty" type="number" placeholder="Stock qty" min="0"
-             inputmode="numeric" style="flex:1;" />
+             inputmode="numeric" aria-label="Stock quantity" style="flex:1;" />
     </div>
     <div class="add-row" style="margin-top:-4px;">
-      <button id="invMoreDetailsToggle" type="button"
+      <button id="invMoreDetailsToggle" type="button" aria-expanded="true"
+        aria-controls="invMoreDetailsRow"
         style="background:none;border:none;color:var(--text-muted,#888);
                font-size:12px;font-weight:600;cursor:pointer;padding:2px 0;
-               text-align:left;min-height:32px;">▸ Cost &amp; stock</button>
+               text-align:left;min-height:32px;">▴ Cost &amp; stock</button>
     </div>
     <div class="add-row"><select id="invCategory" style="flex:1;"></select></div>
     <textarea id="invDesc"

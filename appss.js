@@ -888,13 +888,14 @@ function handleTouchEnd() {
       // SECURITY DEFINER bypasses that; id is always auth.uid() inside the
       // function, so this can never target another user's row even though
       // the `uid` argument here is no longer sent to the database.
-      const { error } = await supabase.rpc('upsert_my_profile', {
-        p: {
-          name: profile.name, business_name: profile.businessName,
-          email: profile.email, created_at: profile.createdAt ? new Date(profile.createdAt).toISOString() : new Date().toISOString(),
-          avatar_url: profile.avatarUrl !== undefined ? profile.avatarUrl : undefined
-        }
-      });
+      const profilePayload = {
+        name: profile.name,
+        business_name: profile.businessName,
+        email: profile.email
+      };
+      if (profile.createdAt) profilePayload.created_at = new Date(profile.createdAt).toISOString();
+      if (profile.avatarUrl !== undefined) profilePayload.avatar_url = profile.avatarUrl;
+      const { error } = await supabase.rpc('upsert_my_profile', { p: profilePayload });
       if (error) throw error;
       return true;
     } catch (e) { errlog('setUserProfile', e); return false; }
@@ -908,6 +909,36 @@ function handleTouchEnd() {
       if (error) throw error;
       return data;
     } catch (e) { errlog('getUserProfile', e); return null; }
+  }
+
+  // Email confirmation is enabled: signUp deliberately has no authenticated
+  // session, so profile writes must wait until a verified auth event. Recover
+  // the signup metadata after verification (including on another device),
+  // without replacing profile fields that the vendor has already customized.
+  function buildSignupProfilePatch(user, existingProfile) {
+    const metadata = user && user.user_metadata || {};
+    const existing = existingProfile || null;
+    const patch = {};
+    const signupName = typeof metadata.full_name === 'string' ? metadata.full_name.trim() : '';
+    const signupBusiness = typeof metadata.business_name === 'string' ? metadata.business_name.trim() : '';
+    const existingName = existing && typeof existing.name === 'string' ? existing.name.trim() : '';
+    const existingBusiness = existing && typeof existing.business_name === 'string' ? existing.business_name.trim() : '';
+
+    if (!existingName && signupName) patch.name = signupName;
+    if (signupBusiness && (!existingBusiness || existingBusiness === 'My Store')) {
+      patch.businessName = signupBusiness;
+    }
+    if ((!existing || !existing.email) && user && user.email) patch.email = user.email;
+    if ((!existing || !existing.created_at) && user && user.created_at) patch.createdAt = user.created_at;
+    return patch;
+  }
+
+  async function hydrateSignupProfileFromAuthUser(user) {
+    if (!user || !user.id) return true;
+    const existingProfile = await getUserProfile(user.id);
+    const patch = buildSignupProfilePatch(user, existingProfile);
+    if (!Object.keys(patch).length) return true;
+    return setUserProfile(user.id, patch);
   }
 
   // ── Local persistence helpers ─────────────────────────────────────────────
@@ -1122,6 +1153,9 @@ function handleTouchEnd() {
 
   // Concurrent callers for the same vendor await one real push+pull result.
   // A second account must never inherit another vendor's sync result.
+  let _syncRunSequence = 0;
+  let _syncBlockingOverlayActive = false;
+
   async function syncCloudData(user, options = {}) {
     const requestedUserId = user && user.id ? String(user.id) : null;
     if (syncCloudInFlightPromise) {
@@ -1132,16 +1166,52 @@ function handleTouchEnd() {
         error: 'Another account sync is still finishing.'
       };
     }
-    syncCloudInFlightUserId = requestedUserId;
-    syncCloudInFlightPromise = syncCloudDataInternal(user, options);
-    try {
-      return await syncCloudInFlightPromise;
-    } finally {
-      syncCloudInFlightPromise = null;
-      syncCloudInFlightUserId = null;
-    }
-  }
 
+    const runId = ++_syncRunSequence;
+    const runPromise = syncCloudDataInternal(user, Object.assign({}, options, { _syncRunId: runId }));
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
+    let timeoutId = null;
+    let boundedPromise;
+    boundedPromise = Promise.race([
+      runPromise.then(
+        value => ({ status: 'resolved', value: value }),
+        error => ({ status: 'rejected', error: error })
+      ),
+      new Promise(resolve => {
+        timeoutId = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs);
+      })
+    ]).then(outcome => {
+      if (outcome.status === 'timeout') {
+        // Invalidate the late run before allowing a retry. Its continuation
+        // checks this generation before applying any fetched state.
+        if (_syncRunSequence === runId) {
+          _syncRunSequence += 1;
+          isSyncInProgress = false;
+          if (_syncBlockingOverlayActive) {
+            showLoading(false);
+            _syncBlockingOverlayActive = false;
+          }
+        }
+        return {
+          ok: false, pullOk: false, skipped: true, timedOut: true,
+          reason: 'timeout',
+          error: 'Cloud sync is taking longer than expected. You can keep using QuickShop; retry sync when ready.'
+        };
+      }
+      if (outcome.status === 'rejected') throw outcome.error;
+      return outcome.value;
+    }).finally(() => {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (syncCloudInFlightPromise === boundedPromise) {
+        syncCloudInFlightPromise = null;
+        syncCloudInFlightUserId = null;
+      }
+    });
+
+    syncCloudInFlightUserId = requestedUserId;
+    syncCloudInFlightPromise = boundedPromise;
+    return await boundedPromise;
+  }
   function isRetryableCloudSyncError(error) {
     if (!error) return false;
     const status = Number(error.status || error.statusCode || 0);
@@ -1157,6 +1227,24 @@ function handleTouchEnd() {
       message.includes('connection') ||
       message.includes('offline') ||
       message.includes('aborted');
+  }
+
+  function shouldShowBlockingSyncOverlay(user, localState, storage, body) {
+    if (!user || !body || !body.classList ||
+        !body.classList.contains('mode-app') ||
+        body.classList.contains('qs-cat-early')) return false;
+    const data = localState || {};
+    const hasLocalData = !!(
+      (data.products && data.products.length) ||
+      (data.sales && data.sales.length) ||
+      (data.notes && data.notes.length) ||
+      (data.logs && data.logs.length)
+    );
+    let initialSyncAlreadyCompleted = false;
+    try {
+      initialSyncAlreadyCompleted = storage.getItem('qs_initial_sync_complete_' + user.id) === 'true';
+    } catch (_) {}
+    return !hasLocalData && !initialSyncAlreadyCompleted;
   }
 
   async function syncCloudDataInternal(user, options = {}) {
@@ -1180,7 +1268,14 @@ function handleTouchEnd() {
         error: 'A cloud sync is already in progress.' };
     }
     isSyncInProgress = true;
-    showLoading(true, 'Syncing data...');
+    const shouldBlockForInitialSync = shouldShowBlockingSyncOverlay(user, state, localStorage, document.body);
+    if (shouldBlockForInitialSync) {
+      showLoading(true, 'Syncing your data for the first time...');
+      _syncBlockingOverlayActive = true;
+    } else if (options.suppressToast !== true) {
+      toast('Syncing data...', 'info', 1800);
+    }
+    const isCurrentSyncRun = () => !options._syncRunId || options._syncRunId === _syncRunSequence;
     // Callers (Sync Now, pull-to-refresh) need the real outcome instead of
     // assuming success — record it here instead of only toasting internally.
     let pendingResult = null;
@@ -1188,6 +1283,7 @@ function handleTouchEnd() {
     let syncError = null;
     try {
       if (window.qsdb && window.qsdb.syncPendingToSupabase) pendingResult = await window.qsdb.syncPendingToSupabase();
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
       const supabase = getClient();
       // products and notes use fetchAllRows to page past Supabase's 1 000-row
       // silent cap. sales/categories/logs are range-bounded or small by design.
@@ -1199,6 +1295,7 @@ function handleTouchEnd() {
         supabase.from('categories').select('*').eq('user_id', user.id),
         supabase.from('audit_logs').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(200)
       ]);
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
       const cloudProducts = (cloudProductRows || []).map(p => ({
         id: p.id, name: p.name, barcode: p.barcode, price: p.price, cost: p.cost, qty: p.qty,
         category: p.category || 'Others', image: p.image_url, image2: p.image_url2 || null, icon: p.icon,
@@ -1232,6 +1329,7 @@ function handleTouchEnd() {
           ? window.qsdb.getStablePending(user.id)
           : window.qsdb.getAllPending(user.id)
       )) || [];
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
       const pendingProductIds = getPendingProductIds(pendingChanges);
       const productMap = new Map((state.products || []).map(p => [p.id, p]));
       cloudProducts.forEach(p => {
@@ -1283,6 +1381,7 @@ function handleTouchEnd() {
             type: 'addNote',
             item: Object.assign({}, localNote, { expectedUpdatedAt: null, requestId: noteUid() })
           });
+          if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
         }
       }
       state.categories = cloudCategories.length > 0 ? cloudCategories : (state.categories.length > 0 ? state.categories : [...DEFAULT_CATEGORIES]);
@@ -1297,15 +1396,23 @@ function handleTouchEnd() {
       syncError = e;
     }
     finally {
-      showLoading(false);
-      isSyncInProgress = false;
-      _lastSyncAt = Date.now();
+      if (isCurrentSyncRun()) {
+        if (_syncBlockingOverlayActive) {
+          showLoading(false);
+          _syncBlockingOverlayActive = false;
+        }
+        isSyncInProgress = false;
+        _lastSyncAt = Date.now();
+      }
     }
+    if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
     initAppUI();
     if (window.__QS_INVENTORY && typeof window.__QS_INVENTORY.restorePendingProductImagePreviews === 'function') {
       await window.__QS_INVENTORY.restorePendingProductImagePreviews();
+      if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
     }
     await saveState();
+    if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
 
     // A product can be edited while the cloud pull is running. Re-check this
     // vendor's queue after reconciliation and flush any actions that arrived
@@ -1314,8 +1421,10 @@ function handleTouchEnd() {
         typeof window.qsdb.syncPendingToSupabase === 'function') {
       try {
         const queuedAfterPull = await window.qsdb.getAllPending(user.id);
+        if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
         if (queuedAfterPull && queuedAfterPull.length > 0) {
           pendingResult = await window.qsdb.syncPendingToSupabase();
+          if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
         }
       } catch (queueCheckError) {
         errlog('post-pull pending queue check failed', queueCheckError);
@@ -1350,6 +1459,9 @@ function handleTouchEnd() {
     }
 
     const pendingOk = !pendingResult || pendingResult.ok !== false;
+    if (!syncError && pendingOk && user && user.id) {
+      try { localStorage.setItem('qs_initial_sync_complete_' + user.id, 'true'); } catch (_) {}
+    }
     const reasons = [];
     if (pendingResult && pendingResult.failedBatches && pendingResult.failedBatches.length) reasons.push(pendingResult.failedBatches.join(', '));
     if (pendingResult && pendingResult.fatalError) reasons.push(pendingResult.fatalError);
@@ -1549,8 +1661,10 @@ function handleTouchEnd() {
           }
           const user = data && data.user;
           if (!user || !user.id) throw new Error('Signup did not return a valid user');
-          const profile = { uid: user.id, name, businessName: business || null, email: user.email, createdAt: Date.now() };
-          await setUserProfile(user.id, profile);
+          // Email confirmation is enabled, so this response may have no session.
+          // Keep the submitted profile fields in auth user_metadata; the
+          // verified SIGNED_IN/INITIAL_SESSION path hydrates public.profiles.
+          // This also works when the user verifies on a different device.
 
           // Keep the captured referral until authenticated attribution resolves it.
 
@@ -1745,6 +1859,13 @@ function handleTouchEnd() {
 
   function showAuthStartupRecovery() {
     const recovery = window.QSBootRecovery;
+    // First-time visitors and interrupted OTP/reset flows do not need vendor
+    // session recovery. Leave their landing/auth screen visible while the
+    // optional vendor runtime waits for Supabase.
+    if (!document.body.classList.contains('qs-startup-pending')) {
+      if (recovery && typeof recovery.hide === 'function') recovery.hide();
+      return false;
+    }
     let canUseOffline = false;
     try {
       canUseOffline = !!(recovery && recovery.canUseOfflineSession(localStorage, navigator.onLine));
@@ -1772,7 +1893,7 @@ function handleTouchEnd() {
         canUseOffline = false;
       }
       if (canUseOffline) {
-        document.body.classList.remove('qs-auth-pending');
+        document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
         document.body.classList.add('mode-app');
         if (recovery && typeof recovery.hide === 'function') recovery.hide();
         return true;
@@ -1782,7 +1903,7 @@ function handleTouchEnd() {
     if (recovery && typeof recovery.show === 'function') {
       recovery.show('QuickShop could not verify your session yet. Check your connection and retry. Your locally saved data is not cleared.');
     } else {
-      document.body.classList.remove('qs-auth-pending');
+      document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
     }
     return false;
   }
@@ -1903,6 +2024,7 @@ function handleTouchEnd() {
   async function handleAuthUser(user) {
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
+    document.body.classList.remove('qs-startup-pending');
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
       window.QSBootRecovery.hide();
     }
@@ -1923,8 +2045,30 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       showVerificationNotice(user.email);
       return;
     }
+    // Successful verified authentication ends the signed-out/auth-screen intent.
+    try { sessionStorage.removeItem('qs_auth_screen_intent'); } catch (_) {}
     localStorage.setItem('qs_session_active', 'true');
     localStorage.setItem('qs_last_user_id', user.id);
+
+    // Hydrate the profile only after Supabase has supplied a verified session.
+    // Bound this setup step so a slow profile RPC cannot strand first login;
+    // signup metadata remains durable in auth.users and is retried next login.
+    let _profileHydrationTimer = null;
+    const _profileHydrationPromise = hydrateSignupProfileFromAuthUser(user).catch(error => {
+      errlog('verified signup profile hydration failed', error);
+      return false;
+    });
+    const _profileHydrationResult = await Promise.race([
+      _profileHydrationPromise,
+      new Promise(resolve => {
+        _profileHydrationTimer = setTimeout(() => resolve(false), 5000);
+      })
+    ]);
+    if (_profileHydrationTimer) clearTimeout(_profileHydrationTimer);
+    if (_profileHydrationResult === false) {
+      toast('Your account is ready. We will finish setting up your store details when the connection is available.', 'info');
+    }
+
     // Cache slim identity so renderSettingsPanel can render fully while offline.
     // Only id, email, and user_metadata — no tokens, no session data.
     try {
@@ -2048,7 +2192,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
 
       // Supabase emits SIGNED_OUT immediately for local scope. Keep this marker
       // until the next cold INITIAL_SESSION handler consumes it.
-      try { sessionStorage.setItem('qs_show_auth_after_signout', 'true'); } catch (_) {}
+      try {
+        sessionStorage.setItem('qs_show_auth_after_signout', 'true');
+        sessionStorage.setItem('qs_auth_screen_intent', 'true');
+      } catch (_) {}
 
       const supabase = getClient();
       let signOutError = null;
@@ -2069,7 +2216,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           });
         } catch (_) {}
         currentUser = null;
-        document.body.classList.remove('mode-app', 'qs-auth-pending');
+        document.body.classList.remove('mode-app', 'qs-auth-pending', 'qs-startup-pending');
         document.body.classList.add('qs-show-auth');
         // Replace the current vendor entry with an explicit signed-out auth entry.
         try {
@@ -2105,7 +2252,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     if (typeof Sentry !== 'undefined') {
       Sentry.setUser(null);
     }
-    document.body.classList.remove('qs-auth-pending');
+    document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
     document.body.classList.remove('mode-app'); // auth resolved (logged out)
     // Restore interrupted auth steps after cold reload/app eviction on mobile.
     // Low-memory browsers can discard the page while the user switches to Gmail.
@@ -2124,7 +2271,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       if (options.initialLoad) sessionStorage.removeItem('qs_show_auth_after_signout');
     } catch (_) {}
     // Pending verification/reset steps remain on auth so users can resume.
-    if (options.initialLoad && !_explicitSignOut && !_pendingVerificationEmail && !_savedResetEmail &&
+    let _authScreenIntent = false;
+    try { _authScreenIntent = sessionStorage.getItem('qs_auth_screen_intent') === 'true'; } catch (_) {}
+    if (options.initialLoad && !_explicitSignOut && !_authScreenIntent &&
+        !_pendingVerificationEmail && !_savedResetEmail &&
         typeof window.__qs_showLanding === 'function') {
       window.__qs_showLanding();
     } else {

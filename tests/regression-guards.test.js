@@ -74,6 +74,27 @@ test('vendor sign-out supports the Settings button being rendered after startup'
   assert.match(qsInitSource, /window\.__qs_showLanding\(\)/, 'the canonical delegated handler must call the shared landing transition');
 });
 
+
+test('explicit auth-screen intent survives sign-out reloads and clears only on Home or successful login', () => {
+  const logoutStart = appSource.indexOf('async function requestSignOut()');
+  const logoutEnd = appSource.indexOf('function handleAuthLogout(options = {})', logoutStart);
+  const logout = appSource.slice(logoutStart, logoutEnd);
+  assert.match(logout, /sessionStorage\.setItem\('qs_auth_screen_intent', 'true'\)/,
+    'sign-out must persist auth intent before Supabase emits SIGNED_OUT and before navigation');
+  assert.match(appSource, /_authScreenIntent = sessionStorage\.getItem\('qs_auth_screen_intent'\) === 'true'/,
+    'cold auth restoration must recognize the persistent same-tab intent');
+  assert.match(appSource, /if \(options\.initialLoad && !_explicitSignOut && !_authScreenIntent &&/,
+    'an explicit auth intent must suppress the default cold-visit landing transition');
+  assert.match(qsInitSource, /sessionStorage\.setItem\('qs_auth_screen_intent', 'true'\)/,
+    'opening Sign In/Sign Up from landing must persist the auth route too');
+  assert.match(qsInitSource, /sessionStorage\.removeItem\('qs_auth_screen_intent'\)/,
+    'the canonical Home transition must clear the auth route intent');
+  assert.match(appSource, /sessionStorage\.removeItem\('qs_auth_screen_intent'\)/,
+    'successful verified login must clear the signed-out auth intent');
+  assert.match(indexHtml, /sessionStorage\.getItem\('qs_auth_screen_intent'\)/,
+    'the early route classifier must restore auth before the landing DOM can paint');
+});
+
 test('landing and auth visibility are mutually exclusive, with one canonical Home transition', () => {
   assert.match(indexHtml, /body:not\(\.qs-show-auth\) #btnBackToLanding \{ display: none !important; \}/);
   assert.match(indexHtml, /body\.qs-show-auth #loginScreen #btnBackToLanding/);
@@ -88,12 +109,12 @@ test('landing and auth visibility are mutually exclusive, with one canonical Hom
     'the top Marketplace link must remain available on narrow mobile screens'
   );
   assert.doesNotMatch(appSource, /btnBackToLanding\.addEventListener\('click'/, 'avoid competing Home click handlers');
-  assert.match(qsInitSource, /body\.classList\.remove\('qs-show-auth', 'qs-auth-pending', 'mode-app', 'qs-cat-early'\)/);
+  assert.match(qsInitSource, /body\.classList\.remove\('qs-show-auth', 'qs-auth-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early'\)/);
   assert.match(qsInitSource, /landing\.classList\.remove\('qs-hidden', 'qs-navigating'\)/);
   assert.match(qsInitSource, /target\.closest\('#btnBackToLanding'\)/, 'delegation should support nested button content');
   assert.match(qsInitSource, /window\.matchMedia && window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
   assert.match(appSource, /handleAuthLogout\(\{ initialLoad: true \}\)/, 'an unauthenticated cold visit must not be treated as an explicit sign-out');
-  assert.match(appSource, /if \(options\.initialLoad && !_explicitSignOut && !_pendingVerificationEmail && !_savedResetEmail &&\s+typeof window\.__qs_showLanding === 'function'\)\s*\{\s*window\.__qs_showLanding\(\);/,
+  assert.match(appSource, /if \(options\.initialLoad && !_explicitSignOut && !_authScreenIntent &&\s+!_pendingVerificationEmail && !_savedResetEmail &&\s+typeof window\.__qs_showLanding === 'function'\)\s*\{\s*window\.__qs_showLanding\(\);/,
     'cold visits should return to landing unless an interrupted verification/reset flow must resume');
 });
 
@@ -181,7 +202,7 @@ test('marketplace detail Back pops its existing history entry and invalidates st
   assert.ok(routerScript, 'marketplace router script should be discoverable');
   const digest = crypto.createHash('sha256').update(routerScript).digest('base64');
     assert.ok(marketHtml.includes("'sha256-" + digest + "'"),
-    'CSP must allow the exact marketplace router script hash');
+    'CSP must allow the exact marketplace router script hash; computed hash: sha256-' + digest);
 });
 
 test('market freshness does not re-route an already-open product detail', () => {
@@ -262,10 +283,14 @@ test('cloud acknowledgement remains authoritative while stale pulls are ignored'
   assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
 });
 
-test('offline product remains locally visible while durable queue persistence is required', () => {
-  assert.match(inventorySource, /app\(\)\.addProduct\(product\)/);
-  assert.match(inventorySource, /addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
-  assert.match(inventorySource, /Product is saved on this device, but its sync queue could not be saved/);
+test('product state is not mutated unless its durable offline queue write succeeds', () => {
+  assert.match(inventorySource, /async function queueProductMutationBeforeApply/);
+  assert.match(inventorySource, /await queueProductMutationBeforeApply\(syncType, queuedProduct/);
+  assert.match(inventorySource, /Product was not saved because its offline sync queue could not be persisted/);
+  const queueCall = inventorySource.indexOf('await queueProductMutationBeforeApply(syncType, queuedProduct');
+  const addMutation = inventorySource.indexOf('app().addProduct(product)', queueCall);
+  const editMutation = inventorySource.indexOf('app().updateProduct(editingId', queueCall);
+  assert.ok(queueCall >= 0 && addMutation > queueCall && editMutation > queueCall);
   assert.match(indexedDbSyncSource, /Offline — push not completed; changes remain queued/);
 });
 
@@ -748,7 +773,7 @@ test('stale storefront snapshots revalidate entitlement and metadata without ref
     'expired snapshots must revalidate current public profile and entitlement fields');
   const initStart = catalogSource.indexOf('async function initCatalog()');
   const gateAt = catalogSource.indexOf('// ── SECURITY GATE', initStart);
-  const staleCheckAt = catalogSource.indexOf('if (_cachedCatalog.isStale)', initStart);
+  const staleCheckAt = catalogSource.indexOf('if (_cachedCatalog.isStale && navigator.onLine !== false)', initStart);
   assert.ok(staleCheckAt > initStart && staleCheckAt < gateAt,
     'stale cached profiles must be refreshed before the storefront entitlement gate');
   assert.match(catalogSource, /else if \(navigator\.onLine !== false\)[\s\S]*?_cachedCatalog = null[\s\S]*?_rpcDone = false/,
@@ -878,7 +903,7 @@ test('marketplace incremental reconciliation fetches changed canonical products 
   assert.ok(marketHtml.includes(".gte('offer_updated_at', previousFreshness.latestOfferUpdatedAt)"));
   assert.ok(marketHtml.includes(".from('qs_market_products_v2')"));
   assert.match(marketHtml, /\.in\('id', changedIds\.slice\(offset, offset \+ 100\)\)/);
-  assert.match(marketHtml, /if \(Number\(now\.offerCount\) < Number\(previousFreshness\.offerCount\)\) \{\s*return fetchAuthoritativeMarketPage\(now\)/);
+  assert.match(marketHtml, /if \(Number\(now\.offerCount\) !== Number\(previousFreshness\.offerCount\)\) \{\s*return fetchAuthoritativeMarketPage\(now\)/);
   assert.ok(marketHtml.includes('merged.slice(0, _RECENT_PAGE)'));
 });
 
@@ -1241,7 +1266,7 @@ test('marketplace removes stale cards through an authoritative first-page fallba
   const start = marketHtml.indexOf('async function reconcileMarketChangedProducts');
   const end = marketHtml.indexOf('async function reconcileMarketSnapshotInternal', start);
   const reconcile = marketHtml.slice(start, end);
-  assert.match(reconcile, /Number\(now\.offerCount\) < Number\(previousFreshness\.offerCount\)[\s\S]*?return fetchAuthoritativeMarketPage\(now\)/);
+  assert.match(reconcile, /Number\(now\.offerCount\) !== Number\(previousFreshness\.offerCount\)[\s\S]*?return fetchAuthoritativeMarketPage\(now\)/);
   assert.match(marketHtml, /async function fetchAuthoritativeMarketPage\(freshness\)[\s\S]*?from\('qs_market_products_v2'\)[\s\S]*?\.range\(0, _RECENT_PAGE - 1\)/);
   assert.match(marketHtml, /writeMarketSnapshot\(items, currentFreshness, Date\.now\(\)\)/);
 });
@@ -1381,21 +1406,24 @@ test('sale and reversal request IDs cannot be reused across unrelated stock oper
 });
 
 
-test('new-product offline images keep their durable refs and Blobs when the add form is cleared', () => {
+test('new-product offline image refs are queued before add and cleared only after the queue commit', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const handlerStart = inventorySource.indexOf('const canonicalId = selectedCanonicalId()');
+  const addBranchStart = inventorySource.indexOf('} else {\n            product = {', handlerStart);
+  const queueCall = inventorySource.indexOf('await queueProductMutationBeforeApply(syncType, queuedProduct', addBranchStart);
   const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
-  const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
-  assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
-  const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
-  assert.match(addBeforeQueue, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
-  const snapshotAt = addBeforeQueue.indexOf('_queuedLocalImageRefs =');
-  const clearRefsAt = addBeforeQueue.indexOf('_pendingLocalImageRefs.img1 = null');
-  const clearFormAt = addBeforeQueue.indexOf('clearAddForm()');
-  assert.ok(snapshotAt >= 0 && clearRefsAt > snapshotAt && clearFormAt > clearRefsAt,
-    'the queue refs must be snapshotted before clearAddForm can touch the image inputs');
-  assert.match(inventorySource, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
-  assert.match(inventorySource, /app\(\)\.updateProduct\(product\.id, \{ localImageRefs: queuedProduct\.localImageRefs \}\)/);
-  assert.match(inventorySource, /await window\.qsdb\.addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
+  assert.ok(handlerStart >= 0 && addBranchStart > handlerStart && queueCall > addBranchStart && addSuccess > queueCall);
+  const addBranch = inventorySource.slice(addBranchStart, queueCall);
+  assert.match(addBranch, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  const preparedQueue = inventorySource.slice(addBranchStart, queueCall);
+  assert.match(preparedQueue, /const _localRefsForQueue/);
+  assert.match(preparedQueue, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
+  const clearRefsAt = inventorySource.indexOf('_pendingLocalImageRefs.img1 = null', addSuccess);
+  const clearFormAt = inventorySource.indexOf('clearAddForm()', addSuccess);
+  assert.ok(clearRefsAt > addSuccess && clearFormAt > clearRefsAt,
+    'image refs and form must remain intact until the durable queue write succeeds');
+  assert.match(inventorySource, /localImageRefs: queuedProduct\.localImageRefs/);
+  assert.match(inventorySource, /const queuedActionId = await window\.qsdb\.addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
 });
 
 test('legacy sale and reversal queue rows receive one durable UUID request id before v3 RPCs', () => {

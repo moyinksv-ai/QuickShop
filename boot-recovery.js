@@ -49,13 +49,13 @@
     // This watchdog is independent of DOMContentLoaded: a stalled static
     // qs-init.js request must not be able to block the only recovery surface.
     root.setTimeout(function () {
-      if (!root.__QS_INIT_READY) {
+      if (!root.__QS_INIT_READY && root.document.body.classList.contains('qs-startup-pending')) {
         api.show('QuickShop could not finish starting. Check your connection and retry. Your locally saved data is not cleared.');
       }
     }, 12000);
     // Catch an app script that loaded but failed before auth initialization.
     root.setTimeout(function () {
-      if (root.document.body.classList.contains('qs-auth-pending')) {
+      if (root.document.body.classList.contains('qs-startup-pending')) {
         api.show('QuickShop is taking longer than expected to start. Retry when your connection is stable. Your locally saved data is not cleared.');
       }
     }, 20000);
@@ -122,33 +122,60 @@
     var cacheApi = options.caches || (typeof caches !== 'undefined' ? caches : null);
     var Controller = options.AbortController || (typeof AbortController !== 'undefined' ? AbortController : null);
     var ResponseType = options.Response || (typeof Response !== 'undefined' ? Response : null);
-    var timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 8000;
+    var timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
     var cacheName = options.cacheName;
     if (!fetcher || !cacheApi || !Controller || !ResponseType) {
       return new ResponseType('QuickShop navigation recovery is unavailable.', { status: 503 });
     }
+
     var controller = new Controller();
     var timer;
     async function cachedFallback() {
       try {
         var cached = await cacheApi.match(request);
         if (cached) return cached;
-        return await cacheApi.match('/index.html');
+
+        // Never substitute the vendor landing page for a different route.
+        // Root navigation may use index.html; marketplace routes may use only
+        // the cached marketplace document.
+        var pathname = '';
+        try {
+          var requestUrl = typeof request === 'string' ? request : request.url;
+          pathname = new URL(requestUrl, 'https://quickshop.invalid').pathname;
+        } catch (_) {}
+        if (pathname === '/' || pathname === '/index.html') {
+          return await cacheApi.match('/index.html');
+        }
+        if (pathname === '/search' || pathname === '/market' || pathname === '/search.html') {
+          return await cacheApi.match('/search.html');
+        }
+        return null;
       } catch (_) {
         return null;
       }
     }
+
+    // A timeout is safe only when a route-correct cached document is ready.
+    // First-time visitors with no cached shell must be allowed to complete a
+    // slow but working navigation request.
+    var fallback = await cachedFallback();
     try {
-      var timeout = new Promise(function (_, reject) {
-        timer = setTimeout(function () {
-          controller.abort();
-          reject(new Error('Navigation request timed out'));
-        }, timeoutMs);
+      var networkRequest = Promise.resolve().then(function () {
+        return fetcher(request, { signal: controller.signal });
       });
-      var response = await Promise.race([
-        Promise.resolve().then(function () { return fetcher(request, { signal: controller.signal }); }),
-        timeout
-      ]);
+      var response;
+      if (fallback) {
+        var timeout = new Promise(function (_, reject) {
+          timer = setTimeout(function () {
+            controller.abort();
+            reject(new Error('Navigation request timed out'));
+          }, timeoutMs);
+        });
+        response = await Promise.race([networkRequest, timeout]);
+      } else {
+        response = await networkRequest;
+      }
+
       if (response && response.ok) {
         try {
           var cache = await cacheApi.open(cacheName);
@@ -156,13 +183,9 @@
         } catch (_) {}
         return response;
       }
-      if (response && response.status >= 500) {
-        var stale = await cachedFallback();
-        return stale || response;
-      }
+      if (response && response.status >= 500) return fallback || response;
       return response;
     } catch (_) {
-      var fallback = await cachedFallback();
       if (fallback) return fallback;
       return new ResponseType('QuickShop is temporarily unavailable. Check your connection and retry.', {
         status: 503,
@@ -172,7 +195,6 @@
       clearTimeout(timer);
     }
   }
-
   return {
     settleWithin: settleWithin,
     canUseOfflineSession: canUseOfflineSession,

@@ -39,6 +39,43 @@
   function setEditingProductId(v)   { if (app().setEditingProductId) app().setEditingProductId(v); }
 
   const $ = id => document.getElementById(id);
+  let addWorkspaceScrollState = null;
+  let addWorkspaceCloseTimer = null;
+
+  function lockAddWorkspaceBackgroundScroll() {
+    if (addWorkspaceScrollState) return;
+    const body = document.body;
+    const scrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+    addWorkspaceScrollState = {
+      scrollY,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow
+    };
+    body.style.position = 'fixed';
+    body.style.top = '-' + scrollY + 'px';
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+  }
+
+  function unlockAddWorkspaceBackgroundScroll() {
+    if (!addWorkspaceScrollState) return;
+    const saved = addWorkspaceScrollState;
+    addWorkspaceScrollState = null;
+    const body = document.body;
+    body.style.position = saved.position;
+    body.style.top = saved.top;
+    body.style.left = saved.left;
+    body.style.right = saved.right;
+    body.style.width = saved.width;
+    body.style.overflow = saved.overflow;
+    window.scrollTo(0, saved.scrollY);
+  }
 
   function selectedCanonicalId() {
     try {
@@ -497,10 +534,12 @@
     const moreToggle = $('invMoreDetailsToggle');
     const moreRow    = $('invMoreDetailsRow');
     if (moreToggle && moreRow) {
+      moreToggle.setAttribute('aria-expanded', String(moreRow.style.display !== 'none'));
       moreToggle.addEventListener('click', function () {
         const isOpen = moreRow.style.display === 'flex';
         moreRow.style.display  = isOpen ? 'none' : 'flex';
         moreToggle.textContent = isOpen ? '▸ Cost & stock' : '▴ Cost & stock';
+        moreToggle.setAttribute('aria-expanded', String(!isOpen));
       });
     }
   }
@@ -508,6 +547,28 @@
   // ══════════════════════════════════════════════════════════════════════════
   // ADD / EDIT FORM
   // ══════════════════════════════════════════════════════════════════════════
+  // Commit the durable action before exposing a product mutation in live state.
+  // If IndexedDB rejects the queue write, the caller's product/form remains untouched.
+  async function queueProductMutationBeforeApply(syncType, queuedProduct, applyMutation) {
+    if (!window.qsdb || typeof window.qsdb.addPendingChange !== 'function') {
+      throw new Error('Offline sync queue is not ready.');
+    }
+    const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
+    if (queuedActionId == null) {
+      throw new Error('Product mutation was not persisted to the offline sync queue.');
+    }
+    try {
+      if (typeof applyMutation === 'function') applyMutation();
+    } catch (error) {
+      const applyError = new Error(error && error.message
+        ? error.message : 'Local product mutation failed after queue commit.');
+      applyError.queueCommitted = true;
+      applyError.originalError = error;
+      throw applyError;
+    }
+    return queuedActionId;
+  }
+
   function clearAddForm() {
     cancelAddProductDraftSave();
     ['invId','invName','invBarcode','invPrice','invDesc'].forEach(id => {
@@ -523,12 +584,14 @@
     if (invCost) invCost.value = lastCost;
     if (invQty)  invQty.value  = lastQty;
 
-    // Expand "Cost & stock" row only when there are remembered values.
+    // Cost and stock are core inventory details; keep them visible by default.
     const moreRow    = $('invMoreDetailsRow');
     const moreToggle = $('invMoreDetailsToggle');
-    const hasSaved   = lastCost !== '' || lastQty !== '';
-    if (moreRow)    moreRow.style.display  = hasSaved ? 'flex' : 'none';
-    if (moreToggle) moreToggle.textContent = hasSaved ? '▴ Cost & stock' : '▸ Cost & stock';
+    if (moreRow) moreRow.style.display = 'flex';
+    if (moreToggle) {
+      moreToggle.textContent = '▴ Cost & stock';
+      moreToggle.setAttribute('aria-expanded', 'true');
+    }
 
     // ── Pre-select last-used category ─────────────────────────────────────
     const invCategory = $('invCategory');
@@ -703,10 +766,16 @@
     const content = $('addProductWorkspaceContent');
     if (!addForm || !workspace || !content) return;
 
+    if (addWorkspaceCloseTimer) {
+      clearTimeout(addWorkspaceCloseTimer);
+      addWorkspaceCloseTimer = null;
+    }
+    lockAddWorkspaceBackgroundScroll();
     if (addForm.parentElement !== content) content.appendChild(addForm);
     addForm.style.display = 'flex';
     addForm.style.opacity = '';
     addForm.style.transform = '';
+    content.scrollTop = 0;
     workspace.style.display = 'flex';
     workspace.classList.remove('closing');
     workspace.setAttribute('aria-hidden', 'false');
@@ -721,12 +790,17 @@
     if (backBtn) backBtn.onclick = hideAddForm;
     document.body.classList.add('modal-open');
 
-    requestAnimationFrame(() => {
+    // Avoid opening the Android keyboard as a side effect of presenting the form.
+    const canAutoFocus = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+    if (canAutoFocus) {
       requestAnimationFrame(() => {
         const invName = $('invName');
-        if (invName) invName.focus();
+        if (invName) {
+          try { invName.focus({ preventScroll: true }); }
+          catch (_) { invName.focus(); }
+        }
       });
-    });
+    }
   }
 
   function hideAddForm() {
@@ -745,7 +819,8 @@
 
     workspace.classList.add('closing');
     workspace.setAttribute('aria-hidden', 'true');
-    setTimeout(() => {
+    if (addWorkspaceCloseTimer) clearTimeout(addWorkspaceCloseTimer);
+    addWorkspaceCloseTimer = setTimeout(() => {
       workspace.style.display = 'none';
       workspace.classList.remove('closing');
       if (addForm) {
@@ -755,6 +830,8 @@
         if (mount && addForm.parentElement !== mount) mount.appendChild(addForm);
       }
       document.body.classList.remove('modal-open');
+      unlockAddWorkspaceBackgroundScroll();
+      addWorkspaceCloseTimer = null;
     }, 220);
   }
 
@@ -831,14 +908,17 @@
         try {
           let product, syncType, expectedUpdatedAt = null, stockDelta = null, _queuedLocalImageRefs = null;
           let _supersededLocalImageRefs = null;
+          let _editPatch = null;
           const canonicalId = selectedCanonicalId();
 
           if (editingId) {
-            // Snapshot the existing product BEFORE updateProduct mutates it in-place.
-            // FIXED: the original code called updateProduct first, then read the
-            // already-mutated live object and merged patch onto it again — a
-            // double-apply. We snapshot first so the sync payload is clean.
+            // Snapshot the existing product before building the queued patch.
+            // The live state is not changed until IndexedDB confirms the action.
             const _existing = state().products.find(p => p.id === editingId);
+            if (!_existing) {
+              toast('This product is no longer available. Refresh inventory and try again.', 'warning');
+              return;
+            }
             _supersededLocalImageRefs = _existing && _existing.localImageRefs
               ? Object.assign({}, _existing.localImageRefs) : null;
             if (_existing && _existing.syncConflict) {
@@ -848,18 +928,17 @@
             expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
               ? _existing.serverUpdatedAt : _existing.updatedAt);
             stockDelta = qty - Number(_existing && _existing.qty || 0);
-            const patch = {
+            _editPatch = {
               name, barcode: barcode || null, price, cost, qty, category,
               image, image2: image2 || null, description: desc || null,
               updatedAt: Date.now()
             };
-            const updated = app().updateProduct(editingId, patch);
-            if (!updated) { toast('Product not found', 'error'); return; }
-            product = Object.assign({}, _existing, patch);
+            product = Object.assign({}, _existing, _editPatch);
             syncType = 'updateProduct';
-            addActivityLog('Edit', 'Updated product: ' + name);
-            toast('Product updated successfully.', 'success');
-            hideAddForm();
+            _queuedLocalImageRefs = {
+              img1: _pendingLocalImageRefs.img1 || null,
+              img2: _pendingLocalImageRefs.img2 || null
+            };
           } else {
             product = {
               id: uid(), name, price, cost, qty: qty || 0, category,
@@ -867,71 +946,83 @@
               description: desc || null,
               barcode: barcode || null, createdAt: Date.now(), updatedAt: Date.now()
             };
-            app().addProduct(product);
             syncType = 'addProduct';
-            addActivityLog('Create', 'Created product: ' + name);
-            toast('Product saved successfully.', 'success');
-            // Capture durable offline-image references before clearing the add
-            // workspace. Without this snapshot, an offline image selected for a
-            // brand-new product was shown locally but its queued mutation lost
-            // the IndexedDB Blob reference, so the image could never reach Storage.
+            // Capture durable offline-image references before queueing. The
+            // Blobs remain in IndexedDB and the form pointers remain intact if
+            // the queue transaction fails.
             _queuedLocalImageRefs = {
               img1: _pendingLocalImageRefs.img1 || null,
               img2: _pendingLocalImageRefs.img2 || null
             };
-            // Clear only the workspace pointers before clearing the form. The
-            // IndexedDB Blobs now belong to the queued product and must survive.
+          }
+
+          const queuedProduct = Object.assign({}, product);
+          if (canonicalId) queuedProduct.canonicalId = canonicalId;
+          if (syncType === 'updateProduct' && expectedUpdatedAt != null) {
+            queuedProduct.expectedUpdatedAt = Number(expectedUpdatedAt);
+            queuedProduct.stockDelta = Number(stockDelta || 0);
+          }
+          const _localRefsForQueue = _queuedLocalImageRefs || {
+            img1: _pendingLocalImageRefs.img1 || null,
+            img2: _pendingLocalImageRefs.img2 || null
+          };
+          queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
+            ? _localRefsForQueue : null;
+          const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
+          queuedProduct.supersededLocalImageRefs = _supersededLocalImageRefs
+            ? Object.values(_supersededLocalImageRefs).filter(ref => ref && !_currentRefs.includes(ref))
+            : [];
+          // Keep the local object ready for the mutation that follows a durable
+          // queue commit; this object is not in state yet.
+          product.localImageRefs = queuedProduct.localImageRefs;
+
+          try {
+            await queueProductMutationBeforeApply(syncType, queuedProduct, function () {
+              if (syncType === 'addProduct') {
+                app().addProduct(product);
+              } else {
+                const updated = app().updateProduct(editingId, Object.assign({}, _editPatch, {
+                  localImageRefs: queuedProduct.localImageRefs
+                }));
+                if (!updated) throw new Error('Product not found after queue commit.');
+              }
+            });
+          } catch (queueError) {
+            errlog('product mutation queue/apply failed', queueError);
+            if (queueError && queueError.queueCommitted) {
+              toast('Your change is safely queued, but this screen could not be updated. Refresh to reconcile it.', 'warning');
+            } else {
+              toast('Product was not saved because its offline sync queue could not be persisted. Please retry.', 'error');
+            }
+            return;
+          }
+
+          if (syncType === 'addProduct') {
+            addActivityLog('Create', 'Created product: ' + name);
+            toast('Product saved successfully.', 'success');
             _pendingLocalImageRefs.img1 = null;
             _pendingLocalImageRefs.img2 = null;
             removeAddProductDraft();
-            // Persist last-used values so the next add starts pre-filled
+            // Persist last-used values so the next add starts pre-filled.
             try { localStorage.setItem('qs_last_cost', cost > 0 ? String(cost) : ''); } catch(e) {}
-            try { localStorage.setItem('qs_last_qty',  qty  > 0 ? String(qty)  : ''); } catch(e) {}
-            try { localStorage.setItem('qs_last_cat',  category || ''); }              catch(e) {}
+            try { localStorage.setItem('qs_last_qty', qty > 0 ? String(qty) : ''); } catch(e) {}
+            try { localStorage.setItem('qs_last_cat', category || ''); } catch(e) {}
             clearAddForm();
             populateCategoryDropdown();
             requestAnimationFrame(() => {
               const invName = $('invName');
               if (invName) invName.focus();
             });
+          } else {
+            addActivityLog('Edit', 'Updated product: ' + name);
+            toast('Product updated successfully.', 'success');
+            hideAddForm();
           }
 
           renderInventory();
           renderProducts();
           renderDashboard();
           renderChips();
-          if (window.qsdb && window.qsdb.addPendingChange) {
-            const queuedProduct = Object.assign({}, product);
-            if (canonicalId) queuedProduct.canonicalId = canonicalId;
-            if (syncType === 'updateProduct' && expectedUpdatedAt != null) {
-              queuedProduct.expectedUpdatedAt = Number(expectedUpdatedAt);
-              queuedProduct.stockDelta = Number(stockDelta || 0);
-            }
-            const _localRefsForQueue = syncType === 'addProduct'
-              ? _queuedLocalImageRefs
-              : {
-                  img1: _pendingLocalImageRefs.img1 || null,
-                  img2: _pendingLocalImageRefs.img2 || null
-                };
-            queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
-              ? _localRefsForQueue : null;
-            const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
-            queuedProduct.supersededLocalImageRefs = _supersededLocalImageRefs
-              ? Object.values(_supersededLocalImageRefs).filter(ref => ref && !_currentRefs.includes(ref))
-              : [];
-            // Persist the refs on the local product as well as in the queue. The
-            // app can then rebuild blob: preview URLs after a Safari/Chrome reload.
-            app().updateProduct(product.id, { localImageRefs: queuedProduct.localImageRefs });
-            const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
-            if (queuedActionId == null) {
-              toast('Product is saved on this device, but its sync queue could not be saved. Please retry sync before signing out.', 'error');
-              throw new Error('Product mutation was not persisted to the offline sync queue.');
-            }
-            if (syncType === 'addProduct') {
-              _pendingLocalImageRefs.img1 = null;
-              _pendingLocalImageRefs.img2 = null;
-            }
-          }
           saveState().catch(e => errlog('addProduct sync', e));
         } finally {
           addProductBtn.disabled     = false;
@@ -1096,13 +1187,13 @@
         .catch(e => errlog('Edit secondary image restore failed', e));
     }
 
-    // Expand "Cost & stock" row if the product has either value set
+    // Keep core inventory fields visible while editing as well as adding.
     const moreRow    = $('invMoreDetailsRow');
     const moreToggle = $('invMoreDetailsToggle');
     if (moreRow && moreToggle) {
-      const hasDetails = (p.cost && p.cost > 0) || (p.qty && p.qty > 0);
-      moreRow.style.display  = hasDetails ? 'flex' : 'none';
-      moreToggle.textContent = hasDetails ? '▴ Cost & stock' : '▸ Cost & stock';
+      moreRow.style.display = 'flex';
+      moreToggle.textContent = '▴ Cost & stock';
+      moreToggle.setAttribute('aria-expanded', 'true');
     }
 
     const addProductBtn    = $('addProductBtn');
@@ -1114,7 +1205,14 @@
 
     const invCategory = $('invCategory');
     if (invCategory) invCategory.value = p.category || 'Others';
-    setTimeout(() => { try { const invName = $('invName'); if (invName) invName.focus(); } catch (e) {} }, 220);
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      requestAnimationFrame(() => {
+        try {
+          const invName = $('invName');
+          if (invName) invName.focus({ preventScroll: true });
+        } catch (e) {}
+      });
+    }
   }
 
   async function removeProduct(id) {
