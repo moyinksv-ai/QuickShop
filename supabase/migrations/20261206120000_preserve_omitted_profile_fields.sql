@@ -61,5 +61,5 @@ GRANT EXECUTE ON FUNCTION public.get_my_profile() TO authenticated;
 REVOKE ALL ON FUNCTION public.upsert_my_products(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.upsert_my_products(jsonb) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.qs_register_listing(uuid, text, text, numeric, text, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.qs_register_listing(uuid, text, text, numeric, text, uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.qs_register_listing(uuid, text, text, text, numeric, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.qs_register_listing(uuid, text, text, text, numeric, text, uuid) TO authenticated;
