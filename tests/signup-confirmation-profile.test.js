@@ -99,7 +99,11 @@ test('profile RPC migration preserves omitted values and rejects anonymous calle
     'get_my_products()',
     'get_my_profile()',
     'upsert_my_products(jsonb)',
-    'qs_register_listing(uuid, text, text, text, numeric, text, uuid)'
+    'qs_register_listing(uuid, text, text, text, numeric, text, uuid)',
+    'handle_activation_referral()',
+    'handle_new_user()',
+    'qs_sync_canonical_image()',
+    'rls_auto_enable()'
   ]) {
     assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC, anon'));
     assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.' + fn + ' TO authenticated'));
