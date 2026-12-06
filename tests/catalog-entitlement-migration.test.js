@@ -19,6 +19,10 @@ test('public catalogue projection applies the same active/founder/expiry gate as
   assert.match(migration, /vendor\.subscription_expires IS NULL/);
   assert.match(migration, /vendor\.subscription_expires >= now\(\)/);
   assert.match(migration, /WHERE p\.qty > 0/);
+  assert.match(migration, /DROP POLICY IF EXISTS products_anon_catalog ON public\.products/);
+  assert.match(migration, /CREATE POLICY products_anon_catalog[\s\S]*?TO anon[\s\S]*?vendor\.is_active IS TRUE[\s\S]*?vendor\.subscription_expires >= now\(\)/);
+  assert.match(migration, /DROP POLICY IF EXISTS products_authenticated_catalog ON public\.products/);
+  assert.match(migration, /CREATE POLICY products_authenticated_catalog[\s\S]*?TO authenticated[\s\S]*?vendor\.is_active IS TRUE[\s\S]*?vendor\.subscription_expires >= now\(\)/);
 });
 
 test('mutation check: removing activation eligibility is detected by the migration guard', () => {
