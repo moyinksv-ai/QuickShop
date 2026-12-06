@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
@@ -51,6 +52,21 @@ function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html
   assert.equal(entry.display, 'none', 'catalog must not show the generic full-screen startup overlay');
   entry.dom.window.close();
 }
+
+test('index.html CSP authorizes the exact early route-classifier script', () => {
+  const cspMatch = indexHtml.match(/http-equiv="Content-Security-Policy" content="([\\s\\S]*?)"\\s*\\/>/i);
+  assert.ok(cspMatch, 'index.html must declare its Content Security Policy');
+  const scriptSrc = (cspMatch[1].match(/script-src([\\s\\S]*?);/) || [])[1] || '';
+  const inlineScripts = Array.from(indexHtml.matchAll(/<script>([\\s\\S]*?)<\\/script>/gi));
+  assert.ok(inlineScripts.length > 0, 'expected inline route/landing scripts');
+  inlineScripts.forEach((match, index) => {
+    const digest = crypto.createHash('sha256').update(match[1], 'utf8').digest('base64');
+    assert.ok(
+      scriptSrc.includes("'sha256-" + digest + "'"),
+      'inline script #' + (index + 1) + ' is blocked by CSP; required hash is sha256-' + digest
+    );
+  });
+});
 
 test('real index.html keeps the generic startup overlay hidden for first-time landing and public catalog entries', () => {
   const landing = renderEntry('', false);
