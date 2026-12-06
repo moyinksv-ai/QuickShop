@@ -1464,3 +1464,14 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 
 - The pending profile/security migration also revokes direct anon/PUBLIC execution from user-scoped profile/product/listing SECURITY DEFINER RPCs and trigger-only SECURITY DEFINER helpers. The intentional public `get_vendor_phone(uuid)` contact RPC is retained but now applies the same active/founder/unexpired entitlement filter.
 - Supabase Auth's leaked-password protection setting is currently disabled. Recommend enabling it in Supabase Auth password-security settings; this was read-only audited and not changed.
+
+
+## 2026-12-06 — Marketplace image eligibility (production migration applied)
+
+- Confirmed live root cause: `qs_market_offers_v2` filtered on `p.qty > 0` but did not require `image_url` or `image_url2`. A product edit could therefore leave an image-less in-stock offer eligible for marketplace aggregation.
+- Added migration `20261206183000_marketplace_require_product_images.sql`. It updates only `qs_market_offers_v2` and `qs_market_product_category_membership_v2`, requiring at least one non-empty image URL alongside stock. This also excludes image-less products from search results and product-category browsing through the dependent aggregate views/RPC.
+- Deliberately did not change `public_catalog_products`, storefront queries, product owner reads, or stock eligibility. Storefront remains stock-based and may show products without images.
+- Applied the three release migrations to Supabase production in order: `enforce_public_catalog_activation_gate`, `preserve_omitted_profile_fields`, `marketplace_require_product_images`. All returned success.
+- Live verification after application: marketplace offers 356; offers without either image 0; canonical marketplace products 352; marketplace category memberships 225; invalid/image-less category memberships 0. Storefront public catalogue still returns 364 in-stock rows, including 1 without an image. This confirms the marketplace-only rule and unchanged storefront behavior.
+- The offer count changed from 357 to 356, so existing marketplace freshness reconciliation detects the eligibility change and rebuilds the authoritative first page; no new client fetch loop or broad catalogue reload was introduced.
+- Regression CI passed for the exact branch head. Android auth journey was confirmed by the owner earlier; this image eligibility update is database-view-only plus migration/test files. Verify a marketplace refresh on Android if convenient.
