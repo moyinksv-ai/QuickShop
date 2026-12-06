@@ -70,7 +70,7 @@ test('a cached slug is accepted only when its current canonical owner matches th
 });
 
 test('slug cache identity guard runs before cached store identity and products are accepted', () => {
-  const guard = source.indexOf('if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID))');
+  const guard = source.indexOf('if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID) && navigator.onLine !== false)');
   const cachedStoreUse = source.indexOf('storeId = _cachedCatalog.storeId;', guard);
   assert.ok(guard >= 0 && cachedStoreUse > guard, 'slug owner must be checked before using the cached store ID');
   assert.match(source.slice(guard, cachedStoreUse), /fetchCatalogSlugProfile\(client, STORE_ID, 5000\)/);
