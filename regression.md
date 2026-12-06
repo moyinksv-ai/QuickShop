@@ -1086,3 +1086,10 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - `tests/product-add-queue-order.test.js` stubs the IndexedDB queue and verifies add/edit local mutation runs only after queue success; null/rejected queue writes never invoke the mutation callback; post-commit local apply errors are marked distinctly.
 - Existing Add Product offline-image guards now assert image refs are captured and queued before form/image state is cleared.
 - Scope: the Add Product form's add/edit path is covered. Bulk CSV import remains a separate follow-up because partial batch retries need explicit idempotency handling.
+
+
+### Final validation update — 2026-12-06
+- Application-code SHA `ee5aea0344e3f83544a3deb8f59b1b4923ae9315`: GitHub Actions run `47618172504` passed **165/165 tests** and JavaScript undefined-identifier lint; boot/navigation reliability run `47618176130` passed.
+- Vercel preview for the same application-code SHA reached READY. No Android/real-device smoke test was run.
+- The Add Product/Edit Product form now commits the durable queue action before local mutation; tests cover queue success/failure/rejection and post-commit apply failure. Bulk CSV import remains a separate follow-up.
+- Public catalogue activation migration remains unapplied; no production data writes or merge occurred.
