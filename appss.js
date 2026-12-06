@@ -2045,6 +2045,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       showVerificationNotice(user.email);
       return;
     }
+    // Successful verified authentication ends the signed-out/auth-screen intent.
+    try { sessionStorage.removeItem('qs_auth_screen_intent'); } catch (_) {}
     localStorage.setItem('qs_session_active', 'true');
     localStorage.setItem('qs_last_user_id', user.id);
 
@@ -2190,7 +2192,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
 
       // Supabase emits SIGNED_OUT immediately for local scope. Keep this marker
       // until the next cold INITIAL_SESSION handler consumes it.
-      try { sessionStorage.setItem('qs_show_auth_after_signout', 'true'); } catch (_) {}
+      try {
+        sessionStorage.setItem('qs_show_auth_after_signout', 'true');
+        sessionStorage.setItem('qs_auth_screen_intent', 'true');
+      } catch (_) {}
 
       const supabase = getClient();
       let signOutError = null;
@@ -2266,7 +2271,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       if (options.initialLoad) sessionStorage.removeItem('qs_show_auth_after_signout');
     } catch (_) {}
     // Pending verification/reset steps remain on auth so users can resume.
-    if (options.initialLoad && !_explicitSignOut && !_pendingVerificationEmail && !_savedResetEmail &&
+    let _authScreenIntent = false;
+    try { _authScreenIntent = sessionStorage.getItem('qs_auth_screen_intent') === 'true'; } catch (_) {}
+    if (options.initialLoad && !_explicitSignOut && !_authScreenIntent &&
+        !_pendingVerificationEmail && !_savedResetEmail &&
         typeof window.__qs_showLanding === 'function') {
       window.__qs_showLanding();
     } else {
