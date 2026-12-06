@@ -1463,12 +1463,29 @@
   // Resolve a slug to its current canonical owner without downloading product rows.
   // This protects slug-keyed browser caches when a vendor renames their store and
   // the old, now-free slug is later claimed by another vendor.
-  async function fetchCatalogSlugOwner(client, slug) {
-    return client
+  async function fetchCatalogSlugProfile(client, slug, timeoutMs) {
+    var Controller = typeof AbortController === 'function' ? AbortController : null;
+    var controller = Controller ? new Controller() : null;
+    var builder = client
       .from('public_catalog_profiles')
-      .select('id')
-      .eq('slug', slug)
-      .maybeSingle();
+      .select('id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug')
+      .eq('slug', slug);
+    if (controller && typeof builder.abortSignal === 'function') {
+      builder.abortSignal(controller.signal);
+    }
+
+    var timer = null;
+    var timeout = new Promise(function (_, reject) {
+      timer = setTimeout(function () {
+        if (controller) controller.abort();
+        reject(new Error('Store identity lookup timed out'));
+      }, Number(timeoutMs) > 0 ? Number(timeoutMs) : 5000);
+    });
+    try {
+      return await Promise.race([builder.maybeSingle(), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   function classifyCachedCatalogSlugOwner(cachedStoreId, lookupResult) {
@@ -3117,26 +3134,32 @@
     // that old slug can subsequently be claimed by another vendor. Revalidate
     // the requested slug against the public profile projection before showing
     // any cached products. This is a one-row lookup, not a catalogue fetch.
-    if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID)) {
+    if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID) && navigator.onLine !== false) {
       try {
-        var _slugOwnerLookup = await fetchCatalogSlugOwner(client, STORE_ID);
+        // One bounded lookup proves current slug ownership and refreshes the
+        // complete public profile/entitlement state. This replaces the old
+        // owner-ID request followed by a second stale-profile request.
+        var _slugProfileLookup = await fetchCatalogSlugProfile(client, STORE_ID, 5000);
         if (seq !== _navSeq) return;
-        var _slugOwnerState = classifyCachedCatalogSlugOwner(_cachedCatalog.storeId, _slugOwnerLookup);
+        var _slugOwnerState = classifyCachedCatalogSlugOwner(_cachedCatalog.storeId, _slugProfileLookup);
         if (_slugOwnerState === 'missing') {
           showError('This catalog link is invalid or has expired. Please ask the seller for a new link.');
           return;
         }
-        if (_slugOwnerState === 'mismatch' ||
-            (_slugOwnerState === 'unavailable' && navigator.onLine !== false)) {
+        if (_slugOwnerState === 'mismatch' || _slugOwnerState === 'unavailable') {
           // Do not show another vendor's old cached catalogue, or trust an
           // unverified slug cache while the browser reports an online session.
           // Continue through the normal authoritative slug/RPC resolution path.
           discardCachedCatalogForBootstrap();
+        } else {
+          _cachedCatalog.profile = _slugProfileLookup.data;
+          _cachedCatalog.profileCheckedAt = Date.now();
+          _cachedCatalog.isStale = false;
+          _profileCheckedAt = _cachedCatalog.profileCheckedAt;
         }
-        // If the browser reports offline, retain the last-known local snapshot.
-        // It remains subject to the existing offline/entitlement policy.
       } catch (_) {
-        if (navigator.onLine !== false) discardCachedCatalogForBootstrap();
+        // A timeout/online lookup failure must not authorize a stale slug cache.
+        discardCachedCatalogForBootstrap();
       }
     }
 
