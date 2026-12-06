@@ -1373,3 +1373,41 @@ Validation target: run `node --test tests/boot-reliability.test.js tests/regress
 - Vercel preview for that application-code SHA is READY: `quickshopper-5f73abz8y-moyinks-projects-5a3815db.vercel.app`.
 - Add Product/Edit Product form mutations now follow durable IndexedDB queue commit. Queue failure preserves the form and offline-image refs. Bulk CSV import remains a separate queue-order follow-up.
 - This validation does not include Android/real-device testing and does not include applying the public-catalog SQL migration.
+
+
+## Owner priority — restore the complete first-time QuickShop journey (2026-12-06)
+
+**Owner confirmed Supabase email confirmation is enabled.** Treat this as a verified production setting, not an unknown.
+
+### Signup/profile risk and current fix in PR #23
+- Supabase `auth.signUp()` stores `full_name` and `business_name` in `auth.users.raw_user_meta_data`. With email confirmation enabled, signup has no authenticated session; `upsert_my_profile` uses `auth.uid()`, so the signup-time profile RPC cannot reliably write the profile.
+- The auth trigger creates the profile row with defaults but does not copy submitted name/business metadata. Before this patch, the signup handler ignored the false result from `setUserProfile` and continued to the verification notice; after OTP, `handleAuthUser` did not hydrate the missing fields.
+- PR #23 removes the pre-verification profile RPC. Once a verified `INITIAL_SESSION`/`SIGNED_IN` is received, it reads the existing profile, fills only missing profile fields from the durable auth user metadata, and bounds this setup wait to 5 seconds so a slow profile RPC cannot strand first login. It retries on a later login if the profile update fails.
+- The profile RPC payload now includes only explicitly supplied fields. Migration `20261206120000_preserve_omitted_profile_fields.sql` makes `upsert_my_profile` preserve omitted columns instead of replacing them with NULL. **This migration is branch-only and has NOT been applied to production.** Review and approve it before merging the application code.
+- Metadata is profile display data only; never use `user_metadata` for plan, activation, referral payout, or other authorization decisions.
+
+### Add Product form / scrolling
+- Cost price and stock quantity are now expanded by default for both Add and Edit Product; the vendor can still collapse the row manually. Last-used values remain preserved.
+- The Add Product workspace now locks background page scrolling, restores the exact previous scroll position on close, resets its own scroll position on open, uses a single momentum-enabled inner scroll surface with safe-area padding, and does not automatically summon the Android keyboard when opening. Desktop pointer devices retain first-field focus.
+- A rapid reopen cancels the pending close timer so a stale close callback cannot hide the reopened workspace.
+- This is a targeted scrolling/first-use improvement, not a general animation redesign.
+
+### Required end-to-end journey before production release
+Run on a real Android device, including a cold browser tab and installed PWA where possible:
+
+1. **Public entry:** open the landing page from a clean session; it paints without waiting for auth and has no returning-vendor blocker.
+2. **Landing → marketplace:** open the marketplace; verify loading, empty/error and populated states; open a marketplace card to `/?store=<id>`.
+3. **Marketplace → storefront:** storefront renders without the startup or sync blocker; test active/founder, inactive/expired soft gate, zero products and zero stock.
+4. **Storefront → marketplace → landing:** browser Back and the visible home/landing navigation return to the correct prior surface without reopening the wrong product/store route or blanking the page.
+5. **Signup:** start from landing, optionally through `/r/<code>`; verify referral capture survives navigation/reload. Test required name/email/password validation, optional business name, duplicate email and repeated taps.
+6. **Email verification:** signup must not depend on a session or profile RPC before verification. Verify valid, wrong, expired and resent codes; test verification on the same device and a different device. After verification, confirm the auth metadata hydrates `profiles.name` and `profiles.business_name`, and referral attribution resolves once.
+7. **First authenticated boot:** dashboard and inventory become usable even if profile hydration or first sync is slow; no indefinite spinner, no blank panel, no false no-network message. Confirm initial local state and cloud sync complete or report a recoverable state.
+8. **First product:** open Add Product; confirm Cost & stock is visible, page scrolling is natural, keyboard does not unexpectedly open, and Save works online and offline. Verify queue-before-mutation, offline image persistence, sync, refresh, and eventual storefront/marketplace eligibility.
+9. **Return/sign out:** navigate among vendor views, back to landing, sign out, reload, and sign in again. Confirm the auth screen and return path are correct and no stale overlay blocks the public page.
+
+### Deferred interaction-design follow-up (not part of this patch)
+- Audit the app's form open/close, modal presentation, button press feedback and panel transitions as one coherent interaction language. Aim for consistent timing/easing, no layout jumps, stable scroll anchoring and reduced-motion support. Do not introduce a broad transition framework or redesign as part of the current onboarding fix.
+- The owner's phrase "semantic conversation" needs clarification before translating it into an implementation spec; preserve the stated goal of a uniform feel without guessing at the design system.
+
+### Owner's product direction
+- Restore the reliability and quality of the full live product before shifting focus to positioning and landing-page readjustment. The next positioning work should reflect the current product capabilities and real vendor usage, not the older early-stage landing copy.
