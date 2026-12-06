@@ -124,7 +124,8 @@ test('explicit signed-out auth intent survives refresh and wins over the landing
   const authRuleStart = indexHtml.indexOf('body.qs-show-auth #loginScreen {');
   const authRuleEnd = indexHtml.indexOf('}', authRuleStart);
   assert.ok(authRuleStart >= 0 && authRuleEnd > authRuleStart);
-  assert.match(indexHtml.slice(authRuleStart, authRuleEnd), /display\\s*:\\s*flex\\s*!important;/,
+  const authRule = indexHtml.slice(authRuleStart, authRuleEnd);
+  assert.ok(authRule.includes('display: flex') && authRule.includes('!important'),
     'the auth screen must have an explicit first-paint display rule when auth intent is present');
   entry.dom.window.close();
 });
