@@ -14,7 +14,7 @@ const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
 const marketplaceSource = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
 const supabaseLoaderSource = fs.readFileSync(path.join(root, 'supabase-loader.js'), 'utf8');
 
-function renderEntry(search, sessionActive, html = indexHtml) {
+function renderEntry(search, sessionActive, html = indexHtml, authIntent = false) {
   // Inline the repository's actual stylesheet so jsdom can compute the same
   // startup-overlay selector without making network requests for CSS/scripts.
   const renderedHtml = html.replace('</head>', '<style>' + styleSource + '</style></head>');
@@ -24,6 +24,7 @@ function renderEntry(search, sessionActive, html = indexHtml) {
     pretendToBeVisual: true,
     beforeParse(window) {
       if (sessionActive) window.localStorage.setItem('qs_session_active', 'true');
+      if (authIntent) window.sessionStorage.setItem('qs_auth_screen_intent', 'true');
       window.scrollTo = function () {};
       window.matchMedia = function () {
         return { matches: false, addListener: function () {}, removeListener: function () {} };
@@ -108,6 +109,21 @@ test('storefront client bootstrap has a bounded second CDN fallback and a neutra
   assert.match(supabaseLoaderSource, /}, 7000\)/);
   assert.match(catalogSource, /Storefront could not connect to its data service\. Check your connection and try again\./);
   assert.doesNotMatch(catalogSource, /You have no internet connection/);
+});
+
+
+test('explicit signed-out auth intent survives refresh and wins over the landing first paint', () => {
+  const entry = renderEntry('', false, indexHtml, true);
+  assert.equal(entry.body.classList.contains('qs-show-auth'), true,
+    'the early inline route script must restore auth before first paint');
+  assert.equal(entry.body.classList.contains('qs-startup-pending'), false,
+    'a signed-out auth route must not be mistaken for vendor startup');
+  assert.equal(entry.display, 'none', 'the generic startup overlay must remain hidden on auth');
+  assert.equal(entry.dom.window.getComputedStyle(entry.dom.window.document.getElementById('qs-landing')).display, 'none',
+    'landing must never flash over an explicitly selected auth route');
+  assert.equal(entry.dom.window.getComputedStyle(entry.dom.window.document.getElementById('loginScreen')).display, 'flex',
+    'the auth screen must be visible on refresh');
+  entry.dom.window.close();
 });
 
 test('real index.html shows exactly the startup overlay for a returning vendor hint', () => {
