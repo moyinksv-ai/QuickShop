@@ -910,6 +910,36 @@ function handleTouchEnd() {
     } catch (e) { errlog('getUserProfile', e); return null; }
   }
 
+  // Email confirmation is enabled: signUp deliberately has no authenticated
+  // session, so profile writes must wait until a verified auth event. Recover
+  // the signup metadata after verification (including on another device),
+  // without replacing profile fields that the vendor has already customized.
+  function buildSignupProfilePatch(user, existingProfile) {
+    const metadata = user && user.user_metadata || {};
+    const existing = existingProfile || null;
+    const patch = {};
+    const signupName = typeof metadata.full_name === 'string' ? metadata.full_name.trim() : '';
+    const signupBusiness = typeof metadata.business_name === 'string' ? metadata.business_name.trim() : '';
+    const existingName = existing && typeof existing.name === 'string' ? existing.name.trim() : '';
+    const existingBusiness = existing && typeof existing.business_name === 'string' ? existing.business_name.trim() : '';
+
+    if (!existingName && signupName) patch.name = signupName;
+    if (signupBusiness && (!existingBusiness || existingBusiness === 'My Store')) {
+      patch.businessName = signupBusiness;
+    }
+    if ((!existing || !existing.email) && user && user.email) patch.email = user.email;
+    if ((!existing || !existing.created_at) && user && user.created_at) patch.createdAt = user.created_at;
+    return patch;
+  }
+
+  async function hydrateSignupProfileFromAuthUser(user) {
+    if (!user || !user.id) return true;
+    const existingProfile = await getUserProfile(user.id);
+    const patch = buildSignupProfilePatch(user, existingProfile);
+    if (!Object.keys(patch).length) return true;
+    return setUserProfile(user.id, patch);
+  }
+
   // ── Local persistence helpers ─────────────────────────────────────────────
   // Problem: JSON.stringify(state) on every sell/restock blocks the main thread
   // because the full state object (products + sales + logs) can be 100–200 KB+
@@ -1630,8 +1660,10 @@ function handleTouchEnd() {
           }
           const user = data && data.user;
           if (!user || !user.id) throw new Error('Signup did not return a valid user');
-          const profile = { uid: user.id, name, businessName: business || null, email: user.email, createdAt: Date.now() };
-          await setUserProfile(user.id, profile);
+          // Email confirmation is enabled, so this response may have no session.
+          // Keep the submitted profile fields in auth user_metadata; the
+          // verified SIGNED_IN/INITIAL_SESSION path hydrates public.profiles.
+          // This also works when the user verifies on a different device.
 
           // Keep the captured referral until authenticated attribution resolves it.
 
@@ -2014,6 +2046,26 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     }
     localStorage.setItem('qs_session_active', 'true');
     localStorage.setItem('qs_last_user_id', user.id);
+
+    // Hydrate the profile only after Supabase has supplied a verified session.
+    // Bound this setup step so a slow profile RPC cannot strand first login;
+    // signup metadata remains durable in auth.users and is retried next login.
+    let _profileHydrationTimer = null;
+    const _profileHydrationPromise = hydrateSignupProfileFromAuthUser(user).catch(error => {
+      errlog('verified signup profile hydration failed', error);
+      return false;
+    });
+    const _profileHydrationResult = await Promise.race([
+      _profileHydrationPromise,
+      new Promise(resolve => {
+        _profileHydrationTimer = setTimeout(() => resolve(false), 5000);
+      })
+    ]);
+    if (_profileHydrationTimer) clearTimeout(_profileHydrationTimer);
+    if (_profileHydrationResult === false) {
+      toast('Your account is ready. We will finish setting up your store details when the connection is available.', 'info');
+    }
+
     // Cache slim identity so renderSettingsPanel can render fully while offline.
     // Only id, email, and user_metadata — no tokens, no session data.
     try {
