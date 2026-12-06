@@ -44,6 +44,29 @@ BEGIN
 END;
 $function$;
 
+-- Public storefront contact lookup is intentional, but it must use the same
+-- vendor eligibility gate as public catalogue reads.
+CREATE OR REPLACE FUNCTION public.get_vendor_phone(store_id uuid)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT phone_number
+  FROM public.profiles
+  WHERE id = store_id
+    AND is_active IS TRUE
+    AND (
+      is_founder IS TRUE
+      OR subscription_expires IS NULL
+      OR subscription_expires >= now()
+    );
+$function$;
+
+REVOKE ALL ON FUNCTION public.get_vendor_phone(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_vendor_phone(uuid) TO anon, authenticated, service_role;
+
 -- This RPC is only for a verified signed-in user's own profile.
 -- Keep service_role access for trusted server-side maintenance and the owner.
 REVOKE ALL ON FUNCTION public.upsert_my_profile(jsonb) FROM PUBLIC, anon;
