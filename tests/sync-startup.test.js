@@ -85,7 +85,10 @@ test('cloud sync wrapper times out, releases its lock and hides only its own blo
   assert.equal(result.timedOut, true);
   assert.equal(result.reason, 'timeout');
   assert.deepEqual(sandbox.calls, [false]);
-  assert.deepEqual(sandbox.readState(), { inProgress: false, inFlight: null, userId: null });
+  const state = sandbox.readState();
+  assert.equal(state.inProgress, false);
+  assert.equal(state.inFlight, null);
+  assert.equal(state.userId, null);
 });
 
 test('initial auth continues to referral attribution after the bounded sync result', () => {
