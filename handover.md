@@ -1436,3 +1436,28 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Added a regression guard that hashes every inline script in `index.html` and verifies that each exact hash is present in `script-src`. Also verifies that public catalog entries with a pre-existing vendor session hide the landing, login, vendor app, and bottom navigation surfaces at first paint.
 - Latest code commit before documentation update: `521c27e8246065a99932aba1cab2a19f95ee9ee1`; regression suite and undefined-identifier lint passed. Do not release until exact-head preview is rechecked and owner confirms the marketplace → product → vendor storefront → checkout flow on Android.
 - This is a correction to the prior "spinner removal" change: do not treat hidden generic overlay as success unless the public route guard is executing under the production CSP and all unrelated surfaces remain hidden.
+
+
+## 2026-12-06 — signed-out auth persistence and Supabase access audit
+
+### Auth/navigation follow-up
+- The sign-out flow now persists `qs_auth_screen_intent` in `sessionStorage` before Supabase local sign-out and same-path reload.
+- The early inline route classifier reads that intent before first paint and applies `qs-show-auth`, so the landing page cannot flash while the signed-out auth screen initializes.
+- The canonical landing/Home transition clears the intent. A successful verified sign-in also clears it. Interrupted OTP/password-reset state remains governed by its existing persistent markers.
+- Regression coverage checks early auth restoration, no generic startup overlay, landing hidden state, CSS auth visibility rule, sign-out intent, cold reload decision and clearing on Home/successful login.
+- The auth route is per-tab/session, not a global redirect: a fresh tab without an explicit auth intent still starts on landing.
+
+### Migration corrections — branch only; not applied
+- `20261206070000_enforce_public_catalog_activation_gate.sql` now updates both direct `products` table catalogue RLS policies (`anon` and `authenticated`) as well as the public catalogue view. The previous live policies allowed qty-positive products to be selected directly without checking vendor activation/expiry; this bypassed the view-level gate. New policies require active + founder/unexpired eligibility. Owner policies remain separate so vendors can still access their own records.
+- `20261206120000_preserve_omitted_profile_fields.sql` now uses a PL/pgSQL auth.uid() guard, preserves omitted partial-patch fields, revokes anon/PUBLIC execution from the profile upsert, and restricts user-scoped profile/product/listing SECURITY DEFINER RPCs to authenticated callers.
+- Do not apply these migrations until the owner explicitly authorizes the production schema change. They have not been applied in this work.
+
+### Access/security audit snapshot (read-only)
+- Vercel team membership for the QuickShop project: one confirmed team member, role OWNER. The five configured project environment keys include `ADMIN_PASSWORD_HASH` and `SUPABASE_SERVICE_KEY`; they are marked secret and were inspected with values masked. The listed environment variables were created/last edited by that same owner.
+- The admin UI uses the server-side `ADMIN_PASSWORD_HASH` gate; `admin_users` currently contains zero rows and is not the mechanism authorizing this admin UI. The service key is consumed by `api/admin.js` server-side.
+- Supabase Auth currently has 81 user records, 78 email-confirmed. Therefore QuickShop does not literally have only one app account; vendor/customer sign-in accounts already exist. This is distinct from Vercel project/admin access.
+- Supabase security checks returned no critical findings. Warnings include GraphQL schema visibility for public/authenticated roles. Reviewed policies show public product/profile/marketplace fields are exposed intentionally, while vendor sales, referral and payout rows are scoped by RLS. The anon profile column grants do not include profile email or phone_number. Public product column grants do not include cost.
+- The live `products_anon_catalog` and `products_authenticated_catalog` policies were only `qty > 0`; this is the direct catalogue activation-gate bypass now corrected in the pending migration.
+- `get_vendor_phone(uuid)` remains publicly executable to support public storefront WhatsApp contact; it returns the active vendor contact number by store ID. This is intentional public business-contact data.
+- Supabase organization membership enumeration is not available through the connected project tools, and Vercel Security Review findings could not be retrieved (API returned 404). Do not claim a complete audit of every Supabase organization member or every possible compromise path.
+- Admin API has a 600 ms delay for invalid tokens; no durable server-side rate limiter was found in the inspected handler. Use a long random admin password and rotate it if ever shared/exposed.
