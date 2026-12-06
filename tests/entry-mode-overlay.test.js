@@ -50,6 +50,16 @@ function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html
   assert.equal(entry.body.classList.contains('qs-cat-early'), true, 'catalog routes must be identified before first paint');
   assert.equal(entry.body.classList.contains('qs-startup-pending'), false, 'catalog routes must not inherit vendor startup state');
   assert.equal(entry.display, 'none', 'catalog must not show the generic full-screen startup overlay');
+  for (const selector of ['#qs-landing', '#loginScreen', '.app', '.bottom-nav']) {
+    const surface = entry.dom.window.document.querySelector(selector);
+    if (surface) {
+      assert.equal(
+        entry.dom.window.getComputedStyle(surface).display,
+        'none',
+        'public storefront entry must hide unrelated landing/vendor surface: ' + selector
+      );
+    }
+  }
   entry.dom.window.close();
 }
 
