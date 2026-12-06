@@ -41,7 +41,7 @@ test('existing customized profile values are not overwritten by stale signup met
     email: 'vendor@example.com',
     user_metadata: { full_name: 'Old Name', business_name: 'Old Store' }
   }, { name: 'Current Name', business_name: 'Current Store', email: 'vendor@example.com', created_at: '2025-01-01T00:00:00.000Z' });
-  assert.deepEqual(patch, {});
+  assert.equal(Object.keys(patch).length, 0);
 });
 
 test('optional blank business name preserves the database default instead of writing null', () => {
