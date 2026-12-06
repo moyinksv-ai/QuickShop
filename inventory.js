@@ -857,6 +857,10 @@
             // Snapshot the existing product before building the queued patch.
             // The live state is not changed until IndexedDB confirms the action.
             const _existing = state().products.find(p => p.id === editingId);
+            if (!_existing) {
+              toast('This product is no longer available. Refresh inventory and try again.', 'warning');
+              return;
+            }
             _supersededLocalImageRefs = _existing && _existing.localImageRefs
               ? Object.assign({}, _existing.localImageRefs) : null;
             if (_existing && _existing.syncConflict) {
