@@ -39,6 +39,43 @@
   function setEditingProductId(v)   { if (app().setEditingProductId) app().setEditingProductId(v); }
 
   const $ = id => document.getElementById(id);
+  let addWorkspaceScrollState = null;
+  let addWorkspaceCloseTimer = null;
+
+  function lockAddWorkspaceBackgroundScroll() {
+    if (addWorkspaceScrollState) return;
+    const body = document.body;
+    const scrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+    addWorkspaceScrollState = {
+      scrollY,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow
+    };
+    body.style.position = 'fixed';
+    body.style.top = '-' + scrollY + 'px';
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+  }
+
+  function unlockAddWorkspaceBackgroundScroll() {
+    if (!addWorkspaceScrollState) return;
+    const saved = addWorkspaceScrollState;
+    addWorkspaceScrollState = null;
+    const body = document.body;
+    body.style.position = saved.position;
+    body.style.top = saved.top;
+    body.style.left = saved.left;
+    body.style.right = saved.right;
+    body.style.width = saved.width;
+    body.style.overflow = saved.overflow;
+    window.scrollTo(0, saved.scrollY);
+  }
 
   function selectedCanonicalId() {
     try {
@@ -497,10 +534,12 @@
     const moreToggle = $('invMoreDetailsToggle');
     const moreRow    = $('invMoreDetailsRow');
     if (moreToggle && moreRow) {
+      moreToggle.setAttribute('aria-expanded', String(moreRow.style.display !== 'none'));
       moreToggle.addEventListener('click', function () {
         const isOpen = moreRow.style.display === 'flex';
         moreRow.style.display  = isOpen ? 'none' : 'flex';
         moreToggle.textContent = isOpen ? '▸ Cost & stock' : '▴ Cost & stock';
+        moreToggle.setAttribute('aria-expanded', String(!isOpen));
       });
     }
   }
@@ -545,12 +584,14 @@
     if (invCost) invCost.value = lastCost;
     if (invQty)  invQty.value  = lastQty;
 
-    // Expand "Cost & stock" row only when there are remembered values.
+    // Cost and stock are core inventory details; keep them visible by default.
     const moreRow    = $('invMoreDetailsRow');
     const moreToggle = $('invMoreDetailsToggle');
-    const hasSaved   = lastCost !== '' || lastQty !== '';
-    if (moreRow)    moreRow.style.display  = hasSaved ? 'flex' : 'none';
-    if (moreToggle) moreToggle.textContent = hasSaved ? '▴ Cost & stock' : '▸ Cost & stock';
+    if (moreRow) moreRow.style.display = 'flex';
+    if (moreToggle) {
+      moreToggle.textContent = '▴ Cost & stock';
+      moreToggle.setAttribute('aria-expanded', 'true');
+    }
 
     // ── Pre-select last-used category ─────────────────────────────────────
     const invCategory = $('invCategory');
@@ -725,10 +766,16 @@
     const content = $('addProductWorkspaceContent');
     if (!addForm || !workspace || !content) return;
 
+    if (addWorkspaceCloseTimer) {
+      clearTimeout(addWorkspaceCloseTimer);
+      addWorkspaceCloseTimer = null;
+    }
+    lockAddWorkspaceBackgroundScroll();
     if (addForm.parentElement !== content) content.appendChild(addForm);
     addForm.style.display = 'flex';
     addForm.style.opacity = '';
     addForm.style.transform = '';
+    content.scrollTop = 0;
     workspace.style.display = 'flex';
     workspace.classList.remove('closing');
     workspace.setAttribute('aria-hidden', 'false');
@@ -743,12 +790,17 @@
     if (backBtn) backBtn.onclick = hideAddForm;
     document.body.classList.add('modal-open');
 
-    requestAnimationFrame(() => {
+    // Avoid opening the Android keyboard as a side effect of presenting the form.
+    const canAutoFocus = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+    if (canAutoFocus) {
       requestAnimationFrame(() => {
         const invName = $('invName');
-        if (invName) invName.focus();
+        if (invName) {
+          try { invName.focus({ preventScroll: true }); }
+          catch (_) { invName.focus(); }
+        }
       });
-    });
+    }
   }
 
   function hideAddForm() {
@@ -767,7 +819,8 @@
 
     workspace.classList.add('closing');
     workspace.setAttribute('aria-hidden', 'true');
-    setTimeout(() => {
+    if (addWorkspaceCloseTimer) clearTimeout(addWorkspaceCloseTimer);
+    addWorkspaceCloseTimer = setTimeout(() => {
       workspace.style.display = 'none';
       workspace.classList.remove('closing');
       if (addForm) {
@@ -777,6 +830,8 @@
         if (mount && addForm.parentElement !== mount) mount.appendChild(addForm);
       }
       document.body.classList.remove('modal-open');
+      unlockAddWorkspaceBackgroundScroll();
+      addWorkspaceCloseTimer = null;
     }, 220);
   }
 
@@ -1132,13 +1187,13 @@
         .catch(e => errlog('Edit secondary image restore failed', e));
     }
 
-    // Expand "Cost & stock" row if the product has either value set
+    // Keep core inventory fields visible while editing as well as adding.
     const moreRow    = $('invMoreDetailsRow');
     const moreToggle = $('invMoreDetailsToggle');
     if (moreRow && moreToggle) {
-      const hasDetails = (p.cost && p.cost > 0) || (p.qty && p.qty > 0);
-      moreRow.style.display  = hasDetails ? 'flex' : 'none';
-      moreToggle.textContent = hasDetails ? '▴ Cost & stock' : '▸ Cost & stock';
+      moreRow.style.display = 'flex';
+      moreToggle.textContent = '▴ Cost & stock';
+      moreToggle.setAttribute('aria-expanded', 'true');
     }
 
     const addProductBtn    = $('addProductBtn');
@@ -1150,7 +1205,14 @@
 
     const invCategory = $('invCategory');
     if (invCategory) invCategory.value = p.category || 'Others';
-    setTimeout(() => { try { const invName = $('invName'); if (invName) invName.focus(); } catch (e) {} }, 220);
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      requestAnimationFrame(() => {
+        try {
+          const invName = $('invName');
+          if (invName) invName.focus({ preventScroll: true });
+        } catch (e) {}
+      });
+    }
   }
 
   async function removeProduct(id) {
