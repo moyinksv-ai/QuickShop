@@ -1241,7 +1241,7 @@ test('marketplace removes stale cards through an authoritative first-page fallba
   const start = marketHtml.indexOf('async function reconcileMarketChangedProducts');
   const end = marketHtml.indexOf('async function reconcileMarketSnapshotInternal', start);
   const reconcile = marketHtml.slice(start, end);
-  assert.match(reconcile, /Number\(now\.offerCount\) < Number\(previousFreshness\.offerCount\)[\s\S]*?return fetchAuthoritativeMarketPage\(now\)/);
+  assert.match(reconcile, /Number\(now\.offerCount\) !== Number\(previousFreshness\.offerCount\)[\s\S]*?return fetchAuthoritativeMarketPage\(now\)/);
   assert.match(marketHtml, /async function fetchAuthoritativeMarketPage\(freshness\)[\s\S]*?from\('qs_market_products_v2'\)[\s\S]*?\.range\(0, _RECENT_PAGE - 1\)/);
   assert.match(marketHtml, /writeMarketSnapshot\(items, currentFreshness, Date\.now\(\)\)/);
 });
