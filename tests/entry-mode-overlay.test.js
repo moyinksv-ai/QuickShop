@@ -54,10 +54,10 @@ function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html
 }
 
 test('index.html CSP authorizes the exact early route-classifier script', () => {
-  const cspMatch = indexHtml.match(/http-equiv="Content-Security-Policy" content="([\\s\\S]*?)"\\s*\\/>/i);
+  const cspMatch = indexHtml.match(/http-equiv="Content-Security-Policy" content="([\s\S]*?)"\s*\/>/i);
   assert.ok(cspMatch, 'index.html must declare its Content Security Policy');
-  const scriptSrc = (cspMatch[1].match(/script-src([\\s\\S]*?);/) || [])[1] || '';
-  const inlineScripts = Array.from(indexHtml.matchAll(/<script>([\\s\\S]*?)<\\/script>/gi));
+  const scriptSrc = (cspMatch[1].match(/script-src([\s\S]*?);/) || [])[1] || '';
+  const inlineScripts = Array.from(indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/gi));
   assert.ok(inlineScripts.length > 0, 'expected inline route/landing scripts');
   inlineScripts.forEach((match, index) => {
     const digest = crypto.createHash('sha256').update(match[1], 'utf8').digest('base64');
