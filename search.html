@@ -1811,11 +1811,12 @@
     });
     var changedIds = Object.keys(ids);
 
-    // A falling offer count can mean one or more listings disappeared. The
-    // public offers view has no tombstone for removed rows, so an ID delta alone
-    // cannot identify the deleted canonical product. Rebuild the visible page.
+    // Any offer-count change can alter the aggregate first page. A decrease
+    // has no tombstone; an increase can reveal an old listing after vendor
+    // activation whose offer_updated_at predates the previous freshness cursor.
+    // In either case, an ID delta alone is not a complete membership signal.
     var now = currentFreshness || await fetchMarketFreshness();
-    if (Number(now.offerCount) < Number(previousFreshness.offerCount)) {
+    if (Number(now.offerCount) !== Number(previousFreshness.offerCount)) {
       return fetchAuthoritativeMarketPage(now);
     }
     if (changedIds.length > 1000) return fetchAuthoritativeMarketPage(now);
