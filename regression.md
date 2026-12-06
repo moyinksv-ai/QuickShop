@@ -1105,3 +1105,10 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Verify each entry mode independently: clean landing, referral landing, marketplace, `?store=`, `?token=`, unverified auth/OTP, verified first login, returning vendor, offline returning vendor, sign-out return. A failure in one shared `index.html` entry mode blocks release.
 - Signup profile write must not run before email verification. Auth metadata is a recovery source for display/profile fields only, never authorization. The new profile migration is not yet applied; integration/production verification remains pending owner approval.
 - The Add Product scroll changes are targeted; a unified app-wide modal/form/panel transition system is deferred and must not be smuggled into this patch.
+
+
+### Latest onboarding follow-up validation — 2026-12-06
+- Head `98fc198175f74ebe8c9084dc9994b34bb802971b`: **177/177 tests passed**, JavaScript undefined-identifier lint passed; boot/navigation reliability passed.
+- Vercel preview for the exact head is READY.
+- Supabase reads were read-only. Both migrations remain unapplied; no production data writes or merge occurred.
+- Android end-to-end onboarding smoke test remains pending.
