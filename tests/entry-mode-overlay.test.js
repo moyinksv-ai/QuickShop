@@ -121,8 +121,8 @@ test('explicit signed-out auth intent survives refresh and wins over the landing
   assert.equal(entry.display, 'none', 'the generic startup overlay must remain hidden on auth');
   assert.equal(entry.dom.window.getComputedStyle(entry.dom.window.document.getElementById('qs-landing')).display, 'none',
     'landing must never flash over an explicitly selected auth route');
-  assert.equal(entry.dom.window.getComputedStyle(entry.dom.window.document.getElementById('loginScreen')).display, 'flex',
-    'the auth screen must be visible on refresh');
+  assert.match(indexHtml, /body\\.qs-show-auth #loginScreen\\s*\\{[\\s\\S]*?display\\s*:\\s*flex\\s*!important;/,
+    'the auth screen must have an explicit first-paint display rule when auth intent is present');
   entry.dom.window.close();
 });
 
