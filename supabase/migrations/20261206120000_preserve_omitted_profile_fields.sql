@@ -48,3 +48,18 @@ $function$;
 -- Keep service_role access for trusted server-side maintenance and the owner.
 REVOKE ALL ON FUNCTION public.upsert_my_profile(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.upsert_my_profile(jsonb) TO authenticated;
+
+-- These SECURITY DEFINER user-scoped RPCs are not public endpoints. They
+-- return or mutate only the current caller's records and should require a
+-- verified Supabase user, not merely possession of the publishable API key.
+REVOKE ALL ON FUNCTION public.get_my_products() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_products() TO authenticated;
+
+REVOKE ALL ON FUNCTION public.get_my_profile() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_profile() TO authenticated;
+
+REVOKE ALL ON FUNCTION public.upsert_my_products(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.upsert_my_products(jsonb) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.qs_register_listing(uuid, text, text, numeric, text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.qs_register_listing(uuid, text, text, numeric, text, uuid) TO authenticated;
