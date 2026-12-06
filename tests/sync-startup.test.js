@@ -1,0 +1,98 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const appSource = fs.readFileSync(path.join(__dirname, '..', 'appss.js'), 'utf8');
+
+function extractFunction(source, startText, endText) {
+  const start = source.indexOf(startText);
+  const end = source.indexOf(endText, start);
+  assert.ok(start >= 0 && end > start, 'expected function boundaries must exist');
+  return source.slice(start, end);
+}
+
+const loadingDecisionSource = extractFunction(
+  appSource,
+  'function shouldShowBlockingSyncOverlay',
+  'async function syncCloudDataInternal'
+);
+const syncWrapperSource = extractFunction(
+  appSource,
+  'async function syncCloudData(user, options = {})',
+  'function isRetryableCloudSyncError'
+);
+
+function makeBody(classes) {
+  const values = new Set(classes || []);
+  return { classList: { contains: name => values.has(name) } };
+}
+
+function runLoadingDecision(source, user, state, storage, body) {
+  const sandbox = {};
+  vm.runInNewContext(source + '\nthis.decide = shouldShowBlockingSyncOverlay;', sandbox);
+  return sandbox.decide(user, state, storage, body);
+}
+
+test('initial sync blocks only when no usable local data or completed-sync marker exists', () => {
+  const user = { id: 'vendor-1' };
+  const storage = { getItem: () => null };
+  const appBody = makeBody(['mode-app']);
+  assert.equal(runLoadingDecision(loadingDecisionSource, user, {}, storage, appBody), true);
+  assert.equal(runLoadingDecision(loadingDecisionSource, user, { products: [{ id: 'p1' }] }, storage, appBody), false);
+  assert.equal(runLoadingDecision(loadingDecisionSource, user, { sales: [{ id: 's1' }] }, storage, appBody), false);
+  assert.equal(runLoadingDecision(
+    loadingDecisionSource, user, {}, { getItem: key => key === 'qs_initial_sync_complete_vendor-1' ? 'true' : null }, appBody
+  ), false);
+  assert.equal(runLoadingDecision(loadingDecisionSource, user, {}, storage, makeBody(['mode-app', 'qs-cat-early'])), false);
+  assert.equal(runLoadingDecision(loadingDecisionSource, user, {}, storage, makeBody([])), false);
+});
+
+test('mutation check: removing the storefront guard makes the loading-decision test fail', () => {
+  const mutant = loadingDecisionSource.replace("body.classList.contains('qs-cat-early')", 'false');
+  assert.notEqual(mutant, loadingDecisionSource);
+  assert.equal(
+    runLoadingDecision(mutant, { id: 'vendor-1' }, {}, { getItem: () => null }, makeBody(['mode-app', 'qs-cat-early'])),
+    true
+  );
+});
+
+test('cloud sync wrapper times out, releases its lock and hides only its own blocker', async () => {
+  const sandbox = {
+    calls: [],
+    Promise,
+    setTimeout,
+    clearTimeout,
+    syncCloudDataInternal: () => new Promise(() => {})
+  };
+  const harness = [
+    'let _syncRunSequence = 0;',
+    'let _syncBlockingOverlayActive = true;',
+    'let syncCloudInFlightPromise = null;',
+    'let syncCloudInFlightUserId = null;',
+    'let isSyncInProgress = true;',
+    'function showLoading(value) { calls.push(value); }',
+    syncWrapperSource,
+    'this.runSync = syncCloudData;',
+    'this.readState = function () { return { inProgress: isSyncInProgress, inFlight: syncCloudInFlightPromise, userId: syncCloudInFlightUserId }; };'
+  ].join('\n');
+  vm.runInNewContext(harness, sandbox);
+
+  const result = await sandbox.runSync({ id: 'vendor-1' }, { timeoutMs: 10 });
+  assert.equal(result.timedOut, true);
+  assert.equal(result.reason, 'timeout');
+  assert.deepEqual(sandbox.calls, [false]);
+  assert.deepEqual(sandbox.readState(), { inProgress: false, inFlight: null, userId: null });
+});
+
+test('initial auth continues to referral attribution after the bounded sync result', () => {
+  const authStart = appSource.indexOf('async function handleAuthUser(user)');
+  const syncWait = appSource.indexOf('const initialSyncResult = await syncCloudData(user, { force: true });', authStart);
+  const referral = appSource.indexOf('// ── Durable referral attribution', authStart);
+  const authEvent = appSource.indexOf("document.dispatchEvent(new Event('qs:user:auth'))", authStart);
+  assert.ok(authStart >= 0 && syncWait > authStart && referral > syncWait && authEvent > referral);
+  assert.match(appSource, /localStorage\.setItem\('qs_initial_sync_complete_' \+ user\.id, 'true'\)/);
+});
