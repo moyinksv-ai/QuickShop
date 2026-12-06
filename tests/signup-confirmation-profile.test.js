@@ -1,0 +1,94 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+const migrationPath = path.join(root, 'supabase/migrations/20261206120000_preserve_omitted_profile_fields.sql');
+const migration = fs.readFileSync(migrationPath, 'utf8');
+
+const helperStart = appSource.indexOf('function buildSignupProfilePatch(');
+const helperEnd = appSource.indexOf('async function hydrateSignupProfileFromAuthUser(', helperStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart, 'signup profile merge helper must exist');
+const helperSource = appSource.slice(helperStart, helperEnd);
+
+function buildPatch(user, existingProfile) {
+  const sandbox = {};
+  vm.runInNewContext(helperSource + '\nthis.buildSignupProfilePatch = buildSignupProfilePatch;', sandbox);
+  return sandbox.buildSignupProfilePatch(user, existingProfile);
+}
+
+test('verified signup hydrates submitted name and business name from auth metadata on any device', () => {
+  const patch = buildPatch({
+    id: 'new-user',
+    email: 'vendor@example.com',
+    created_at: '2026-12-06T10:00:00.000Z',
+    user_metadata: { full_name: 'A Vendor', business_name: 'A Vendor Store' }
+  }, { name: null, business_name: 'My Store', email: 'vendor@example.com', created_at: '2026-12-06T10:00:00.000Z' });
+  assert.equal(patch.name, 'A Vendor');
+  assert.equal(patch.businessName, 'A Vendor Store');
+  assert.equal(patch.email, undefined);
+  assert.equal(patch.createdAt, undefined);
+});
+
+test('existing customized profile values are not overwritten by stale signup metadata', () => {
+  const patch = buildPatch({
+    id: 'existing-user',
+    email: 'vendor@example.com',
+    user_metadata: { full_name: 'Old Name', business_name: 'Old Store' }
+  }, { name: 'Current Name', business_name: 'Current Store', email: 'vendor@example.com', created_at: '2025-01-01T00:00:00.000Z' });
+  assert.deepEqual(patch, {});
+});
+
+test('optional blank business name preserves the database default instead of writing null', () => {
+  const patch = buildPatch({
+    id: 'new-user',
+    email: 'vendor@example.com',
+    user_metadata: { full_name: 'A Vendor', business_name: '' }
+  }, { name: null, business_name: 'My Store', email: 'vendor@example.com' });
+  assert.equal(patch.name, 'A Vendor');
+  assert.equal(Object.prototype.hasOwnProperty.call(patch, 'businessName'), false);
+});
+
+test('signup does not attempt profile RPC before email verification creates a session', () => {
+  const signupStart = appSource.indexOf("const signupForm = $('signupForm');");
+  const signupEnd = appSource.indexOf("const btnSendReset = $('btnSendReset');", signupStart);
+  assert.ok(signupStart >= 0 && signupEnd > signupStart);
+  const signupHandler = appSource.slice(signupStart, signupEnd);
+  const verificationNotice = signupHandler.indexOf('showVerificationNotice(email)');
+  assert.ok(verificationNotice >= 0);
+  assert.doesNotMatch(signupHandler.slice(0, verificationNotice), /setUserProfile\s*\(/);
+  assert.match(signupHandler, /full_name:\s*name/);
+  assert.match(signupHandler, /business_name:\s*business\s*\|\|\s*null/);
+});
+
+test('verified auth handling hydrates the profile before first cloud sync and is bounded', () => {
+  const authStart = appSource.indexOf('async function handleAuthUser(user)');
+  const authEnd = appSource.indexOf('let _signOutRequestInProgress', authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart);
+  const authHandler = appSource.slice(authStart, authEnd);
+  const hydrateAt = authHandler.indexOf('hydrateSignupProfileFromAuthUser(user)');
+  const syncAt = authHandler.indexOf('syncCloudData(user, { force: true })');
+  assert.ok(hydrateAt >= 0 && syncAt > hydrateAt);
+  assert.match(authHandler, /setTimeout\(\(\) => resolve\(false\), 5000\)/);
+  assert.match(authSourceForOtp(), /verifyOtp\(\{ email, token: code, type: 'signup' \}\)/);
+});
+
+function authSourceForOtp() {
+  return appSource.slice(appSource.indexOf("const btnCheckVerification"), appSource.indexOf("const btnLogoutFromVerification"));
+}
+
+test('profile RPC migration preserves omitted values and supports explicit null updates', () => {
+  assert.match(migration, /CREATE OR REPLACE FUNCTION public\.upsert_my_profile\(p jsonb\)/);
+  for (const key of ['name', 'business_name', 'email', 'avatar_url']) {
+    assert.match(migration, new RegExp("coalesce\\(p, '\\{\\}'::jsonb\\) \\? '" + key + "'"));
+  }
+  assert.match(migration, /ELSE public\.profiles\.business_name END/);
+  assert.match(migration, /ELSE public\.profiles\.name END/);
+  assert.match(migration, /SECURITY DEFINER/);
+  assert.match(migration, /SET search_path TO 'public', 'pg_temp'/);
+});
