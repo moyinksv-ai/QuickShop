@@ -198,6 +198,8 @@
       var landing = document.getElementById('qs-landing');
       var app = document.querySelector('.app');
       var bottomNav = document.querySelector('.bottom-nav');
+      // An explicit Home/back-to-landing action ends the auth-screen intent.
+      try { sessionStorage.removeItem('qs_auth_screen_intent'); } catch (_) {}
       body.classList.remove('qs-show-auth', 'qs-auth-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early');
       if (auth) { auth.removeAttribute('style'); auth.style.display = 'none'; }
       if (app) { app.removeAttribute('style'); app.style.display = 'none'; }
@@ -238,6 +240,8 @@
       // A pending verification/reset step owns the auth surface. Do not clear its
       // persistence marker just because browser Back/Forward restores this entry.
       var hasPendingAuthFlow = body.classList.contains('qs-auth-pending');
+      // Persist an explicit auth-screen choice for reloads in this tab/PWA.
+      try { sessionStorage.setItem('qs_auth_screen_intent', 'true'); } catch (_) {}
       body.classList.remove('mode-app', 'qs-cat-early', 'qs-startup-pending');
       if (!hasPendingAuthFlow) body.classList.remove('qs-auth-pending');
       body.classList.add('qs-show-auth');
