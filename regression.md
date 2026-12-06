@@ -1139,3 +1139,6 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Vercel QuickShop project team: one confirmed OWNER member. Admin password hash and Supabase service key are configured as masked secret environment variables; values were not decrypted or exposed.
 - Public marketplace data is expected to be queryable. Public profile columns exclude email/phone; public product columns exclude cost. Sales/referral/payout policies remain owner-scoped. Public storefront vendor phone lookup remains available for WhatsApp contact.
 - Warnings about GraphQL schema visibility remain and should be reviewed after migration. Supabase organization member list and Vercel Security Review could not be enumerated in this run. No migrations, production deploys, or PR merge performed.
+
+- The pending profile/security migration revokes anon/PUBLIC execution for user-scoped profile/product/listing SECURITY DEFINER RPCs and trigger-only helpers. The intentional public vendor-phone lookup is retained but gated by active/founder/unexpired entitlement.
+- Supabase Auth leaked-password protection is disabled; enable it in Auth password-security settings as a separate dashboard configuration change.
