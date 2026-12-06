@@ -95,4 +95,13 @@ test('profile RPC migration preserves omitted values and rejects anonymous calle
     'the SECURITY DEFINER profile RPC must reject anonymous calls');
   assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.upsert_my_profile(jsonb) FROM PUBLIC, anon'));
   assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.upsert_my_profile(jsonb) TO authenticated'));
+  for (const fn of [
+    'get_my_products()',
+    'get_my_profile()',
+    'upsert_my_products(jsonb)',
+    'qs_register_listing(uuid, text, text, numeric, text, uuid)'
+  ]) {
+    assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.' + fn + ' FROM PUBLIC, anon'));
+    assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.' + fn + ' TO authenticated'));
+  }
 });
