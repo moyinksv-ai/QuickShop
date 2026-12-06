@@ -1419,3 +1419,11 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Vercel preview for this exact head is READY: `quickshopper-i4kssie79-moyinks-projects-5a3815db.vercel.app`.
 - The profile hydration migration and public catalogue activation migration are both committed to the PR branch only. Neither has been applied to production.
 - No Android/real-device smoke test has been run; the full public-to-first-vendor journey above remains a release gate.
+
+
+### Storefront first-paint follow-up — 2026-12-06
+- The entry-mode test now covers the marketplace CTA route (`?store=...&from=market`) and direct vendor catalogue (`?store=...`) with `qs_session_active=true` as well as a clean visitor. This is the previously missing persisted-vendor-session/public-customer-route combination.
+- The test verifies the early `qs-cat-early` route guard prevents the generic startup overlay and that the catalogue shell's own product skeleton is built before waiting for the Supabase client.
+- It also guards the marketplace CTA handoff, the bounded jsDelivr → unpkg Supabase loader fallback, and the neutral storefront data-service error wording. The storefront loading skeleton is intentional; it is not the generic vendor startup overlay.
+- Latest branch head: `d86ae56c3d00171e8515794c5050f1d16bde3076`; regression CI: 179/179 passed, lint passed; boot/navigation workflow passed; exact-head Vercel preview READY.
+- This is automated entry/shell coverage, not a real Android animation/performance test. The marketplace-to-storefront navigation remains a document navigation followed by the storefront skeleton; no new shared-element or crossfade transition was introduced.
