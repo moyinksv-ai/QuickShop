@@ -3172,7 +3172,7 @@
       // After a long gap, revalidate store identity and entitlement before
       // rendering the cached catalogue. If offline, retain the local snapshot;
       // if online validation fails, fall back to the authoritative full RPC.
-      if (_cachedCatalog.isStale) {
+      if (_cachedCatalog.isStale && navigator.onLine !== false) {
         try {
           var _freshProfile = await fetchCatalogProfile(client, storeId);
           if (seq !== _navSeq) return;
