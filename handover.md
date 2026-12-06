@@ -1461,3 +1461,6 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - `get_vendor_phone(uuid)` remains publicly executable to support public storefront WhatsApp contact; it returns the active vendor contact number by store ID. This is intentional public business-contact data.
 - Supabase organization membership enumeration is not available through the connected project tools, and Vercel Security Review findings could not be retrieved (API returned 404). Do not claim a complete audit of every Supabase organization member or every possible compromise path.
 - Admin API has a 600 ms delay for invalid tokens; no durable server-side rate limiter was found in the inspected handler. Use a long random admin password and rotate it if ever shared/exposed.
+
+- The pending profile/security migration also revokes direct anon/PUBLIC execution from user-scoped profile/product/listing SECURITY DEFINER RPCs and trigger-only SECURITY DEFINER helpers. The intentional public `get_vendor_phone(uuid)` contact RPC is retained but now applies the same active/founder/unexpired entitlement filter.
+- Supabase Auth's leaked-password protection setting is currently disabled. Recommend enabling it in Supabase Auth password-security settings; this was read-only audited and not changed.
