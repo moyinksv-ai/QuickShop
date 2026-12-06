@@ -521,8 +521,11 @@
     try {
       if (typeof applyMutation === 'function') applyMutation();
     } catch (error) {
-      if (error && typeof error === 'object') error.queueCommitted = true;
-      throw error;
+      const applyError = new Error(error && error.message
+        ? error.message : 'Local product mutation failed after queue commit.');
+      applyError.queueCommitted = true;
+      applyError.originalError = error;
+      throw applyError;
     }
     return queuedActionId;
   }
