@@ -1080,3 +1080,9 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - `tests/catalog-entitlement-migration.test.js`: guards the un-applied public catalogue activation-gate migration and its security-invoker/expiry/founder conditions.
 - Existing sale/restock queue, idempotency, stock validation, offline image and storefront cache tests remain in the suite.
 - CI run `47617699997`: 160 tests passed, 0 failed; lint passed. Vercel preview for the branch was READY. SQL migration was not applied and no Android test was run.
+
+
+### Add Product durable queue ordering
+- `tests/product-add-queue-order.test.js` stubs the IndexedDB queue and verifies add/edit local mutation runs only after queue success; null/rejected queue writes never invoke the mutation callback; post-commit local apply errors are marked distinctly.
+- Existing Add Product offline-image guards now assert image refs are captured and queued before form/image state is cleared.
+- Scope: the Add Product form's add/edit path is covered. Bulk CSV import remains a separate follow-up because partial batch retries need explicit idempotency handling.
