@@ -83,16 +83,16 @@ function authSourceForOtp() {
 }
 
 test('profile RPC migration preserves omitted values and rejects anonymous callers', () => {
-  assert.match(migration, /CREATE OR REPLACE FUNCTION public\\.upsert_my_profile\\(p jsonb\\)/);
+  assert.ok(migration.includes('CREATE OR REPLACE FUNCTION public.upsert_my_profile(p jsonb)'));
   for (const key of ['name', 'business_name', 'email', 'avatar_url']) {
-    assert.match(migration, new RegExp("v_payload \\\\? '" + key + "'"));
+    assert.ok(migration.includes("v_payload ? '" + key + "'"));
   }
-  assert.match(migration, /ELSE public\\.profiles\\.business_name END/);
-  assert.match(migration, /ELSE public\\.profiles\\.name END/);
-  assert.match(migration, /SECURITY DEFINER/);
-  assert.match(migration, /SET search_path TO 'public', 'pg_temp'/);
-  assert.match(migration, /IF v_user_id IS NULL THEN[\\s\\S]*?ERRCODE = '28000'/,
+  assert.ok(migration.includes('ELSE public.profiles.business_name END'));
+  assert.ok(migration.includes('ELSE public.profiles.name END'));
+  assert.ok(migration.includes('SECURITY DEFINER'));
+  assert.ok(migration.includes("SET search_path TO 'public', 'pg_temp'"));
+  assert.match(migration, /IF v_user_id IS NULL THEN[\s\S]*?ERRCODE = '28000'/,
     'the SECURITY DEFINER profile RPC must reject anonymous calls');
-  assert.match(migration, /REVOKE ALL ON FUNCTION public\\.upsert_my_profile\\(jsonb\\) FROM PUBLIC, anon/);
-  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\\.upsert_my_profile\\(jsonb\\) TO authenticated/);
+  assert.ok(migration.includes('REVOKE ALL ON FUNCTION public.upsert_my_profile(jsonb) FROM PUBLIC, anon'));
+  assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION public.upsert_my_profile(jsonb) TO authenticated'));
 });
