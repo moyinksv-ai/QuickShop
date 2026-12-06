@@ -74,6 +74,27 @@ test('vendor sign-out supports the Settings button being rendered after startup'
   assert.match(qsInitSource, /window\.__qs_showLanding\(\)/, 'the canonical delegated handler must call the shared landing transition');
 });
 
+
+test('explicit auth-screen intent survives sign-out reloads and clears only on Home or successful login', () => {
+  const logoutStart = appSource.indexOf('async function requestSignOut()');
+  const logoutEnd = appSource.indexOf('function handleAuthLogout(options = {})', logoutStart);
+  const logout = appSource.slice(logoutStart, logoutEnd);
+  assert.match(logout, /sessionStorage\.setItem\('qs_auth_screen_intent', 'true'\)/,
+    'sign-out must persist auth intent before Supabase emits SIGNED_OUT and before navigation');
+  assert.match(appSource, /_authScreenIntent = sessionStorage\.getItem\('qs_auth_screen_intent'\) === 'true'/,
+    'cold auth restoration must recognize the persistent same-tab intent');
+  assert.match(appSource, /if \(options\.initialLoad && !_explicitSignOut && !_authScreenIntent &&/,
+    'an explicit auth intent must suppress the default cold-visit landing transition');
+  assert.match(qsInitSource, /sessionStorage\.setItem\('qs_auth_screen_intent', 'true'\)/,
+    'opening Sign In/Sign Up from landing must persist the auth route too');
+  assert.match(qsInitSource, /sessionStorage\.removeItem\('qs_auth_screen_intent'\)/,
+    'the canonical Home transition must clear the auth route intent');
+  assert.match(appSource, /sessionStorage\.removeItem\('qs_auth_screen_intent'\)/,
+    'successful verified login must clear the signed-out auth intent');
+  assert.match(indexHtml, /sessionStorage\.getItem\('qs_auth_screen_intent'\)/,
+    'the early route classifier must restore auth before the landing DOM can paint');
+});
+
 test('landing and auth visibility are mutually exclusive, with one canonical Home transition', () => {
   assert.match(indexHtml, /body:not\(\.qs-show-auth\) #btnBackToLanding \{ display: none !important; \}/);
   assert.match(indexHtml, /body\.qs-show-auth #loginScreen #btnBackToLanding/);
