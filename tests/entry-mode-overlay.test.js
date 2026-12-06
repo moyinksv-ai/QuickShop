@@ -66,12 +66,11 @@ test('OTP/reset auth-pending state does not activate the startup overlay', () =>
 
 test('mutation check: coupling startup overlay back to qs-auth-pending is detected', () => {
   const mutant = indexHtml.replace(
-    'body.qs-startup-pending:not(.qs-cat-early) #qs-startup-loading',
-    'body.qs-auth-pending #qs-startup-loading'
+    "} else if (localStorage.getItem('qs_session_active') === 'true') {",
+    '} else {'
   );
-  assert.notEqual(mutant, indexHtml, 'the mutation must change the real selector');
+  assert.notEqual(mutant, indexHtml, 'the mutation must remove the returning-vendor-only condition');
   const entry = renderEntry('', false, mutant);
-  entry.body.classList.add('qs-auth-pending');
-  assert.equal(entry.display, 'flex', 'the OTP assertion would fail under this mutation');
+  assert.equal(entry.display, 'flex', 'the first-time landing assertion would fail if every visitor got startup-pending');
   entry.dom.window.close();
 });
