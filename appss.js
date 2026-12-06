@@ -1229,7 +1229,11 @@ function handleTouchEnd() {
       (state.notes && state.notes.length) ||
       (state.logs && state.logs.length)
     );
-    const shouldBlockForInitialSync = !hasLocalData &&
+    let initialSyncAlreadyCompleted = false;
+    try {
+      initialSyncAlreadyCompleted = localStorage.getItem('qs_initial_sync_complete_' + user.id) === 'true';
+    } catch (_) {}
+    const shouldBlockForInitialSync = !hasLocalData && !initialSyncAlreadyCompleted &&
       document.body.classList.contains('mode-app') &&
       !document.body.classList.contains('qs-cat-early');
     if (shouldBlockForInitialSync) {
@@ -1422,6 +1426,9 @@ function handleTouchEnd() {
     }
 
     const pendingOk = !pendingResult || pendingResult.ok !== false;
+    if (!syncError && pendingOk && user && user.id) {
+      try { localStorage.setItem('qs_initial_sync_complete_' + user.id, 'true'); } catch (_) {}
+    }
     const reasons = [];
     if (pendingResult && pendingResult.failedBatches && pendingResult.failedBatches.length) reasons.push(pendingResult.failedBatches.join(', '));
     if (pendingResult && pendingResult.fatalError) reasons.push(pendingResult.fatalError);
