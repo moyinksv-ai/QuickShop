@@ -1127,3 +1127,15 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Updated the CSP hash to `sha256-IRjU6lBPCk7EgCADGvFxJ9He9WLVX/EI/yS9aW7SBgY=`.
 - Added an automated CSP integrity test over every inline script in `index.html`, plus computed-style checks that the landing, login, vendor app, and bottom-nav surfaces are hidden on public catalogue entry, including when `qs_session_active=true`.
 - Regression suite passed and undefined-identifier lint passed at `521c27e8246065a99932aba1cab2a19f95ee9ee1`. The exact-head preview and Android customer journey still require verification.
+
+
+## 2026-12-06 — signed-out auth refresh and access review
+
+- Sign-out and explicit Sign In/Sign Up now persist a same-tab auth route intent. The early index route script restores `qs-show-auth` before first paint; Home/landing and successful verified login clear it. Refreshing the signed-out auth page must remain on auth.
+- The current auth journey is not release-verified on a physical Android device. Test sign-out → auth with no landing flash, refresh auth (stay auth), Home → landing, Sign In → auth, successful sign-in → app, then sign-out again.
+- The public activation migration was expanded to gate direct anon/authenticated SELECT on `products`, not only the `public_catalog_products` view. Both direct table policies now require an active vendor who is founder or unexpired. Owner policy remains independent.
+- The profile migration now rejects unauthenticated calls to the SECURITY DEFINER upsert and revokes anon/PUBLIC execute from user-scoped profile/product/listing RPCs while retaining authenticated/service-role access.
+- Read-only Supabase snapshot: no critical security findings; 81 Auth users (78 confirmed); admin_users has zero rows. The admin UI is protected by a Vercel environment password hash, not the admin_users table.
+- Vercel QuickShop project team: one confirmed OWNER member. Admin password hash and Supabase service key are configured as masked secret environment variables; values were not decrypted or exposed.
+- Public marketplace data is expected to be queryable. Public profile columns exclude email/phone; public product columns exclude cost. Sales/referral/payout policies remain owner-scoped. Public storefront vendor phone lookup remains available for WhatsApp contact.
+- Warnings about GraphQL schema visibility remain and should be reviewed after migration. Supabase organization member list and Vercel Security Review could not be enumerated in this run. No migrations, production deploys, or PR merge performed.
