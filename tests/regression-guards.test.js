@@ -88,7 +88,7 @@ test('landing and auth visibility are mutually exclusive, with one canonical Hom
     'the top Marketplace link must remain available on narrow mobile screens'
   );
   assert.doesNotMatch(appSource, /btnBackToLanding\.addEventListener\('click'/, 'avoid competing Home click handlers');
-  assert.match(qsInitSource, /body\.classList\.remove\('qs-show-auth', 'qs-auth-pending', 'mode-app', 'qs-cat-early'\)/);
+  assert.match(qsInitSource, /body\.classList\.remove\('qs-show-auth', 'qs-auth-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early'\)/);
   assert.match(qsInitSource, /landing\.classList\.remove\('qs-hidden', 'qs-navigating'\)/);
   assert.match(qsInitSource, /target\.closest\('#btnBackToLanding'\)/, 'delegation should support nested button content');
   assert.match(qsInitSource, /window\.matchMedia && window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
@@ -878,7 +878,7 @@ test('marketplace incremental reconciliation fetches changed canonical products 
   assert.ok(marketHtml.includes(".gte('offer_updated_at', previousFreshness.latestOfferUpdatedAt)"));
   assert.ok(marketHtml.includes(".from('qs_market_products_v2')"));
   assert.match(marketHtml, /\.in\('id', changedIds\.slice\(offset, offset \+ 100\)\)/);
-  assert.match(marketHtml, /if \(Number\(now\.offerCount\) < Number\(previousFreshness\.offerCount\)\) \{\s*return fetchAuthoritativeMarketPage\(now\)/);
+  assert.match(marketHtml, /if \(Number\(now\.offerCount\) !== Number\(previousFreshness\.offerCount\)\) \{\s*return fetchAuthoritativeMarketPage\(now\)/);
   assert.ok(marketHtml.includes('merged.slice(0, _RECENT_PAGE)'));
 });
 
