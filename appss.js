@@ -1138,21 +1138,18 @@ function handleTouchEnd() {
 
     const runId = ++_syncRunSequence;
     const runPromise = syncCloudDataInternal(user, Object.assign({}, options, { _syncRunId: runId }));
-    syncCloudInFlightUserId = requestedUserId;
-    syncCloudInFlightPromise = runPromise;
+    const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
     let timeoutId = null;
-    try {
-      const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000;
-      const outcome = await Promise.race([
-        runPromise.then(
-          value => ({ status: 'resolved', value: value }),
-          error => ({ status: 'rejected', error: error })
-        ),
-        new Promise(resolve => {
-          timeoutId = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs);
-        })
-      ]);
-
+    let boundedPromise;
+    boundedPromise = Promise.race([
+      runPromise.then(
+        value => ({ status: 'resolved', value: value }),
+        error => ({ status: 'rejected', error: error })
+      ),
+      new Promise(resolve => {
+        timeoutId = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs);
+      })
+    ]).then(outcome => {
       if (outcome.status === 'timeout') {
         // Invalidate the late run before allowing a retry. Its continuation
         // checks this generation before applying any fetched state.
@@ -1163,10 +1160,6 @@ function handleTouchEnd() {
             showLoading(false);
             _syncBlockingOverlayActive = false;
           }
-          if (syncCloudInFlightPromise === runPromise) {
-            syncCloudInFlightPromise = null;
-            syncCloudInFlightUserId = null;
-          }
         }
         return {
           ok: false, pullOk: false, skipped: true, timedOut: true,
@@ -1176,15 +1169,18 @@ function handleTouchEnd() {
       }
       if (outcome.status === 'rejected') throw outcome.error;
       return outcome.value;
-    } finally {
+    }).finally(() => {
       if (timeoutId) clearTimeout(timeoutId);
-      if (syncCloudInFlightPromise === runPromise) {
+      if (syncCloudInFlightPromise === boundedPromise) {
         syncCloudInFlightPromise = null;
         syncCloudInFlightUserId = null;
       }
-    }
-  }
+    });
 
+    syncCloudInFlightUserId = requestedUserId;
+    syncCloudInFlightPromise = boundedPromise;
+    return await boundedPromise;
+  }
   function isRetryableCloudSyncError(error) {
     if (!error) return false;
     const status = Number(error.status || error.statusCode || 0);
