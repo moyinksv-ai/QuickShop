@@ -1202,6 +1202,24 @@ function handleTouchEnd() {
       message.includes('aborted');
   }
 
+  function shouldShowBlockingSyncOverlay(user, localState, storage, body) {
+    if (!user || !body || !body.classList ||
+        !body.classList.contains('mode-app') ||
+        body.classList.contains('qs-cat-early')) return false;
+    const data = localState || {};
+    const hasLocalData = !!(
+      (data.products && data.products.length) ||
+      (data.sales && data.sales.length) ||
+      (data.notes && data.notes.length) ||
+      (data.logs && data.logs.length)
+    );
+    let initialSyncAlreadyCompleted = false;
+    try {
+      initialSyncAlreadyCompleted = storage.getItem('qs_initial_sync_complete_' + user.id) === 'true';
+    } catch (_) {}
+    return !hasLocalData && !initialSyncAlreadyCompleted;
+  }
+
   async function syncCloudDataInternal(user, options = {}) {
     if (!user || !getClient() || !navigator.onLine) {
       const reason = !navigator.onLine ? 'offline' : 'not-ready';
@@ -1223,19 +1241,7 @@ function handleTouchEnd() {
         error: 'A cloud sync is already in progress.' };
     }
     isSyncInProgress = true;
-    const hasLocalData = !!(
-      (state.products && state.products.length) ||
-      (state.sales && state.sales.length) ||
-      (state.notes && state.notes.length) ||
-      (state.logs && state.logs.length)
-    );
-    let initialSyncAlreadyCompleted = false;
-    try {
-      initialSyncAlreadyCompleted = localStorage.getItem('qs_initial_sync_complete_' + user.id) === 'true';
-    } catch (_) {}
-    const shouldBlockForInitialSync = !hasLocalData && !initialSyncAlreadyCompleted &&
-      document.body.classList.contains('mode-app') &&
-      !document.body.classList.contains('qs-cat-early');
+    const shouldBlockForInitialSync = shouldShowBlockingSyncOverlay(user, state, localStorage, document.body);
     if (shouldBlockForInitialSync) {
       showLoading(true, 'Syncing your data for the first time...');
       _syncBlockingOverlayActive = true;
