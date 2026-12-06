@@ -17,7 +17,7 @@ USING (
   AND EXISTS (
     SELECT 1
     FROM public.profiles AS vendor
-    WHERE vendor.id = user_id
+    WHERE vendor.id = products.user_id
       AND vendor.is_active IS TRUE
       AND (
         vendor.is_founder IS TRUE
@@ -37,7 +37,7 @@ USING (
   AND EXISTS (
     SELECT 1
     FROM public.profiles AS vendor
-    WHERE vendor.id = user_id
+    WHERE vendor.id = products.user_id
       AND vendor.is_active IS TRUE
       AND (
         vendor.is_founder IS TRUE
