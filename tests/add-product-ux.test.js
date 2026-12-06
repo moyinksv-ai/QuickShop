@@ -52,7 +52,9 @@ test('Add Product workspace locks background scroll and restores the exact previ
   assert.equal(body.style.position, '');
   assert.equal(body.style.top, '');
   assert.equal(body.style.overflow, '');
-  assert.deepEqual(calls, [[0, 438]]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 0);
+  assert.equal(calls[0][1], 438);
 });
 
 test('workspace has one momentum-enabled scroll surface with safe-area padding', () => {
