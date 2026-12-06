@@ -1093,3 +1093,15 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Vercel preview for the same application-code SHA reached READY. No Android/real-device smoke test was run.
 - The Add Product/Edit Product form now commits the durable queue action before local mutation; tests cover queue success/failure/rejection and post-commit apply failure. Bulk CSV import remains a separate follow-up.
 - Public catalogue activation migration remains unapplied; no production data writes or merge occurred.
+
+
+## Complete public-to-first-vendor journey — required release regression (2026-12-06)
+
+Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
+
+- `tests/signup-confirmation-profile.test.js` verifies that signup metadata survives the no-session phase, profile hydration uses durable auth metadata after verified auth, customized profile fields are preserved, optional blank business name does not erase the database default, hydration is bounded, and the SQL RPC migration preserves omitted fields.
+- `tests/add-product-ux.test.js` verifies Cost & stock is visible initially and for edit, workspace background scroll lock restores the exact scroll position, the form has a single momentum-enabled inner scroll surface and safe-area padding, mobile auto-focus does not summon the keyboard, and rapid reopen cancels a pending close timer.
+- Required real-device flow: clean landing → marketplace → storefront → marketplace/back → landing → signup → email verification (same and different device) → first authenticated boot → first Add Product (online/offline with images) → sync/storefront → sign out → landing/auth → sign in. Include wrong/expired/resend OTP and duplicate-email cases.
+- Verify each entry mode independently: clean landing, referral landing, marketplace, `?store=`, `?token=`, unverified auth/OTP, verified first login, returning vendor, offline returning vendor, sign-out return. A failure in one shared `index.html` entry mode blocks release.
+- Signup profile write must not run before email verification. Auth metadata is a recovery source for display/profile fields only, never authorization. The new profile migration is not yet applied; integration/production verification remains pending owner approval.
+- The Add Product scroll changes are targeted; a unified app-wide modal/form/panel transition system is deferred and must not be smuggled into this patch.
