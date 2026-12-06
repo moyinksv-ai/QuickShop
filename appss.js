@@ -888,13 +888,14 @@ function handleTouchEnd() {
       // SECURITY DEFINER bypasses that; id is always auth.uid() inside the
       // function, so this can never target another user's row even though
       // the `uid` argument here is no longer sent to the database.
-      const { error } = await supabase.rpc('upsert_my_profile', {
-        p: {
-          name: profile.name, business_name: profile.businessName,
-          email: profile.email, created_at: profile.createdAt ? new Date(profile.createdAt).toISOString() : new Date().toISOString(),
-          avatar_url: profile.avatarUrl !== undefined ? profile.avatarUrl : undefined
-        }
-      });
+      const profilePayload = {
+        name: profile.name,
+        business_name: profile.businessName,
+        email: profile.email
+      };
+      if (profile.createdAt) profilePayload.created_at = new Date(profile.createdAt).toISOString();
+      if (profile.avatarUrl !== undefined) profilePayload.avatar_url = profile.avatarUrl;
+      const { error } = await supabase.rpc('upsert_my_profile', { p: profilePayload });
       if (error) throw error;
       return true;
     } catch (e) { errlog('setUserProfile', e); return false; }
