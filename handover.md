@@ -1427,3 +1427,12 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - It also guards the marketplace CTA handoff, the bounded jsDelivr → unpkg Supabase loader fallback, and the neutral storefront data-service error wording. The storefront loading skeleton is intentional; it is not the generic vendor startup overlay.
 - Latest branch head: `d86ae56c3d00171e8515794c5050f1d16bde3076`; regression CI: 179/179 passed, lint passed; boot/navigation workflow passed; exact-head Vercel preview READY.
 - This is automated entry/shell coverage, not a real Android animation/performance test. The marketplace-to-storefront navigation remains a document navigation followed by the storefront skeleton; no new shared-element or crossfade transition was introduced.
+
+
+### Critical public-storefront regression found and corrected — 2026-12-06
+- Owner reported that opening a vendor from marketplace flashed the landing page and exposed landing/vendor interactions (including a floating checkout/cart surface) over the customer storefront.
+- Root cause: the early inline route-classifier in `index.html` had been changed to set `qs-cat-early`, but the Content Security Policy still contained the previous SHA-256 hash. Browsers therefore rejected the classifier before it could set the class. The landing page was eligible to paint during the interval before `catalog.js` injected its own `body.qs-cat` styles.
+- Corrected the CSP hash to the exact SHA-256 of the current inline route-classifier: `sha256-IRjU6lBPCk7EgCADGvFxJ9He9WLVX/EI/yS9aW7SBgY=`.
+- Added a regression guard that hashes every inline script in `index.html` and verifies that each exact hash is present in `script-src`. Also verifies that public catalog entries with a pre-existing vendor session hide the landing, login, vendor app, and bottom navigation surfaces at first paint.
+- Latest code commit before documentation update: `521c27e8246065a99932aba1cab2a19f95ee9ee1`; regression suite and undefined-identifier lint passed. Do not release until exact-head preview is rechecked and owner confirms the marketplace → product → vendor storefront → checkout flow on Android.
+- This is a correction to the prior "spinner removal" change: do not treat hidden generic overlay as success unless the public route guard is executing under the production CSP and all unrelated surfaces remain hidden.
