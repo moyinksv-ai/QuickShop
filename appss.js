@@ -1745,6 +1745,13 @@ function handleTouchEnd() {
 
   function showAuthStartupRecovery() {
     const recovery = window.QSBootRecovery;
+    // First-time visitors and interrupted OTP/reset flows do not need vendor
+    // session recovery. Leave their landing/auth screen visible while the
+    // optional vendor runtime waits for Supabase.
+    if (!document.body.classList.contains('qs-startup-pending')) {
+      if (recovery && typeof recovery.hide === 'function') recovery.hide();
+      return false;
+    }
     let canUseOffline = false;
     try {
       canUseOffline = !!(recovery && recovery.canUseOfflineSession(localStorage, navigator.onLine));
@@ -1772,7 +1779,7 @@ function handleTouchEnd() {
         canUseOffline = false;
       }
       if (canUseOffline) {
-        document.body.classList.remove('qs-auth-pending');
+        document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
         document.body.classList.add('mode-app');
         if (recovery && typeof recovery.hide === 'function') recovery.hide();
         return true;
@@ -1782,7 +1789,7 @@ function handleTouchEnd() {
     if (recovery && typeof recovery.show === 'function') {
       recovery.show('QuickShop could not verify your session yet. Check your connection and retry. Your locally saved data is not cleared.');
     } else {
-      document.body.classList.remove('qs-auth-pending');
+      document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
     }
     return false;
   }
@@ -1903,6 +1910,7 @@ function handleTouchEnd() {
   async function handleAuthUser(user) {
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
+    document.body.classList.remove('qs-startup-pending');
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
       window.QSBootRecovery.hide();
     }
@@ -2069,7 +2077,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           });
         } catch (_) {}
         currentUser = null;
-        document.body.classList.remove('mode-app', 'qs-auth-pending');
+        document.body.classList.remove('mode-app', 'qs-auth-pending', 'qs-startup-pending');
         document.body.classList.add('qs-show-auth');
         // Replace the current vendor entry with an explicit signed-out auth entry.
         try {
@@ -2105,7 +2113,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     if (typeof Sentry !== 'undefined') {
       Sentry.setUser(null);
     }
-    document.body.classList.remove('qs-auth-pending');
+    document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
     document.body.classList.remove('mode-app'); // auth resolved (logged out)
     // Restore interrupted auth steps after cold reload/app eviction on mobile.
     // Low-memory browsers can discard the page while the user switches to Gmail.
