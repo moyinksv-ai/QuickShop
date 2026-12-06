@@ -1068,3 +1068,15 @@ This hardening is preview-only until the exact branch head has passed CI and the
 - Owner confirmed the Android preview acceptance checks passed. The refreshed branch still requires green CI and a READY preview for its exact reconciled head.
 - Realtime add/update/delete race-window coverage remains part of the executable regression tests.
 - No merge or production deployment is authorized by this work.
+
+
+## 2026-12-06 — Onboarding/boot/entitlement regression guards
+
+- `tests/entry-mode-overlay.test.js`: renders the real `index.html` with jsdom for `?store=`, `?token=`, plain landing and returning-vendor hint; asserts computed startup overlay visibility. Includes an OTP-state assertion and a mutation check that reintroduces the overlay for first-time visitors.
+- `tests/sync-startup.test.js`: verifies blocking sync only when no local data or successful initial-sync marker exists; mutation-checks the storefront exclusion; stubs a never-resolving sync and verifies the 15-second bounded wrapper releases its lock/blocker; checks referral attribution follows the bounded initial sync.
+- `tests/boot-reliability.test.js`: verifies startup watchdogs are returning-vendor-only, a slow healthy navigation is not timed out without a cached fallback, and marketplace navigation never uses the vendor landing document as fallback.
+- `tests/storefront-slug-cache.test.js`: verifies slug ownership and entitlement use one selected public profile query with AbortSignal/timeout; tests timeout abort and cached slug classification.
+- `tests/market-activation-freshness.test.js`: simulates eligible offer count increasing while the newly visible offer timestamp is older than the prior freshness cursor; expects authoritative page rebuild. Also verifies unchanged counts preserve cached order.
+- `tests/catalog-entitlement-migration.test.js`: guards the un-applied public catalogue activation-gate migration and its security-invoker/expiry/founder conditions.
+- Existing sale/restock queue, idempotency, stock validation, offline image and storefront cache tests remain in the suite.
+- CI run `47617699997`: 160 tests passed, 0 failed; lint passed. Vercel preview for the branch was READY. SQL migration was not applied and no Android test was run.
