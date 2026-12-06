@@ -1394,8 +1394,9 @@ test('new-product offline image refs are queued before add and cleared only afte
   assert.ok(handlerStart >= 0 && addBranchStart > handlerStart && queueCall > addBranchStart && addSuccess > queueCall);
   const addBranch = inventorySource.slice(addBranchStart, queueCall);
   assert.match(addBranch, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
-  const queueToSuccess = inventorySource.slice(queueCall, addSuccess);
-  assert.match(queueToSuccess, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
+  const preparedQueue = inventorySource.slice(addBranchStart, queueCall);
+  assert.match(preparedQueue, /const _localRefsForQueue/);
+  assert.match(preparedQueue, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
   const clearRefsAt = inventorySource.indexOf('_pendingLocalImageRefs.img1 = null', addSuccess);
   const clearFormAt = inventorySource.indexOf('clearAddForm()', addSuccess);
   assert.ok(clearRefsAt > addSuccess && clearFormAt > clearRefsAt,
