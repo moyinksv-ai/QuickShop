@@ -262,10 +262,14 @@ test('cloud acknowledgement remains authoritative while stale pulls are ignored'
   assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
 });
 
-test('offline product remains locally visible while durable queue persistence is required', () => {
-  assert.match(inventorySource, /app\(\)\.addProduct\(product\)/);
-  assert.match(inventorySource, /addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
-  assert.match(inventorySource, /Product is saved on this device, but its sync queue could not be saved/);
+test('product state is not mutated unless its durable offline queue write succeeds', () => {
+  assert.match(inventorySource, /async function queueProductMutationBeforeApply/);
+  assert.match(inventorySource, /await queueProductMutationBeforeApply\(syncType, queuedProduct/);
+  assert.match(inventorySource, /Product was not saved because its offline sync queue could not be persisted/);
+  const queueCall = inventorySource.indexOf('await queueProductMutationBeforeApply(syncType, queuedProduct');
+  const addMutation = inventorySource.indexOf('app().addProduct(product)', queueCall);
+  const editMutation = inventorySource.indexOf('app().updateProduct(editingId', queueCall);
+  assert.ok(queueCall >= 0 && addMutation > queueCall && editMutation > queueCall);
   assert.match(indexedDbSyncSource, /Offline — push not completed; changes remain queued/);
 });
 
@@ -1381,21 +1385,21 @@ test('sale and reversal request IDs cannot be reused across unrelated stock oper
 });
 
 
-test('new-product offline images keep their durable refs and Blobs when the add form is cleared', () => {
+test('new-product offline image refs are queued before add and cleared only after the queue commit', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const queueBlock = inventorySource.indexOf('const _localRefsForQueue');
   const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
-  const queueBlock = inventorySource.indexOf('const _localRefsForQueue', addSuccess);
-  assert.ok(addSuccess >= 0 && queueBlock > addSuccess);
-  const addBeforeQueue = inventorySource.slice(addSuccess, queueBlock);
-  assert.match(addBeforeQueue, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
-  const snapshotAt = addBeforeQueue.indexOf('_queuedLocalImageRefs =');
-  const clearRefsAt = addBeforeQueue.indexOf('_pendingLocalImageRefs.img1 = null');
-  const clearFormAt = addBeforeQueue.indexOf('clearAddForm()');
-  assert.ok(snapshotAt >= 0 && clearRefsAt > snapshotAt && clearFormAt > clearRefsAt,
-    'the queue refs must be snapshotted before clearAddForm can touch the image inputs');
-  assert.match(inventorySource, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
-  assert.match(inventorySource, /app\(\)\.updateProduct\(product\.id, \{ localImageRefs: queuedProduct\.localImageRefs \}\)/);
-  assert.match(inventorySource, /await window\.qsdb\.addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
+  assert.ok(queueBlock >= 0 && addSuccess > queueBlock);
+  const queueToSuccess = inventorySource.slice(queueBlock, addSuccess);
+  assert.match(queueToSuccess, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
+  assert.match(queueToSuccess, /queuedProduct\.localImageRefs = \(_localRefsForQueue\.img1 \|\| _localRefsForQueue\.img2\)/);
+  assert.match(queueToSuccess, /await queueProductMutationBeforeApply\(syncType, queuedProduct/);
+  const clearRefsAt = inventorySource.indexOf('_pendingLocalImageRefs.img1 = null', addSuccess);
+  const clearFormAt = inventorySource.indexOf('clearAddForm()', addSuccess);
+  assert.ok(clearRefsAt > addSuccess && clearFormAt > clearRefsAt,
+    'image refs and form must remain intact until the durable queue write succeeds');
+  assert.match(inventorySource, /localImageRefs: queuedProduct\.localImageRefs/);
+  assert.match(inventorySource, /const queuedActionId = await window\.qsdb\.addPendingChange\(\{ type: syncType, item: queuedProduct \}\)/);
 });
 
 test('legacy sale and reversal queue rows receive one durable UUID request id before v3 RPCs', () => {
