@@ -1112,3 +1112,11 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Vercel preview for the exact head is READY.
 - Supabase reads were read-only. Both migrations remain unapplied; no production data writes or merge occurred.
 - Android end-to-end onboarding smoke test remains pending.
+
+
+### 2026-12-06 — Marketplace-to-storefront first-paint guard
+- Expanded `tests/entry-mode-overlay.test.js` to exercise public storefront routes with both clean storage and an existing `qs_session_active=true` marker. It covers marketplace handoff (`from=market`), direct vendor `?store=` and legacy `?token=` routes.
+- The test verifies `qs-cat-early` is set before first paint, `qs-startup-pending` is not set on public catalog routes, and the generic startup overlay remains hidden. A mutation test confirms removal of the early catalog route guard is detected.
+- Added guards for the marketplace CTA URL handoff, immediate creation of the storefront's own skeleton shell before the 20-second Supabase wait, and the bounded jsDelivr/unpkg CDN fallback with neutral service-error wording.
+- Latest exact head `d86ae56c3d00171e8515794c5050f1d16bde3076`: 179 tests passed, 0 failed; undefined-identifier lint passed; boot/navigation workflow passed; Vercel preview READY.
+- This does not claim real-device animation/performance verification. The marketplace-to-storefront route remains a document navigation with a storefront skeleton; a dedicated transition treatment is still a separate design/implementation decision.
