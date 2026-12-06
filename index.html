@@ -1130,17 +1130,18 @@
       <input id="invPrice" type="number" placeholder="Selling price *" min="0" step="0.01"
              inputmode="decimal" style="flex:1;" />
     </div>
-    <div class="add-row" id="invMoreDetailsRow" style="display:none;">
+    <div class="add-row" id="invMoreDetailsRow" style="display:flex;" aria-label="Cost and stock details">
       <input id="invCost" type="number" placeholder="Cost price" min="0" step="0.01"
-             inputmode="decimal" style="flex:1;" />
+             inputmode="decimal" aria-label="Cost price" style="flex:1;" />
       <input id="invQty" type="number" placeholder="Stock qty" min="0"
-             inputmode="numeric" style="flex:1;" />
+             inputmode="numeric" aria-label="Stock quantity" style="flex:1;" />
     </div>
     <div class="add-row" style="margin-top:-4px;">
-      <button id="invMoreDetailsToggle" type="button"
+      <button id="invMoreDetailsToggle" type="button" aria-expanded="true"
+        aria-controls="invMoreDetailsRow"
         style="background:none;border:none;color:var(--text-muted,#888);
                font-size:12px;font-weight:600;cursor:pointer;padding:2px 0;
-               text-align:left;min-height:32px;">▸ Cost &amp; stock</button>
+               text-align:left;min-height:32px;">▴ Cost &amp; stock</button>
     </div>
     <div class="add-row"><select id="invCategory" style="flex:1;"></select></div>
     <textarea id="invDesc"
