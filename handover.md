@@ -1359,3 +1359,9 @@ Validation target: run `node --test tests/boot-reliability.test.js tests/regress
 - Marketplace snapshot now handles offer-count increases in code; the new test covers an older timestamp becoming eligible.
 - Sentry/Chart.js are synchronous in `index.html`. Simply adding `defer` is unsafe because `qs-init.js` synchronously injects the vendor app scripts before deferred head scripts execute. Defer/lazy-load only with a dependency-aware loader change.
 - No price/plan changes, admin claim workflow changes, real-device checks, migration application or production data changes were performed.
+
+
+### Add Product queue ordering follow-up
+- The Add Product form now commits the durable `addProduct`/`updateProduct` action to IndexedDB before mutating live product state. Queue failure leaves the form, draft and offline-image references intact; a post-commit local apply failure is reported separately because the action is already safely queued.
+- The shared helper is covered by executable queue-success, queue-failure, queue-rejection and post-commit-apply-failure tests.
+- **Bulk CSV import remains a separate path** and still calls `app().importProduct` before its queue write. It was not changed in this PR because safe batch idempotency/partial-failure semantics need a dedicated test and design. Do not claim all product-import paths are queue-before-mutation until that is addressed.
