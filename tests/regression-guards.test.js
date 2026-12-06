@@ -181,7 +181,7 @@ test('marketplace detail Back pops its existing history entry and invalidates st
   assert.ok(routerScript, 'marketplace router script should be discoverable');
   const digest = crypto.createHash('sha256').update(routerScript).digest('base64');
     assert.ok(marketHtml.includes("'sha256-" + digest + "'"),
-    'CSP must allow the exact marketplace router script hash');
+    'CSP must allow the exact marketplace router script hash; computed hash: sha256-' + digest);
 });
 
 test('market freshness does not re-route an already-open product detail', () => {
@@ -748,7 +748,7 @@ test('stale storefront snapshots revalidate entitlement and metadata without ref
     'expired snapshots must revalidate current public profile and entitlement fields');
   const initStart = catalogSource.indexOf('async function initCatalog()');
   const gateAt = catalogSource.indexOf('// ── SECURITY GATE', initStart);
-  const staleCheckAt = catalogSource.indexOf('if (_cachedCatalog.isStale)', initStart);
+  const staleCheckAt = catalogSource.indexOf('if (_cachedCatalog.isStale && navigator.onLine !== false)', initStart);
   assert.ok(staleCheckAt > initStart && staleCheckAt < gateAt,
     'stale cached profiles must be refreshed before the storefront entitlement gate');
   assert.match(catalogSource, /else if \(navigator\.onLine !== false\)[\s\S]*?_cachedCatalog = null[\s\S]*?_rpcDone = false/,
