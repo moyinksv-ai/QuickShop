@@ -69,16 +69,16 @@ test('real index.html keeps the generic startup overlay hidden for first-time la
   }
 });
 
-test('marketplace vendor CTA carries a public storefront handoff, not a vendor-app route', () => {
-  assert.match(marketplaceSource, /var storeUrl\s*=\s*'\\/\\?store='[\\s\\S]{0,260}&from=market/);
+test('marketplace vendor CTA carries a public storefront handoff and storefront skeleton', () => {
+  assert.match(marketplaceSource, /var storeUrl\s*=\s*'\/\?store='[\s\S]{0,260}&from=market/);
   assert.match(catalogSource, /var MARKET_ORIGIN = _p\.get\('from'\) === 'market'/);
-  assert.match(catalogSource, /var skels = document\.createElement\('div'\);[\\s\\S]{0,100}skels\.id = 'cat-skeletons'/);
-  assert.match(catalogSource, /injectCSS\(\);[\\s\\S]{0,180}document\.body\.classList\.add\('qs-cat'\);[\\s\\S]{0,220}buildShell\(\);[\\s\\S]{0,220}waitForClient\(20000\)/);
+  assert.match(catalogSource, /var skels = document\.createElement\('div'\);[\s\S]{0,100}skels\.id = 'cat-skeletons'/);
+  assert.match(catalogSource, /injectCSS\(\);[\s\S]{0,180}document\.body\.classList\.add\('qs-cat'\);[\s\S]{0,220}buildShell\(\);[\s\S]{0,220}waitForClient\(20000\)/);
 });
 
 test('storefront client bootstrap has a bounded second CDN fallback and a neutral service error', () => {
-  assert.match(supabaseLoaderSource, /cdn\.jsdelivr\.net\\/npm\\/@supabase\\/supabase-js/);
-  assert.match(supabaseLoaderSource, /unpkg\.com\\/@supabase\\/supabase-js/);
+  assert.match(supabaseLoaderSource, /cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js/);
+  assert.match(supabaseLoaderSource, /unpkg\.com\/@supabase\/supabase-js/);
   assert.match(supabaseLoaderSource, /}, 7000\)/);
   assert.match(catalogSource, /Storefront could not connect to its data service\. Check your connection and try again\./);
   assert.doesNotMatch(catalogSource, /You have no internet connection/);
