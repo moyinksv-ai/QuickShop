@@ -141,13 +141,15 @@ test('CSV preview rejects non-finite prices and invalid cost or stock instead of
     { name: 'Negative cost', price: '10', cost: '-1', stock: '1' },
     { name: 'Bad stock', price: '10', cost: '0', stock: 'bad' },
     { name: 'Negative stock', price: '10', cost: '0', stock: '-1' },
+    { name: 'Fractional stock', price: '10', cost: '0', stock: '1.5' },
+    { name: 'Trailing price text', price: '10abc', cost: '0', stock: '1' },
     { name: 'Valid defaults', price: '10', cost: '', stock: '' }
   ], []);
   const plain = JSON.parse(JSON.stringify(result));
   assert.equal(plain.validRows.length, 1);
   assert.equal(plain.validRows[0].cost, 0);
   assert.equal(plain.validRows[0].qty, 0);
-  assert.deepEqual(plain.previewRows.slice(0, 6).map(row => row.valid), [false, false, false, false, false, false]);
+  assert.deepEqual(plain.previewRows.slice(0, 8).map(row => row.valid), [false, false, false, false, false, false, false, false]);
 });
 
 function makeFakeDb(failAt, throwAt) {
