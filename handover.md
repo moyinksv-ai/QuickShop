@@ -30,7 +30,8 @@
 - The page-entry caller uses the retry wrapper. The Realtime handler increments the revision before applying the event to in-memory products.
 - Executable harness tests cover metadata interruption then success, changed-row interruption racing a deletion without stale-row resurrection, and repeated interruption stopping after one retry.
 - Evidence: `catalog.js`, `tests/storefront-cache-harness.test.js`, CI run `47684111800` (185/185).
-- Limitation: these are executable function/harness tests plus call-site guards, not a full browser/physical-device reproduction of every timing interleaving. Do not claim broader proof than the tests provide.
+- New-product trace: the Realtime INSERT path increments the revision, appends the new product to `allProducts`, sorts/renders/writes the cache synchronously; the one retry then rebuilds its metadata baseline from that updated array. This is consistent with a new product arriving during reconciliation. However, the existing test named `a page-entry metadata interruption retries once against the latest Realtime baseline` uses a product already present in the cached catalogue (it simulates a changed row), not a true Realtime INSERT. There is no dedicated executable assertion for a new INSERT during page-entry reconciliation yet.
+- Limitation: the other race tests are executable function/harness tests plus call-site guards, not a full browser/physical-device reproduction of every timing interleaving. The new-INSERT behavior is source-traced, not directly test-proven. Do not claim broader proof than the tests provide.
 
 **F2 — slug cache ownership:** already implemented by PR #22 and present on current main.
 - Live Supabase schema confirms `profiles.slug` is nullable and protected by unique index `profiles_slug_key`; released slugs can be reused.
