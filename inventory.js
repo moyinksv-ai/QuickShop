@@ -1349,7 +1349,7 @@
 
       if (valid) {
         if (barcode) seenBarcodes.add(barcode);
-        validRows.push({ name, price, cost, qty: stock, category, barcode: barcode || null });
+        validRows.push({ name, price, cost, qty: stock, category, barcode });
       }
       previewRows.push({ name, price, cost, stock, category, barcode, status, statusColor, valid });
     });
