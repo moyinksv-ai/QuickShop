@@ -71,7 +71,7 @@ test('an incomplete batch queue response cannot apply products', async () => {
   let applied = false;
   await assert.rejects(
     harness.queue([{ id: 'csv-1' }, { id: 'csv-2' }], () => { applied = true; }, 'vendor-123'),
-    /complete product batch was not persisted/
+    error => error.queueCommitted === true && /could not be verified/.test(error.message)
   );
   assert.equal(applied, false);
 });
@@ -287,6 +287,15 @@ test('batch queue write is visible to the stable-snapshot barrier before Indexed
   assert.equal(h.context.pendingQueueWriteCount, 0);
 });
 
+test('a post-commit scheduler error does not strand the durable queue write barrier', async () => {
+  const h = makeQueueApiHarness(null, false);
+  h.context.schedulePendingSync = () => { throw new Error('timer unavailable'); };
+  const ids = await h.context.addPendingChanges([{ type: 'addProduct', item: { id: 'csv-1' } }]);
+  assert.equal(Array.from(ids).length, 1);
+  assert.equal(h.fake.persisted.length, 1);
+  assert.equal(h.context.pendingQueueWriteCount, 0);
+});
+
 test('IndexedDB batch API validates every action before opening a transaction', async () => {
   const h = makeQueueApiHarness(null, false);
   await assert.rejects(
@@ -310,6 +319,9 @@ test('CSV import handler uses prepared stable IDs and one atomic queue batch bef
   assert.ok(handler.indexOf('queueProductBatchMutationBeforeApply') < handler.indexOf('app().importProduct'));
   assert.doesNotMatch(handler, /addPendingChange\(/);
   assert.match(handler, /e\.queueCommitted/);
+  assert.match(handler, /activeOwnerId !== preparedProductsOwnerId/);
+  assert.match(handler, /preparedProductsOwnerId\);/);
+  assert.match(inventorySource, /const fileOwnerId = fileOwner && fileOwner\.id/);
   assert.match(inventorySource, /preparedProducts = parsedRows\.map/);
   assert.doesNotMatch(handler, /uid\(\)/, 'retry must reuse the same prepared product IDs');
 });
