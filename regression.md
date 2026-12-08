@@ -1,10 +1,17 @@
-# QuickShop Regression Check — 2026-10-28
+# QuickShop Regression Check — historical record with current status (2026-12-08)
 
-## Release decision
+## Current release decision — 2026-12-08
 
-**Hold merge to `main` until the release-blocking checks below are completed.** The feature branch was 115 commits ahead of `main` at the start of the 2026-10-29 follow-up (before the navigation fix and its regression guard) and changes authentication/session routing, signup, referral attribution, admin UI/API, payout flows, database grants, and Vercel routing. A passing source-pattern suite and a READY preview are not enough evidence to safely merge this entire accumulated diff into production.
+- Current main: 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2 (PR #25 squash merge).
+- PR #25 corrected persistent storefront slug-cache invalidation after a confirmed owner mismatch/missing result. Owner confirmed Android preview acceptance; Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for the exact merge SHA.
+- Current active work is CSV bulk-import reliability on fix/csv-import-durable-queue-2026-12-08, based on that main SHA. Latest application-code head 72aa6c79c5654d821e5b786c1ac7e27cd8ac27cd: 205/205 tests passed, 0 failed; undefined-identifier lint passed (Actions run #1211); Vercel preview dpl_6pCH18yc22cwvrXTjtQ28hCKynYB is READY. Physical Android acceptance for this CSV change remains pending.
+- No. 2 is not merged or deployed. Do not treat preview readiness or CI as owner device acceptance.
 
-## Baseline and rollback safety
+## Historical release decision — 2026-10-28
+
+**Hold merge to main until the release-blocking checks below are completed.** The feature branch was 115 commits ahead of main at the start of the 2026-10-29 follow-up (before the navigation fix and its regression guard) and changes authentication/session routing, signup, referral attribution, admin UI/API, payout flows, database grants, and Vercel routing. A passing source-pattern suite and a READY preview are not enough evidence to safely merge this entire accumulated diff into production.
+
+## Historical baseline and rollback safety — 2026-10-28
 
 - Production baseline branch: `main`
 - Baseline SHA observed during this review: `fd20d2f5352b96b4282680a032decb116ecc0e23`
@@ -1151,3 +1158,38 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Migration `20261206183000_marketplace_require_product_images.sql` is applied to production. Verified 356 marketplace offers, zero image-less offers, 352 canonical marketplace products, 225 category memberships with zero invalid image-less rows; storefront view still returns 364 in-stock products including one without images.
 - Existing offer-count freshness reconciliation observes the one-offer decrease and rebuilds the authoritative first page. Preserve this egress behavior.
 - Exact-head regression and boot/navigation CI passed; no app JavaScript was changed in this follow-up.
+
+
+## 2026-12-08 — Storefront slug cache invalidation accepted and released
+
+- Confirmed root issue: the online slug-owner guard discarded the cached catalogue only in memory. A positively confirmed mismatch or missing slug left the old slug-keyed localStorage snapshot available to a later offline visit. The confirmed-missing path also returned without clearing the in-memory bootstrap state.
+- PR #25 added selective persistent invalidation: only mismatch and missing remove the requested slug key; unavailable preserves the snapshot for offline fallback. The missing path also discards in-memory cache state before showing the invalid-link message.
+- Tests cover mismatch/missing removal, preservation for match/unavailable, unrelated cache-key preservation, and failed-bootstrap → later-offline non-revival.
+- Exact-head CI run #1190: 189/189 tests passed; no-undef lint passed. Vercel and Netlify previews were READY. Owner confirmed Android preview testing worked.
+- PR #25 merged by squash as 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for the exact SHA. No database/schema change and no additional Supabase request were introduced.
+
+## 2026-12-08 — CSV bulk-import durability and validation (active branch)
+
+### Confirmed root causes
+
+- CSV import called app().importProduct() before awaiting qsdb.addPendingChange(). A failure partway through could leave earlier products mutated locally and already queued, while later rows were not committed. The catch path then left the full parsed row list available for retry; retry generated new product IDs and could duplicate already-imported rows.
+- Duplicate barcode validation checked only the pre-existing catalogue. It did not add accepted CSV barcodes to the set, so duplicate barcode rows within one file could both be marked ready.
+- parseFloat('not-a-number') returns NaN, and the old price <= 0 test did not reject NaN. Invalid cost/stock values could also reach local state and later be silently coerced by queue/local-state sanitizers.
+
+### Scoped implementation
+
+- Added qsdb.addPendingChanges(actions): validates every action before opening IndexedDB, stamps the entire batch with one authenticated owner, persists all actions in one pending_sync readwrite transaction, holds one pending-queue-write barrier for the full transaction, schedules one sync only after commit, and rejects on abort. It uses the existing object store and DB version; no migration or schema change.
+- Added queueProductBatchMutationBeforeApply(): local products/categories are mutated only after the complete durable batch commit. Product IDs are prepared once with the preview and reused for a safe retry after a failed transaction. A resolved-but-malformed queue result or a post-commit local apply/account-switch error is treated as committed and blocks retry to avoid duplicate queue actions.
+- The file-selection account is captured and compared before import; the active account is checked again after the queue transaction. A batch queued for vendor A is never applied to vendor B's in-memory inventory if the account changes during the await.
+- Barcode validation now tracks accepted barcodes across the current file as well as existing products. Numeric validation uses strict finite numbers; price must be positive, cost and stock nonnegative, and stock integral. Blank cost/stock retain the existing zero defaults.
+- sw.js app-shell cache moved from qs-v2.1.13 to qs-v2.1.14 because the worker's install preflight must refresh indexeddb_sync.js and inventory.js together. Image and marketplace caches remain qs-images-v4.0 and qs-market-v2.1; activation cleanup preserves both.
+- Normal Add Product/Edit Product, sale/restock queue operations, product sync RPC batching, marketplace image eligibility, storefront stock-only eligibility, and egress/freshness logic are unchanged.
+
+### Verification and limits
+
+- Branch: fix/csv-import-durable-queue-2026-12-08; base main SHA 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head 72aa6c79c5654d821e5b786c1ac7e27cd8ac27cd.
+- Added tests for queue-before-apply, queue rejection, malformed queue result, post-commit apply failure, account changes before/after commit, existing/same-file barcode duplicates, malformed/non-finite/negative/fractional numeric values, atomic IndexedDB transaction success/abort/synchronous request failure, one-sync scheduling, stable-snapshot barrier, and service-worker app-shell/cache boundaries.
+- GitHub Actions run #1211: 205/205 tests passed, 0 failed; no-undef lint passed. Vercel preview deployment dpl_6pCH18yc22cwvrXTjtQ28hCKynYB is READY for the exact code SHA.
+- No SQL, migration, schema, production data, vendor data, or Supabase configuration changed. The queue uses the existing IndexedDB object store (DB_VERSION 2).
+- Manual physical Android testing is still required. No merge or production deployment for this workstream is authorized yet.
+- Known parser limitation left separate: parseCsv() splits physical lines before parsing quoted fields, so embedded newlines inside quoted cells are not supported reliably. Do not claim complete RFC-style multiline CSV support.
