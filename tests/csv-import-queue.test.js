@@ -217,6 +217,7 @@ function makeQueueApiHarness(failAt, syncing, throwAt) {
       action.item && typeof action.item.id === 'string' ? null : 'invalid action',
     getDb: async () => fake.db,
     finishPendingQueueWrite() { context.pendingQueueWriteCount -= 1; },
+    warn() {},
     schedulePendingSync() { context.scheduledSyncs = (context.scheduledSyncs || 0) + 1; },
     console: { error() {} }
   };
