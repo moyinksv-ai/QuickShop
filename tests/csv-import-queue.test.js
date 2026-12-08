@@ -127,7 +127,7 @@ test('CSV preview rejects existing and same-file duplicate barcodes', () => {
   assert.equal(plain.previewRows[1].status, '⚠ Barcode exists');
   assert.equal(plain.previewRows[2].status, '⚠ Barcode exists');
   assert.equal(plain.validRows[0].barcode, '222');
-  assert.equal(plain.validRows[1].barcode, null);
+  assert.equal(plain.validRows[1].barcode, '');
 });
 
 test('CSV preview rejects non-finite prices and invalid cost or stock instead of sanitising them to zero', () => {
