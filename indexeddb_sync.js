@@ -404,6 +404,73 @@
     getAllPendingImages: getAllPendingImages,
     clearPendingImage: clearPendingImage,
 
+    // Persist a related set of mutations in one IndexedDB transaction. CSV imports
+    // use this so a storage failure cannot leave a half-queued batch to be retried.
+    addPendingChanges: async function (actions) {
+      if (!Array.isArray(actions) || actions.length === 0) return [];
+      var ownerId = getQueueOwnerId();
+      var storedActions = actions.map(function (action, index) {
+        var err = validateAction(action);
+        if (err) throw new Error('Batch action ' + (index + 1) + ' is invalid: ' + err);
+        var storedAction = Object.assign({}, action);
+        if (ownerId) storedAction.userId = ownerId;
+        return storedAction;
+      });
+
+      // One in-flight marker covers the whole transaction, so reconciliation
+      // cannot snapshot a partial import while IndexedDB is committing it.
+      pendingQueueWriteCount += 1;
+      var queueWriteFinished = false;
+      function finishQueueWrite() {
+        if (queueWriteFinished) return;
+        queueWriteFinished = true;
+        finishPendingQueueWrite();
+      }
+
+      try {
+        var db = await getDb();
+        return await new Promise(function (resolve, reject) {
+          var tx;
+          try {
+            tx = db.transaction([STORE_NAME], 'readwrite');
+          } catch (transactionError) {
+            finishQueueWrite();
+            reject(transactionError);
+            return;
+          }
+          var store = tx.objectStore(STORE_NAME);
+          var addedIds = new Array(storedActions.length);
+          var transactionError = null;
+          storedActions.forEach(function (storedAction, index) {
+            var req = store.add(storedAction);
+            req.onsuccess = function () {
+              addedIds[index] = req.result;
+              if (isSyncing) syncAgainRequested = true;
+            };
+            req.onerror = function (ev) {
+              transactionError = ev && ev.target && ev.target.error
+                ? ev.target.error : new Error('Pending batch request failed.');
+            };
+          });
+          tx.oncomplete = function () {
+            if (navigator.onLine) schedulePendingSync();
+            finishQueueWrite();
+            resolve(addedIds);
+          };
+          tx.onerror = function (ev) {
+            transactionError = transactionError || (ev && ev.target && ev.target.error) || tx.error || null;
+          };
+          tx.onabort = function () {
+            finishQueueWrite();
+            reject(transactionError || tx.error || new Error('Pending batch transaction was aborted.'));
+          };
+        });
+      } catch (queueError) {
+        finishQueueWrite();
+        throw queueError;
+      }
+    },
+
     addPendingChange: async function (action) {
       var err = validateAction(action);
       if (err) { warn('addPendingChange rejected:', err); return null; }
