@@ -444,7 +444,8 @@
           var addedIds = new Array(storedActions.length);
           var transactionError = null;
           tx.oncomplete = function () {
-            if (navigator.onLine) schedulePendingSync();
+            try { if (navigator.onLine) schedulePendingSync(); }
+            catch (scheduleError) { warn('Could not schedule sync after batch queue commit:', scheduleError); }
             finishQueueWrite();
             resolve(addedIds);
           };
