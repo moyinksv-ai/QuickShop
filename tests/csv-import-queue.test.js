@@ -177,6 +177,7 @@ function makeFakeDb(failAt) {
 function makeQueueApiHarness(failAt, syncing) {
   const fake = makeFakeDb(failAt);
   const context = {
+    STORE_NAME: 'pending_sync',
     pendingQueueWriteCount: 0,
     isSyncing: !!syncing,
     syncAgainRequested: false,
