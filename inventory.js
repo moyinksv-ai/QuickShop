@@ -1332,9 +1332,9 @@
 
     (rows || []).forEach(row => {
       const name = (row.name || row.productname || '').trim();
-      const price = parseFloat(row.price || 0);
-      const cost = parseFloat(row.cost || 0);
-      const stock = parseInt(row.stock || row.qty || row.quantity || 0, 10);
+      const price = Number(row.price || 0);
+      const cost = Number(row.cost || 0);
+      const stock = Number(row.stock || row.qty || row.quantity || 0);
       const category = (row.category || 'Others').trim() || 'Others';
       const barcode = (row.barcode || '').trim();
       let status = '✓ Ready';
@@ -1344,7 +1344,7 @@
       if (!name) { status = '✗ Name missing'; statusColor = '#ef4444'; valid = false; }
       else if (!Number.isFinite(price) || price <= 0) { status = '✗ Price invalid'; statusColor = '#ef4444'; valid = false; }
       else if (!Number.isFinite(cost) || cost < 0) { status = '✗ Cost invalid'; statusColor = '#ef4444'; valid = false; }
-      else if (!Number.isFinite(stock) || stock < 0) { status = '✗ Stock invalid'; statusColor = '#ef4444'; valid = false; }
+      else if (!Number.isFinite(stock) || !Number.isInteger(stock) || stock < 0) { status = '✗ Stock invalid'; statusColor = '#ef4444'; valid = false; }
       else if (barcode && seenBarcodes.has(barcode)) { status = '⚠ Barcode exists'; statusColor = '#f59e0b'; valid = false; }
 
       if (valid) {
