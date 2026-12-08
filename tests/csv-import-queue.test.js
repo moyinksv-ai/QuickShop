@@ -29,9 +29,11 @@ const validationSource = extractBetween(
   'CSV row validator'
 );
 
-function makeBatchHelperHarness(addPendingChanges) {
+function makeBatchHelperHarness(addPendingChanges, owner) {
   const events = [];
+  const account = owner || { id: 'vendor-123' };
   const context = {
+    user: () => account,
     window: { qsdb: { addPendingChanges: async actions => {
       events.push(['queue', actions.map(action => action.item.id)]);
       return addPendingChanges ? addPendingChanges(actions) : actions.map((_, i) => i + 1);
@@ -42,13 +44,13 @@ function makeBatchHelperHarness(addPendingChanges) {
   };
   vm.createContext(context);
   vm.runInContext(batchHelperSource + '\nthis.queueBatch = queueProductBatchMutationBeforeApply;', context);
-  return { queue: context.queueBatch, events };
+  return { queue: context.queueBatch, events, context, account };
 }
 
 test('CSV product batch is applied only after the complete durable queue commit', async () => {
   const harness = makeBatchHelperHarness();
   const products = [{ id: 'csv-1' }, { id: 'csv-2' }];
-  const result = await harness.queue(products, () => harness.events.push(['apply', products.length]));
+  const result = await harness.queue(products, () => harness.events.push(['apply', products.length]), 'vendor-123');
   assert.deepEqual(Array.from(result), [1, 2]);
   assert.deepEqual(harness.events, [
     ['queue', ['csv-1', 'csv-2']],
@@ -59,7 +61,7 @@ test('CSV product batch is applied only after the complete durable queue commit'
 test('failed atomic queue write leaves every CSV product unapplied and safe to retry', async () => {
   const harness = makeBatchHelperHarness(() => Promise.reject(new Error('QuotaExceededError')));
   let applied = false;
-  await assert.rejects(harness.queue([{ id: 'csv-1' }, { id: 'csv-2' }], () => { applied = true; }), /QuotaExceededError/);
+  await assert.rejects(harness.queue([{ id: 'csv-1' }, { id: 'csv-2' }], () => { applied = true; }, 'vendor-123'), /QuotaExceededError/);
   assert.equal(applied, false);
   assert.equal(harness.events.length, 1);
 });
@@ -68,7 +70,7 @@ test('an incomplete batch queue response cannot apply products', async () => {
   const harness = makeBatchHelperHarness(() => Promise.resolve([1]));
   let applied = false;
   await assert.rejects(
-    harness.queue([{ id: 'csv-1' }, { id: 'csv-2' }], () => { applied = true; }),
+    harness.queue([{ id: 'csv-1' }, { id: 'csv-2' }], () => { applied = true; }, 'vendor-123'),
     /complete product batch was not persisted/
   );
   assert.equal(applied, false);
@@ -77,10 +79,37 @@ test('an incomplete batch queue response cannot apply products', async () => {
 test('a local apply error is marked as occurring after the entire queue batch committed', async () => {
   const harness = makeBatchHelperHarness();
   await assert.rejects(
-    harness.queue([{ id: 'csv-1' }], () => { throw new Error('local apply failed'); }),
+    harness.queue([{ id: 'csv-1' }], () => { throw new Error('local apply failed'); }, 'vendor-123'),
     error => error.message === 'local apply failed' && error.queueCommitted === true &&
       Array.from(error.queuedActionIds).length === 1
   );
+});
+
+test('CSV batch is not queued or applied when the selected vendor account changed before import', async () => {
+  const owner = { id: 'vendor-456' };
+  const harness = makeBatchHelperHarness();
+  harness.account.id = owner.id;
+  let applied = false;
+  await assert.rejects(
+    harness.queue([{ id: 'csv-1' }], () => { applied = true; }, 'vendor-123'),
+    /signed-in account changed/
+  );
+  assert.equal(applied, false);
+  assert.equal(harness.events.length, 0);
+});
+
+test('CSV batch queued for one vendor is never applied to local state after an account switch', async () => {
+  const owner = { id: 'vendor-123' };
+  const harness = makeBatchHelperHarness(async actions => {
+    owner.id = 'vendor-456';
+    return actions.map((_, index) => index + 1);
+  }, owner);
+  let applied = false;
+  await assert.rejects(
+    harness.queue([{ id: 'csv-1' }], () => { applied = true; }, 'vendor-123'),
+    error => error.queueCommitted === true && /account changed after the product batch was queued/.test(error.message)
+  );
+  assert.equal(applied, false);
 });
 
 test('CSV preview rejects existing and same-file duplicate barcodes', () => {
