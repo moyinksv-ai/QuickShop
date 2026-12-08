@@ -1859,3 +1859,48 @@ test('WhatsApp checkout remains a direct user-gesture navigation, not a storefro
   assert.match(checkout, /window\.open\(href, '_blank', 'noopener,noreferrer'\)/);
   assert.doesNotMatch(checkout, /showError|setTimeout|classList\.add\(['"]loading/);
 });
+
+
+test('barcode scanner uses one ZXing-owned camera stream and awaits asynchronous startup', () => {
+  const start = inventorySource.indexOf('  async function startScanner(mode = \'form\') {');
+  const end = inventorySource.indexOf('  function initBarcodeScannerHandlers()', start);
+  assert.ok(start >= 0 && end > start, 'scanner startup must remain a single identifiable function');
+  const scanner = inventorySource.slice(start, end);
+  assert.match(scanner, /await codeReader\.decodeFromConstraints\(/,
+    'ZXing camera startup must be awaited so asynchronous permission/start errors are handled');
+  assert.doesNotMatch(scanner, /navigator\.mediaDevices\.getUserMedia\(/,
+    'the app must not open a second camera stream beside ZXing');
+  assert.doesNotMatch(scanner, /decodeFromVideoDevice\(/,
+    'use the explicit cross-platform constraints path rather than a second implicit camera acquisition');
+  assert.match(scanner, /facingMode:\s*\{\s*ideal:\s*'environment'\s*\}/,
+    'rear-camera preference must be ideal, not an unsupported hard requirement');
+  assert.match(scanner, /width:\s*\{\s*ideal:\s*1920\s*\}/);
+  assert.match(scanner, /height:\s*\{\s*ideal:\s*1080\s*\}/);
+  assert.match(scanner, /DecodeHintType\.TRY_HARDER/);
+});
+
+test('barcode scanner invalidates stale callbacks and releases camera on cancel/background', () => {
+  const stopStart = inventorySource.indexOf('  function stopScanner() {');
+  const stopEnd = inventorySource.indexOf('  function handleScanResult', stopStart);
+  const stop = inventorySource.slice(stopStart, stopEnd);
+  assert.match(stop, /scannerSession\s*\+=\s*1/,
+    'cancel must invalidate pending camera permission and startup work');
+  assert.match(stop, /codeReader\.reset\(\)/,
+    'cancel must stop the ZXing-owned media stream');
+  assert.match(stop, /barcodeVideo\.pause\(\)/);
+  assert.match(stop, /barcodeVideo\.srcObject\s*=\s*null/);
+  assert.match(inventorySource, /session !== scannerSession/,
+    'late decoder callbacks must be ignored after cancellation');
+  assert.match(inventorySource, /document\.addEventListener\('visibilitychange'/,
+    'backgrounding the browser must release the camera on iOS and Android');
+  assert.match(inventorySource, /window\.addEventListener\('pagehide'/);
+});
+
+test('scanner preview is iOS inline-compatible and the scan guide traverses the full frame', () => {
+  assert.match(indexHtml, /<video id="barcodeVideo"[^>]*autoplay[^>]*muted[^>]*playsinline[^>]*webkit-playsinline/,
+    'iPhone Safari must keep the camera preview inline and muted for autoplay');
+  assert.match(indexHtml, /object-fit:contain/,
+    'the preview must not crop barcode edges');
+  assert.match(indexHtml, /@keyframes scanLine\s*\{[^}]*top:\s*calc\(100% - 4px\)/s,
+    'the scan guide must move through the preview instead of staying at the top');
+});
