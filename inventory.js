@@ -328,6 +328,17 @@
   }
 
   function initBarcodeScannerHandlers() {
+    // Release the camera promptly when iOS Safari or Android switches the page
+    // into the background; the vendor can reopen the scanner when they return.
+    if (!window.__qsBarcodeLifecycleBound) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && scannerActive) stopScanner();
+      });
+      window.addEventListener('pagehide', () => {
+        if (scannerActive) stopScanner();
+      });
+      window.__qsBarcodeLifecycleBound = true;
+    }
     const primaryScanBtn = $('primaryScanBtn');
     if (primaryScanBtn) primaryScanBtn.addEventListener('click', () => startScanner('smart'));
     const scanBarcodeBtn = $('scanBarcodeBtn');
