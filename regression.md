@@ -1201,6 +1201,13 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Offline limitation is intentional and must remain explicit: when `navigator.onLine === false`, current code retains the previously cached snapshot because the browser cannot verify current server ownership. If a slug was reassigned after the snapshot was cached, that offline device may temporarily display the former vendor's cached catalogue. Once online, identity validation prevents the old snapshot from being accepted. This is the existing offline snapshot trade-off, not proof of current slug ownership; do not change it without an explicit product decision.
 - Test limitation: current tests exercise helpers/classification and startup ordering, not a full end-to-end browser simulation of a real slug rename followed by reuse by another vendor.
 
+### Bulk CSV import — confirmed queue-order and partial-failure risk
+- Source review of `inventory.js` confirms the CSV import loop calls `app().importProduct(product, row.category)` before awaiting `window.qsdb.addPendingChange({ type: 'addProduct', item: product })`.
+- `appss.js` implements `importProduct` as an immediate `state.products.push(product)` plus category mutation. This violates the established queue-before-mutation invariant.
+- If a later queue write rejects, the catch path reports “Import failed” and re-enables the button, but it does not roll back products already added to in-memory state or remove already-persisted queue entries. A subsequent click rebuilds every product with a new `uid()`, so retrying the same parsed file can create duplicate products/queue entries rather than resuming idempotently.
+- This is a confirmed medium-priority data-integrity risk isolated to the bulk CSV importer; it does not prove the normal single-product Add Product path is faulty. The parser also checks duplicate barcodes against the pre-import catalogue but does not update that set while validating rows, so duplicate barcodes within one CSV may both be marked ready.
+- No code was changed. Keep this as a separate workstream: define stable import/batch IDs, per-row durable queue semantics, partial success reporting and retry/resume behavior; add tests for queue failure at first/middle/last row, reload/retry, duplicate barcode rows and no mutation before durable queue acceptance. Preserve the single-product queue and sync invariants.
+
 ### Audit disposition and remaining work
 - F1 and F2 are already implemented on current main. No application-code change is proposed from this audit.
 - The audit used read-only GitHub/Vercel/Supabase inspection. No production data, migration, Supabase setting, application code, or deployment was changed.
