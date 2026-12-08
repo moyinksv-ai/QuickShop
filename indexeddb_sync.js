@@ -406,6 +406,8 @@
 
     // Persist a related set of mutations in one IndexedDB transaction. CSV imports
     // use this so a storage failure cannot leave a half-queued batch to be retried.
+    // Persist a related set of mutations in one IndexedDB transaction. CSV imports
+    // use this so a storage failure cannot leave a half-queued batch to be retried.
     addPendingChanges: async function (actions) {
       if (!Array.isArray(actions) || actions.length === 0) return [];
       var ownerId = getQueueOwnerId();
@@ -441,17 +443,6 @@
           var store = tx.objectStore(STORE_NAME);
           var addedIds = new Array(storedActions.length);
           var transactionError = null;
-          storedActions.forEach(function (storedAction, index) {
-            var req = store.add(storedAction);
-            req.onsuccess = function () {
-              addedIds[index] = req.result;
-              if (isSyncing) syncAgainRequested = true;
-            };
-            req.onerror = function (ev) {
-              transactionError = ev && ev.target && ev.target.error
-                ? ev.target.error : new Error('Pending batch request failed.');
-            };
-          });
           tx.oncomplete = function () {
             if (navigator.onLine) schedulePendingSync();
             finishQueueWrite();
@@ -464,6 +455,27 @@
             finishQueueWrite();
             reject(transactionError || tx.error || new Error('Pending batch transaction was aborted.'));
           };
+
+          try {
+            storedActions.forEach(function (storedAction, index) {
+              var req = store.add(storedAction);
+              req.onsuccess = function () {
+                addedIds[index] = req.result;
+                if (isSyncing) syncAgainRequested = true;
+              };
+              req.onerror = function (ev) {
+                transactionError = ev && ev.target && ev.target.error
+                  ? ev.target.error : new Error('Pending batch request failed.');
+              };
+            });
+          } catch (enqueueError) {
+            transactionError = enqueueError;
+            try { tx.abort(); }
+            catch (_) {
+              finishQueueWrite();
+              reject(enqueueError);
+            }
+          }
         });
       } catch (queueError) {
         finishQueueWrite();
