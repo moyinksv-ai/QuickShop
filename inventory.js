@@ -589,7 +589,9 @@
     }
     if (!Array.isArray(queuedActionIds) || queuedActionIds.length !== products.length ||
         queuedActionIds.some(id => id == null)) {
-      throw new Error('The complete product batch was not persisted to the offline sync queue.');
+      const incompleteQueueError = new Error('The complete product batch could not be verified after the queue transaction resolved.');
+      incompleteQueueError.queueCommitted = true;
+      throw incompleteQueueError;
     }
     try {
       if (typeof applyMutation === 'function') applyMutation();
