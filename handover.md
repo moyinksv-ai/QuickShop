@@ -1,7 +1,7 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-08  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** fix/csv-import-durable-queue-2026-12-08 (CSV bulk-import reliability; not merged). Branch base: main at 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head: 72aa6c79c5654d821e5b786c1ac7e27cd8ac27cd.  
+**Active working branch:** fix/csv-import-durable-queue-2026-12-08 (CSV bulk-import reliability; not merged). Branch base: main at 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head: 19e23f7d5201e51d9de12aa20e016db7e8ad920b.  
 **Production code deployed:** PR #25 merge commit 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2. Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for this exact SHA (https://quickshopper-nuqaugvc2-moyinks-projects-5a3815db.vercel.app). Owner confirmed PR #25 Android preview worked before merge.  
 **Release rule:** PR #25 was explicitly accepted by the owner after Android preview testing. All future merges/deployments, schema changes, and destructive data operations still require explicit user approval.
 
