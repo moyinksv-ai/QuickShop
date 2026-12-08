@@ -1539,7 +1539,7 @@
         importBtn.disabled = false;
         importBtn.textContent = 'Retry Import';
       }
-    });;
+    });
 
     backdrop.onclick = (e) => { if (e.target === backdrop) backdrop.remove(); };
     backdrop.appendChild(panel);
