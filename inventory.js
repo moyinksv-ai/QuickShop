@@ -90,48 +90,59 @@
   }
 
   // ── Scanner state ──────────────────────────────────────────────────────────
-  let codeReader = null, videoStream = null, lastScannedBarcode = null;
-  let scannerActive = false, currentScanMode = 'form', smartScanProduct = null;
+  let codeReader = null, lastScannedBarcode = null;
+  let scannerActive = false, scannerSession = 0, currentScanMode = 'form', smartScanProduct = null;
 
   // ══════════════════════════════════════════════════════════════════════════
   // SCANNER
   // ══════════════════════════════════════════════════════════════════════════
   function stopScanner() {
-    try {
-      if (codeReader && codeReader.reset) { try { codeReader.reset(); } catch (e) {} }
-      if (videoStream) { try { videoStream.getTracks().forEach(t => t.stop()); } catch (e) {} videoStream = null; }
-    } catch (e) { console.warn('stopScanner err', e); }
+    // Invalidate pending camera permission/startup promises and stale decode callbacks.
+    scannerSession += 1;
     scannerActive = false;
+    try {
+      if (codeReader && typeof codeReader.reset === 'function') codeReader.reset();
+    } catch (e) {
+      console.warn('stopScanner reset err', e);
+    }
+    codeReader = null;
+
+    const barcodeVideo = $('barcodeVideo');
+    if (barcodeVideo) {
+      try { barcodeVideo.pause(); } catch (e) {}
+      try { barcodeVideo.srcObject = null; } catch (e) {}
+    }
     const barcodeScanLine     = $('barcodeScanLine');
     const barcodeScannerModal = $('barcodeScannerModal');
     const barcodeResult       = $('barcodeResult');
     const barcodeUseBtn       = $('barcodeUseBtn');
-    if (barcodeScanLine)      barcodeScanLine.style.display    = 'none';
+    if (barcodeScanLine)      barcodeScanLine.style.display     = 'none';
     if (barcodeScannerModal)  barcodeScannerModal.style.display = 'none';
-    if (barcodeResult)        barcodeResult.style.display      = 'none';
-    if (barcodeUseBtn)        barcodeUseBtn.style.display      = 'none';
+    if (barcodeResult)        barcodeResult.style.display       = 'none';
+    if (barcodeUseBtn)        barcodeUseBtn.style.display       = 'none';
     lastScannedBarcode = null;
-    smartScanProduct   = null;
+    smartScanProduct = null;
   }
 
-  function handleScanResult(result) {
-    if (!result || !result.text) return;
-    const scannedText = result.text;
-    if (scannedText === lastScannedBarcode) return;
-    lastScannedBarcode = scannedText;
-    if (navigator.vibrate) navigator.vibrate(200);
-    try {
-      if (codeReader && codeReader.reset) codeReader.reset();
-      if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
-    } catch (e) {}
+  function handleScanResult(result, session) {
+    if (!scannerActive || session !== scannerSession || !result || !result.text) return;
+    const scannedStr = String(result.text).trim();
+    if (!scannedStr || scannedStr === lastScannedBarcode) return;
+    lastScannedBarcode = scannedStr;
+    if (navigator.vibrate) {
+      try { navigator.vibrate(100); } catch (e) {}
+    }
     const barcodeScanLine = $('barcodeScanLine');
     if (barcodeScanLine) barcodeScanLine.style.display = 'none';
     toast('Barcode scanned!', 'info');
-    const scannedStr = String(scannedText).trim();
 
     if (currentScanMode === 'form') {
       const invBarcode = $('invBarcode');
-      if (invBarcode) { invBarcode.value = scannedStr; invBarcode.focus(); scheduleAddProductDraftSave(); }
+      if (invBarcode) {
+        invBarcode.value = scannedStr;
+        invBarcode.focus();
+        scheduleAddProductDraftSave();
+      }
       stopScanner();
     } else if (currentScanMode === 'smart') {
       stopScanner();
@@ -155,53 +166,125 @@
         toast('New barcode — fill in the product details.', 'info');
         showAddForm();
         const invBarcode = $('invBarcode');
-        if (invBarcode) { invBarcode.value = scannedText; scheduleAddProductDraftSave(); }
+        if (invBarcode) {
+          invBarcode.value = scannedStr;
+          scheduleAddProductDraftSave();
+        }
         setTimeout(() => { const invName = $('invName'); if (invName) invName.focus(); }, 220);
       }
     }
   }
 
+  function scannerStartErrorMessage(error) {
+    const name = error && error.name;
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return 'Camera access was blocked. Allow camera access in your browser settings and try again.';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return 'No available camera was found on this device.';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return 'The camera is busy in another app. Close other camera apps and try again.';
+    }
+    if (name === 'SecurityError' || !window.isSecureContext) {
+      return 'Camera scanning requires a secure HTTPS connection.';
+    }
+    return 'Could not start the camera. Check browser camera permission and try again.';
+  }
+
   async function startScanner(mode = 'form') {
     if (scannerActive) return;
-    if (typeof window.ZXing === 'undefined') { toast('Barcode library not loaded.', 'error'); return; }
-    currentScanMode    = mode;
+    if (typeof window.ZXing === 'undefined') {
+      toast('Barcode library not loaded. Reconnect and reload QuickShop.', 'error');
+      return;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      toast('Camera scanning is unavailable in this browser. Open QuickShop in Safari or Chrome over HTTPS.', 'error');
+      return;
+    }
+
+    currentScanMode = mode;
     lastScannedBarcode = null;
-    smartScanProduct   = null;
+    smartScanProduct = null;
+    const session = ++scannerSession;
+    scannerActive = true;
+
     try {
       const barcodeScannerModal = $('barcodeScannerModal');
-      if (!barcodeScannerModal) return;
+      const barcodeVideo = $('barcodeVideo');
+      if (!barcodeScannerModal || !barcodeVideo) throw new Error('Scanner preview is unavailable.');
       barcodeScannerModal.style.display = 'flex';
       const modalEl = barcodeScannerModal.querySelector('.modal');
       if (modalEl && !modalEl.querySelector('.modal-close-x')) {
         const closeBtn = createModalCloseButton(stopScanner);
         if (closeBtn) modalEl.insertBefore(closeBtn, modalEl.firstChild);
       }
-      const barcodeResult   = $('barcodeResult');
-      const barcodeUseBtn   = $('barcodeUseBtn');
+
+      const barcodeResult = $('barcodeResult');
+      const barcodeUseBtn = $('barcodeUseBtn');
       const barcodeScanLine = $('barcodeScanLine');
-      const barcodeVideo    = $('barcodeVideo');
-      if (barcodeResult)   barcodeResult.style.display   = 'none';
-      if (barcodeUseBtn)   barcodeUseBtn.style.display   = 'none';
-      if (barcodeScanLine) barcodeScanLine.style.display  = 'block';
-      scannerActive = true;
-      const hints   = new Map();
+      if (barcodeResult) barcodeResult.style.display = 'none';
+      if (barcodeUseBtn) barcodeUseBtn.style.display = 'none';
+      if (barcodeScanLine) barcodeScanLine.style.display = 'block';
+
+      // TRY_HARDER helps small/far retail codes; keep the format list focused on
+      // common retail and stockroom labels rather than decoding unrelated QR data.
+      const hints = new Map();
       const formats = [
         ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8,
+        ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E,
         ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39,
-        ZXing.BarcodeFormat.UPC_A,   ZXing.BarcodeFormat.UPC_E,
-      ];
+        ZXing.BarcodeFormat.CODE_93, ZXing.BarcodeFormat.ITF,
+        ZXing.BarcodeFormat.CODABAR,
+      ].filter(format => format !== undefined);
       hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, formats);
-      codeReader  = new ZXing.BrowserMultiFormatReader(hints);
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      videoStream = stream;
-      if (barcodeVideo) { barcodeVideo.srcObject = stream; barcodeVideo.play().catch(() => {}); }
-      if (codeReader.decodeFromVideoDevice) {
-        try { codeReader.decodeFromVideoDevice(null, barcodeVideo, (res) => { if (res) handleScanResult(res); }); }
-        catch (e) { if (codeReader.decodeContinuously) codeReader.decodeContinuously(barcodeVideo, (res) => { if (res) handleScanResult(res); }); else throw e; }
-      } else if (codeReader.decodeContinuously) {
-        codeReader.decodeContinuously(barcodeVideo, (res) => { if (res) handleScanResult(res); });
-      } else { toast('Barcode scanner not supported', 'error'); stopScanner(); }
-    } catch (e) { errlog('Scanner error:', e); toast('Failed to start camera. Check permissions.', 'error'); stopScanner(); }
+      if (ZXing.DecodeHintType.TRY_HARDER !== undefined) {
+        hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      }
+      codeReader = new ZXing.BrowserMultiFormatReader(hints);
+
+      // ZXing owns the single getUserMedia stream and attaches it to the preview.
+      // Ideal constraints are hints: iOS Safari and Android choose supported
+      // camera modes instead of failing because a requested mode is unavailable.
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+      };
+      const callback = result => {
+        if (session === scannerSession && scannerActive && result) {
+          handleScanResult(result, session);
+        }
+      };
+
+      if (typeof codeReader.decodeFromConstraints !== 'function') {
+        throw new Error('This barcode library version does not support camera constraints.');
+      }
+      try {
+        await codeReader.decodeFromConstraints(constraints, barcodeVideo, callback);
+      } catch (error) {
+        // A few older mobile camera drivers reject even ideal resolution hints.
+        // Retry once with only the rear-camera preference for broad compatibility.
+        if (session !== scannerSession || !scannerActive) return;
+        if (!error || !['OverconstrainedError', 'ConstraintNotSatisfiedError'].includes(error.name)) {
+          throw error;
+        }
+        if (codeReader && typeof codeReader.reset === 'function') codeReader.reset();
+        await codeReader.decodeFromConstraints(
+          { audio: false, video: { facingMode: { ideal: 'environment' } } },
+          barcodeVideo,
+          callback
+        );
+      }
+    } catch (error) {
+      if (session !== scannerSession || !scannerActive) return;
+      errlog('Scanner error:', error);
+      toast(scannerStartErrorMessage(error), 'error');
+      stopScanner();
+    }
   }
 
   function initBarcodeScannerHandlers() {
