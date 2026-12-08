@@ -90,7 +90,7 @@
   }
 
   // ── Scanner state ──────────────────────────────────────────────────────────
-  let codeReader = null, lastScannedBarcode = null;
+  let codeReader = null, videoStream = null, lastScannedBarcode = null;
   let scannerActive = false, scannerSession = 0, currentScanMode = 'form', smartScanProduct = null;
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -106,6 +106,10 @@
       console.warn('stopScanner reset err', e);
     }
     codeReader = null;
+    if (videoStream) {
+      try { videoStream.getTracks().forEach(track => track.stop()); } catch (e) {}
+      videoStream = null;
+    }
 
     const barcodeVideo = $('barcodeVideo');
     if (barcodeVideo) {
@@ -175,6 +179,23 @@
     }
   }
 
+  async function configureScannerFocus(stream) {
+    // Focus controls are optional and inconsistently exposed (especially on iOS).
+    // Use continuous autofocus only when the browser explicitly advertises support.
+    try {
+      const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+      if (!track || typeof track.getCapabilities !== 'function' ||
+          typeof track.applyConstraints !== 'function') return;
+      const capabilities = track.getCapabilities();
+      const focusModes = capabilities && capabilities.focusMode;
+      if (Array.isArray(focusModes) && focusModes.includes('continuous')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      }
+    } catch (e) {
+      // The browser/device may expose capabilities but reject a focus hint.
+    }
+  }
+
   function scannerStartErrorMessage(error) {
     const name = error && error.name;
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -208,6 +229,8 @@
     smartScanProduct = null;
     const session = ++scannerSession;
     scannerActive = true;
+    let stream = null;
+    let reader = null;
 
     try {
       const barcodeScannerModal = $('barcodeScannerModal');
@@ -227,8 +250,8 @@
       if (barcodeUseBtn) barcodeUseBtn.style.display = 'none';
       if (barcodeScanLine) barcodeScanLine.style.display = 'block';
 
-      // TRY_HARDER helps small/far retail codes; keep the format list focused on
-      // common retail and stockroom labels rather than decoding unrelated QR data.
+      // TRY_HARDER helps small/far retail codes. Keep formats focused on common
+      // retail and stockroom labels rather than unrelated QR/document formats.
       const hints = new Map();
       const formats = [
         ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8,
@@ -241,11 +264,11 @@
       if (ZXing.DecodeHintType.TRY_HARDER !== undefined) {
         hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
       }
-      codeReader = new ZXing.BrowserMultiFormatReader(hints);
+      reader = new ZXing.BrowserMultiFormatReader(hints);
+      codeReader = reader;
 
-      // ZXing owns the single getUserMedia stream and attaches it to the preview.
-      // Ideal constraints are hints: iOS Safari and Android choose supported
-      // camera modes instead of failing because a requested mode is unavailable.
+      // Acquire exactly one stream ourselves, then pass that same stream to ZXing.
+      // Ideal constraints let iOS Safari/Android select the closest supported mode.
       const constraints = {
         audio: false,
         video: {
@@ -254,36 +277,52 @@
           height: { ideal: 1080 },
         },
       };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (error) {
+        if (!error || !['OverconstrainedError', 'ConstraintNotSatisfiedError'].includes(error.name)) {
+          throw error;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' } },
+        });
+      }
+
+      // If the user cancelled while the permission sheet was open, release the
+      // newly granted stream immediately instead of starting a hidden camera.
+      if (session !== scannerSession || !scannerActive) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      videoStream = stream;
+      await configureScannerFocus(stream);
+      if (session !== scannerSession || !scannerActive) {
+        stream.getTracks().forEach(track => track.stop());
+        if (videoStream === stream) videoStream = null;
+        return;
+      }
+
       const callback = result => {
         if (session === scannerSession && scannerActive && result) {
           handleScanResult(result, session);
         }
       };
-
-      if (typeof codeReader.decodeFromConstraints !== 'function') {
-        throw new Error('This barcode library version does not support camera constraints.');
+      if (typeof reader.decodeFromStream !== 'function') {
+        throw new Error('This barcode library version does not support stream decoding.');
       }
-      try {
-        await codeReader.decodeFromConstraints(constraints, barcodeVideo, callback);
-      } catch (error) {
-        // A few older mobile camera drivers reject even ideal resolution hints.
-        // Retry once with only the rear-camera preference for broad compatibility.
-        if (session !== scannerSession || !scannerActive) return;
-        if (!error || !['OverconstrainedError', 'ConstraintNotSatisfiedError'].includes(error.name)) {
-          throw error;
-        }
-        if (codeReader && typeof codeReader.reset === 'function') codeReader.reset();
-        await codeReader.decodeFromConstraints(
-          { audio: false, video: { facingMode: { ideal: 'environment' } } },
-          barcodeVideo,
-          callback
-        );
-      }
+      await reader.decodeFromStream(stream, barcodeVideo, callback);
     } catch (error) {
       if (session !== scannerSession || !scannerActive) return;
       errlog('Scanner error:', error);
       toast(scannerStartErrorMessage(error), 'error');
       stopScanner();
+    } finally {
+      // Covers a permission grant racing with Cancel/pagehide and decoder startup
+      // failures. Stopping an already-stopped stream is safe.
+      if (session !== scannerSession && stream) {
+        try { stream.getTracks().forEach(track => track.stop()); } catch (e) {}
+      }
     }
   }
 

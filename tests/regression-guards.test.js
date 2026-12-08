@@ -1861,22 +1861,24 @@ test('WhatsApp checkout remains a direct user-gesture navigation, not a storefro
 });
 
 
-test('barcode scanner uses one ZXing-owned camera stream and awaits asynchronous startup', () => {
+test('barcode scanner acquires one camera stream and passes it to ZXing', () => {
   const start = inventorySource.indexOf('  async function startScanner(mode = \'form\') {');
   const end = inventorySource.indexOf('  function initBarcodeScannerHandlers()', start);
   assert.ok(start >= 0 && end > start, 'scanner startup must remain a single identifiable function');
   const scanner = inventorySource.slice(start, end);
-  assert.match(scanner, /await codeReader\.decodeFromConstraints\(/,
-    'ZXing camera startup must be awaited so asynchronous permission/start errors are handled');
-  assert.doesNotMatch(scanner, /navigator\.mediaDevices\.getUserMedia\(/,
-    'the app must not open a second camera stream beside ZXing');
-  assert.doesNotMatch(scanner, /decodeFromVideoDevice\(/,
-    'use the explicit cross-platform constraints path rather than a second implicit camera acquisition');
+  assert.match(scanner, /await navigator\.mediaDevices\.getUserMedia\(constraints\)/,
+    'camera acquisition must be awaited so async permission/start errors are handled');
+  assert.match(scanner, /await reader\.decodeFromStream\(stream, barcodeVideo, callback\)/,
+    'the acquired stream must be passed to ZXing rather than opening another stream');
+  assert.doesNotMatch(scanner, /decodeFromVideoDevice\(|decodeFromConstraints\(/,
+    'do not call a ZXing API that acquires a second camera stream');
   assert.match(scanner, /facingMode:\s*\{\s*ideal:\s*'environment'\s*\}/,
     'rear-camera preference must be ideal, not an unsupported hard requirement');
   assert.match(scanner, /width:\s*\{\s*ideal:\s*1920\s*\}/);
   assert.match(scanner, /height:\s*\{\s*ideal:\s*1080\s*\}/);
   assert.match(scanner, /DecodeHintType\.TRY_HARDER/);
+  assert.match(scanner, /configureScannerFocus\(stream\)/,
+    'use continuous autofocus only when the browser advertises support');
 });
 
 test('barcode scanner invalidates stale callbacks and releases camera on cancel/background', () => {
