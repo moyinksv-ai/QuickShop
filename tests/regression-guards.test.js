@@ -1888,7 +1888,7 @@ test('barcode scanner invalidates stale callbacks and releases camera on cancel/
   assert.match(stop, /scannerSession\s*\+=\s*1/,
     'cancel must invalidate pending camera permission and startup work');
   assert.match(stop, /codeReader\.reset\(\)/,
-    'cancel must stop the ZXing-owned media stream');
+    'cancel must reset ZXing and stop the acquired media tracks');
   assert.match(stop, /barcodeVideo\.pause\(\)/);
   assert.match(stop, /barcodeVideo\.srcObject\s*=\s*null/);
   assert.match(inventorySource, /session !== scannerSession/,

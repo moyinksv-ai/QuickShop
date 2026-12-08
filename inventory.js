@@ -280,6 +280,7 @@
       try {
         stream = await navigator.mediaDevices.getUserMedia(constraints);
       } catch (error) {
+        if (session !== scannerSession || !scannerActive) return;
         if (!error || !['OverconstrainedError', 'ConstraintNotSatisfiedError'].includes(error.name)) {
           throw error;
         }
