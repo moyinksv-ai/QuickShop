@@ -1,3 +1,16 @@
+## Barcode scanner reliability — 2026-12-08
+
+- Work is isolated on `fix/cross-platform-barcode-scanner-2026-12-08`, based on verified `main` SHA `6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2`. It is separate from the open CSV importer PR #26; do not merge or rebase the importer into this workstream.
+- Initial scanner audit confirmed duplicate camera acquisition: app code called `getUserMedia()` and then ZXing `decodeFromVideoDevice()`, which acquires its own stream. ZXing startup was not awaited, so async camera failures bypassed the surrounding catch. The scan-line animation moved only a few pixels at the top of the preview.
+- The repair uses ZXing `decodeFromConstraints()` as the sole camera-stream owner, awaits its Promise, requests ideal rear-camera and 1920×1080 settings (with a lower-constraint retry only for overconstrained camera drivers), enables TRY_HARDER and common retail formats, rejects stale callbacks by scanner session, and releases ZXing's stream on cancel, background, or pagehide.
+- iPhone/Safari compatibility: video is muted/autoplay/playsinline (including the legacy WebKit attribute), uses `object-fit: contain` so the preview does not crop barcode edges, and camera constraints are `ideal` rather than mandatory. No torch/focus API is assumed; support varies by iOS/Safari and camera hardware.
+- Existing workflow is intentionally preserved: form scan fills the barcode field; smart scan finds a vendor's local product and opens the existing Sell/Restock modal; unknown codes open Add Product with the barcode prefilled. No stock/sales/queue/RPC/schema/Supabase/service-worker changes are intended.
+- Current implementation commits: `f24c50e64c755a3e9e83eba450c220cb790dca90` (camera lifecycle/preview) and `3dea91c571e6a92afb4acfa1bd2e4ca3d25f4f55` (background cleanup and regression guards). Latest branch head must be re-fetched before any further work.
+- Automated checks and physical Android/iPhone QA are pending at this handover update. Do not merge or deploy production until exact-head CI, preview inspection, and device tests pass and the owner explicitly approves.
+- Android test target: Infinix SMART 9 HD / X6532C. iPhone target: physical iPhone using current Safari (and PWA standalone if that is how the vendor app is installed). Test rear camera permission grant/deny, existing product lookup, unknown barcode → Add Product, sale and restock confirmation, close/cancel, app/tab background and return, near/medium/far barcodes, and small labels in bright and ordinary indoor light. Verify camera indicator turns off after cancel/background.
+- Limits: requesting 1920×1080 as an ideal constraint does not guarantee the sensor/browser will supply it; autofocus and minimum focus distance remain hardware/browser controlled. If small/far codes still fail after this repair, record actual camera resolution, distance, lighting, and barcode type before changing focus logic or adding a different decoder.
+
+
 # QuickShop Regression Check — 2026-10-28
 
 ## Release decision
