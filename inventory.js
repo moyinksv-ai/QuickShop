@@ -116,7 +116,6 @@
       try { barcodeVideo.pause(); } catch (e) {}
       try { barcodeVideo.srcObject = null; } catch (e) {}
     }
-    const barcodeScanLine     = $('barcodeScanLine');
     const barcodeScannerModal = $('barcodeScannerModal');
     const barcodeResult       = $('barcodeResult');
     const barcodeUseBtn       = $('barcodeUseBtn');
@@ -136,8 +135,6 @@
     if (navigator.vibrate) {
       try { navigator.vibrate(100); } catch (e) {}
     }
-    const barcodeScanLine = $('barcodeScanLine');
-    if (barcodeScanLine) barcodeScanLine.style.display = 'none';
     toast('Barcode scanned!', 'info');
 
     if (currentScanMode === 'form') {
@@ -248,7 +245,6 @@
       const barcodeScanLine = $('barcodeScanLine');
       if (barcodeResult) barcodeResult.style.display = 'none';
       if (barcodeUseBtn) barcodeUseBtn.style.display = 'none';
-      if (barcodeScanLine) barcodeScanLine.style.display = 'block';
 
       // TRY_HARDER helps small/far retail codes. Keep formats focused on common
       // retail and stockroom labels rather than unrelated QR/document formats.

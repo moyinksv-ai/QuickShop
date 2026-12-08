@@ -144,7 +144,6 @@
     /* During auth startup, keep the landing hidden until session routing resolves. */
 
     @keyframes spin     { to { transform: rotate(360deg); } }
-    @keyframes scanLine { from { top: 0; opacity: .35; } to { top: calc(100% - 4px); opacity: 1; } }
     .spinner { border:3px solid rgba(255,255,255,.3); border-top-color:#fff;
                border-radius:50%; width:40px; height:40px; animation:spin .8s linear infinite; }
     ::-webkit-scrollbar { width:0; background:transparent; }
@@ -1364,7 +1363,6 @@
       <h3>Scan Barcode</h3>
       <div style="position:relative;margin:16px 0; border-radius:12px; overflow:hidden; background:#000;">
         <video id="barcodeVideo" autoplay muted playsinline webkit-playsinline style="display:block;width:100%;height:300px;object-fit:contain;background:#000;"></video>
-        <div id="barcodeScanLine" style="position:absolute;top:0;left:0;right:0;height:4px;background:var(--brand-text);box-shadow:0 0 10px var(--brand-glow);animation:scanLine 1.8s ease-in-out infinite alternate;"></div>
       </div>
       <div id="barcodeResult">
         <div style="font-weight:700;color:var(--brand-text);margin-bottom:4px">Barcode Detected:</div>
