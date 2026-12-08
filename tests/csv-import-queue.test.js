@@ -121,7 +121,7 @@ test('CSV preview rejects non-finite prices and invalid cost or stock instead of
   assert.deepEqual(plain.previewRows.slice(0, 6).map(row => row.valid), [false, false, false, false, false, false]);
 });
 
-function makeFakeDb(failAt) {
+function makeFakeDb(failAt, throwAt) {
   const persisted = [];
   let transactionCount = 0;
   let requestIndex = 0;
@@ -137,6 +137,7 @@ function makeFakeDb(failAt) {
           return {
             add(action) {
               const index = requestIndex++;
+              if (index === throwAt) throw new Error('DataCloneError');
               const request = { result: nextId++ };
               queueMicrotask(() => {
                 if (aborted) return;
@@ -174,8 +175,8 @@ function makeFakeDb(failAt) {
   return { db, persisted, get transactionCount() { return transactionCount; } };
 }
 
-function makeQueueApiHarness(failAt, syncing) {
-  const fake = makeFakeDb(failAt);
+function makeQueueApiHarness(failAt, syncing, throwAt) {
+  const fake = makeFakeDb(failAt, throwAt);
   const context = {
     STORE_NAME: 'pending_sync',
     pendingQueueWriteCount: 0,
@@ -232,6 +233,31 @@ test('IndexedDB batch transaction abort leaves no partial queue entries and sche
   assert.equal(h.context.pendingQueueWriteCount, 0);
 });
 
+test('IndexedDB batch API aborts all writes after a synchronous request construction error', async () => {
+  const h = makeQueueApiHarness(null, false, 1);
+  await assert.rejects(
+    h.context.addPendingChanges([
+      { type: 'addProduct', item: { id: 'csv-1' } },
+      { type: 'addProduct', item: { id: 'csv-2' } }
+    ]),
+    /DataCloneError/
+  );
+  assert.equal(h.fake.persisted.length, 0);
+  assert.equal(h.context.scheduledSyncs || 0, 0);
+  assert.equal(h.context.pendingQueueWriteCount, 0);
+});
+
+test('batch queue write is visible to the stable-snapshot barrier before IndexedDB open resolves', async () => {
+  const h = makeQueueApiHarness(null, false);
+  let resolveDb;
+  h.context.getDb = () => new Promise(resolve => { resolveDb = resolve; });
+  const pending = h.context.addPendingChanges([{ type: 'addProduct', item: { id: 'csv-1' } }]);
+  assert.equal(h.context.pendingQueueWriteCount, 1);
+  resolveDb(h.fake.db);
+  await pending;
+  assert.equal(h.context.pendingQueueWriteCount, 0);
+});
+
 test('IndexedDB batch API validates every action before opening a transaction', async () => {
   const h = makeQueueApiHarness(null, false);
   await assert.rejects(
@@ -257,4 +283,16 @@ test('CSV import handler uses prepared stable IDs and one atomic queue batch bef
   assert.match(handler, /e\.queueCommitted/);
   assert.match(inventorySource, /preparedProducts = parsedRows\.map/);
   assert.doesNotMatch(handler, /uid\(\)/, 'retry must reuse the same prepared product IDs');
+});
+
+test('CSV queue and importer assets are delivered together by a new app-shell cache without purging image or marketplace caches', () => {
+  const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.14'/);
+  assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
+  assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
+  const dynamicStart = swSource.indexOf('var UPDATE_DYNAMIC_ASSETS = [');
+  const dynamicEnd = swSource.indexOf('];', dynamicStart);
+  const dynamicAssets = swSource.slice(dynamicStart, dynamicEnd);
+  assert.match(dynamicAssets, /'indexeddb_sync\.js'/);
+  assert.match(dynamicAssets, /'inventory\.js'/);
 });
