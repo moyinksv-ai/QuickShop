@@ -1,8 +1,20 @@
-# QuickShop Regression Check — 2026-10-28
+# QuickShop Regression Check — updated 2026-12-08 (historical log begins 2026-10-28)
 
-## Release decision
+## Current release baseline — 2026-12-08
 
-**Hold merge to `main` until the release-blocking checks below are completed.** The feature branch was 115 commits ahead of `main` at the start of the 2026-10-29 follow-up (before the navigation fix and its regression guard) and changes authentication/session routing, signup, referral attribution, admin UI/API, payout flows, database grants, and Vercel routing. A passing source-pattern suite and a READY preview are not enough evidence to safely merge this entire accumulated diff into production.
+**Current main and production source:** `65fe9080b17b8fa89cdb973ecec1f7c719a4bb49` (PR #23 merge commit). Production Vercel deployment `dpl_6j3y8hLFDsmuJJrmHSHBgPKWYhwR` is `READY` and reports that exact Git source SHA.
+
+PR #23, “Restore first-time vendor onboarding and Add Product usability”, merged on 2026-12-06. The owner reports the post-merge Android auth test passed. This is limited owner-reported acceptance, not proof that every customer/vendor journey or every race condition was physically tested.
+
+GitHub Actions regression run `47684111800` (run #1169) ran on the exact main SHA and passed **185/185 tests**, 0 failed. The JavaScript `no-undef` ESLint step completed successfully. Vercel production deployment READY confirms the configured build/deployment completed; this audit did not run a separate local build because `build.sh` requires the Vercel Supabase environment variables.
+
+The three PR #23 migrations are present in live Supabase migration history by name: `enforce_public_catalog_activation_gate`, `preserve_omitted_profile_fields`, and `marketplace_require_product_images`. Their live history versions are `20261206173837`, `20261206173841`, and `20261206173844`; the checked-in migration filenames use timestamps `20261206070000`, `20261206120000`, and `20261206183000`. This version mismatch must be reconciled before a future Supabase CLI migration push. Do not rerun or reapply these migrations. Recorded live counts: 356 marketplace offers; 0 image-less offers; 352 canonical marketplace products; 225 marketplace category memberships; 0 image-less category memberships; 364 in-stock storefront products, including one without an image. Marketplace eligibility is stock plus at least one non-empty image URL; storefront eligibility remains stock-only. Do not rerun the migration or change storefront image eligibility.
+
+The F1 and F2 storefront fixes from PR #22 are already merged into current main. Their current source and test evidence, plus remaining limitations, are recorded in the 2026-12-08 audit entry below. No application-code change, migration, production data mutation, Supabase setting change, merge or production deployment was made during this audit.
+
+## Historical release decision — 2026-10-28 (superseded by later verified releases)
+
+**At the 2026-10-28 checkpoint, hold merge to `main` until the release-blocking checks below are completed.** The feature branch was 115 commits ahead of `main` at the start of the 2026-10-29 follow-up (before the navigation fix and its regression guard) and changes authentication/session routing, signup, referral attribution, admin UI/API, payout flows, database grants, and Vercel routing. A passing source-pattern suite and a READY preview are not enough evidence to safely merge this entire accumulated diff into production.
 
 ## Baseline and rollback safety
 
@@ -1148,6 +1160,69 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 
 - Marketplace eligibility is now stock AND at least one non-empty `image_url` / `image_url2`. The rule is enforced in `qs_market_offers_v2` and `qs_market_product_category_membership_v2`, which also cover canonical aggregation, marketplace search, and category product browsing.
 - Storefront remains stock-only. Do not add image requirements to `public_catalog_products` or vendor storefront queries.
-- Migration `20261206183000_marketplace_require_product_images.sql` is applied to production. Verified 356 marketplace offers, zero image-less offers, 352 canonical marketplace products, 225 category memberships with zero invalid image-less rows; storefront view still returns 364 in-stock products including one without images.
+- The checked-in migration file `20261206183000_marketplace_require_product_images.sql` corresponds to the live migration-history entry `20261206173844` / `marketplace_require_product_images`. The other two live entries are `20261206173837` / `enforce_public_catalog_activation_gate` and `20261206173841` / `preserve_omitted_profile_fields`. Live migration-history versions differ from checked-in filename timestamps; reconcile this before any future CLI migration push. Do not reapply. Verified 356 marketplace offers, zero image-less offers, 352 canonical marketplace products, 225 category memberships with zero invalid image-less rows; storefront view still returns 364 in-stock products including one without images.
 - Existing offer-count freshness reconciliation observes the one-offer decrease and rebuilds the authoritative first page. Preserve this egress behavior.
 - Exact-head regression and boot/navigation CI passed; no app JavaScript was changed in this follow-up.
+
+
+## 2026-12-08 — PR #23 release reconciliation and storefront F1/F2 audit
+
+### Verified release identity
+- Repository: `moyinksv-ai/QuickShop`.
+- PR #23: https://github.com/moyinksv-ai/QuickShop/pull/23, merged 2026-12-06.
+- Merge commit and current `main`: `65fe9080b17b8fa89cdb973ecec1f7c719a4bb49`.
+- Production Vercel deployment: `dpl_6j3y8hLFDsmuJJrmHSHBgPKWYhwR`, target `production`, state `READY`, Git source SHA exactly matches current main.
+- GitHub Actions run `47684111800` (run #1169) passed on that exact SHA: **185 tests passed, 0 failed**. The CI `no-undef` ESLint step completed successfully.
+- The configured Vercel build/deployment completed and is READY. No standalone local build was run in this audit; `build.sh` requires Vercel-provided Supabase environment variables.
+- Owner-reported acceptance: Android auth test passed after PR #23. Do not generalize this to a full Android E2E pass.
+
+### PR #23 production state — preserve
+- PR #23 restores email-confirmation onboarding/profile hydration and signed-out auth persistence; includes marketplace/storefront first-paint corrections, Add Product Cost & stock visibility and scrolling/focus improvements, bounded cloud sync/offline queue protections, public catalogue vendor activation/expiry enforcement and marketplace-only image eligibility.
+- Migration `20261206183000_marketplace_require_product_images.sql` is applied to production.
+- Recorded post-migration live counts: 356 marketplace offers; zero image-less offers; 352 canonical marketplace products; 225 marketplace category memberships; zero image-less category memberships; 364 in-stock storefront products, including one image-less product.
+- Invariant: marketplace products require stock and at least one non-empty image URL. Storefront products require stock only. No image requirement belongs in storefront queries.
+- Do not reopen PR #23, repeat the migration, or modify these production functions/views without a new reproduced defect and explicit owner approval.
+
+### F1 — Realtime interruption: implemented, verified on current main
+- PR #22 merged at `a91a4cb04000e5dae37ab9346bfb9baec0195271`; its changes are included in current main (current main is one commit ahead of that merge).
+- `catalog.js` returns an explicit `interrupted` result if the Realtime revision changes during metadata retrieval or changed-row retrieval.
+- The page-entry caller invokes `refreshCatalogIncrementallyWithRetry`. The wrapper retries only an explicit interruption, exactly once after 180 ms, rebuilding its baseline from the current in-memory catalogue. A second interruption is returned without looping.
+- The Realtime callback increments the revision before applying its INSERT/UPDATE/DELETE change to `allProducts`.
+- Executable tests in `tests/storefront-cache-harness.test.js` cover: metadata interruption followed by a successful retry; changed-row interruption racing a deletion without resurrecting the deleted row; repeated interruption stopping after the one retry.
+- The exact-main CI run passed these tests (subtests 172–174 in run `47684111800`).
+- New-product trace: the actual Realtime INSERT callback increments the revision, pushes the new row into `allProducts`, sorts/renders/writes the cache synchronously; the retry then rebuilds its metadata baseline from that updated array. This is the expected path for a product arriving during reconciliation. However, no current test invokes a true INSERT callback during page-entry reconciliation. The test named `a page-entry metadata interruption retries once against the latest Realtime baseline` uses a product already present in the cached catalogue and simulates a revision change/updated row, not a new INSERT. Record this as a focused regression-test gap, not a demonstrated production defect.
+- Evidence supports that the previously documented F1 page-entry interruption is addressed. Coverage is a VM/function harness and call-site guards, not a full browser integration test of every event interleaving. No additional retry implementation is recommended absent a new reproduction.
+
+### F2 — slug cache ownership: implemented, live schema confirmed
+- Live production schema read-only inspection confirms `profiles.slug` is nullable and has unique index `profiles_slug_key`. The public `public_catalog_profiles` view exposes `id`, `slug`, and public entitlement fields.
+- The account editor clears `profiles.slug` on a business-name change. The share flow generates a slug when absent and checks for collisions. A released slug can therefore be reused by a different vendor.
+- Before using a slug-keyed cache online, `catalog.js` calls `fetchCatalogSlugProfile` with the requested slug, querying `public_catalog_profiles` and bounding the lookup to 5 seconds. The returned owner ID is compared with the cached `storeId`.
+- Match accepts the cache and refreshes the public profile/entitlement fields. Missing slug rejects the old link. Mismatch or unavailable lookup discards the cache from the current page's in-memory state and follows authoritative resolution; an online lookup failure does not immediately expose an unverified cache. However, `discardCachedCatalogForBootstrap()` does not remove the persistent `localStorage` key, so the old snapshot remains if authoritative bootstrap fails.
+- `tests/storefront-slug-cache.test.js` covers the public profile query projection/filter, timeout abort, match/mismatch/missing/unavailable classification and identity-check ordering before cached store/product use. The exact-main CI run passed these tests (subtests 175–178 in run `47684111800`).
+- **Confirmed F2 gap — persistent invalidation:** after a positive online `mismatch` or `missing` result, `discardCachedCatalogForBootstrap()` clears only in-memory variables and does not call `localStorage.removeItem`. If authoritative bootstrap fails, the old vendor snapshot remains under the slug key and can be reused on a later offline visit. This is not the same as the accepted offline fallback where ownership has never been disproved.
+- Executable reproduction (2026-12-08): ran the exact current helper body in Node with a seeded slug-keyed localStorage snapshot. After `discardCachedCatalogForBootstrap()`, `_cachedCatalog` was null but the persisted entry still contained `storeId: vendor-A`; the assertion confirmed the key remained. This reproduces the helper's persistence gap, though it is not a full browser navigation test.
+- Narrow next fix, not implemented: remove the persistent key on confirmed `mismatch` or `missing`; do not delete it merely because lookup is `unavailable`, preserving the existing offline fallback. Add executable tests for confirmed mismatch/missing, unavailable lookup, failed authoritative bootstrap, and subsequent offline entry.
+- Accepted offline trade-off remains: when offline and no positive mismatch/missing result has been observed, the client cannot verify current ownership and retains its previous snapshot.
+- Test limitation: current tests exercise helpers/classification and startup ordering, not a full end-to-end browser simulation of a real slug rename followed by reuse by another vendor.
+
+### Security and schema-warning classification — read-only check on 2026-12-08
+- Supabase live security checks confirm leaked-password protection is disabled. This is a real password-hardening gap; no Auth setting was changed.
+- `api/admin.js` currently delays invalid-token responses by approximately 600 ms, but has no durable server-side rate limiter. Treat this as a real abuse-resistance gap, not as a complete brute-force control.
+- Live Supabase checks report GraphQL schema visibility warnings for 26 anon-visible and 28 authenticated-visible public-schema objects, plus 2 anon-executable and 25 authenticated-executable SECURITY DEFINER functions. These counts are not, by themselves, proof that protected rows are readable or that the functions are exploitable.
+- Read-only RLS inspection shows owner-scoped SELECT policies for `audit_logs` and `notes`, `user_id = auth.uid()` policies for `payout_requests`, and a public products policy constrained to positive stock and active/eligible vendors. The two anon SECURITY DEFINER functions identified are `get_vendor_phone` (intentional public WhatsApp contact lookup) and `resolve_referral_code` (public referral resolution). Review grants, column exposure and each function's authorization body individually; do not mass-revoke access and break public catalogue/referral flows.
+- The `pg_trgm` extension-in-public warning is a lower-priority schema hygiene item, not a confirmed customer-data incident.
+- Pricing/activation-duration inconsistencies remain owner decisions. Do not change amounts, billing periods, entitlements or copy based on inference.
+
+### Bulk CSV import — confirmed queue-order and partial-failure risk
+- Source review of `inventory.js` confirms the CSV import loop calls `app().importProduct(product, row.category)` before awaiting `window.qsdb.addPendingChange({ type: 'addProduct', item: product })`.
+- `appss.js` implements `importProduct` as an immediate `state.products.push(product)` plus category mutation. This violates the established queue-before-mutation invariant.
+- If a later queue write rejects, the catch path reports “Import failed” and re-enables the button, but it does not roll back products already added to in-memory state or remove already-persisted queue entries. A subsequent click rebuilds every product with a new `uid()`, so retrying the same parsed file can create duplicate products/queue entries rather than resuming idempotently.
+- This is a confirmed medium-priority data-integrity risk isolated to the bulk CSV importer; it does not prove the normal single-product Add Product path is faulty. The parser also checks duplicate barcodes against the pre-import catalogue but does not update that set while validating rows, so duplicate barcodes within one CSV may both be marked ready.
+- No code was changed. Keep this as a separate workstream: define stable import/batch IDs, per-row durable queue semantics, partial success reporting and retry/resume behavior; add tests for queue failure at first/middle/last row, reload/retry, duplicate barcode rows and no mutation before durable queue acceptance. Preserve the single-product queue and sync invariants.
+
+### Audit disposition and remaining work
+- F1's bounded retry is implemented. F2's online identity validation is implemented, but persistent invalidation after a confirmed owner mismatch/missing remains open and has an executable helper-level reproduction. No application-code change was made.
+- The audit used read-only GitHub/Vercel/Supabase inspection. No production data, migration, Supabase setting, application code, or deployment was changed.
+- The repository currently has open PRs #11, #10, #4, #2 and #1. Branch comparison shows #11 and #10 are 45 commits behind main; #4 is 290 commits behind; #2 and #1 are 292 commits behind. None is merge-ready without an independent rebase and full review. PR #22 and PR #23 are merged.
+- Remaining documented risks/decisions: Supabase Auth leaked-password protection is disabled; admin API lacks a durable server-side rate limiter; GraphQL schema visibility warnings need review; pricing/activation-duration messaging requires owner decisions; bulk CSV import needs a separate idempotency/partial-failure review. Do not silently change security settings, pricing, entitlements or activation duration.
+- App-wide modal/form/panel/navigation transition consistency remains a deferred UX project, not part of this storefront audit.
