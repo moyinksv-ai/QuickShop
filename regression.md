@@ -1201,6 +1201,14 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Offline limitation is intentional and must remain explicit: when `navigator.onLine === false`, current code retains the previously cached snapshot because the browser cannot verify current server ownership. If a slug was reassigned after the snapshot was cached, that offline device may temporarily display the former vendor's cached catalogue. Once online, identity validation prevents the old snapshot from being accepted. This is the existing offline snapshot trade-off, not proof of current slug ownership; do not change it without an explicit product decision.
 - Test limitation: current tests exercise helpers/classification and startup ordering, not a full end-to-end browser simulation of a real slug rename followed by reuse by another vendor.
 
+### Security and schema-warning classification — read-only check on 2026-12-08
+- Supabase live security checks confirm leaked-password protection is disabled. This is a real password-hardening gap; no Auth setting was changed.
+- `api/admin.js` currently delays invalid-token responses by approximately 600 ms, but has no durable server-side rate limiter. Treat this as a real abuse-resistance gap, not as a complete brute-force control.
+- Live Supabase checks report GraphQL schema visibility warnings for 26 anon-visible and 28 authenticated-visible public-schema objects, plus 2 anon-executable and 25 authenticated-executable SECURITY DEFINER functions. These counts are not, by themselves, proof that protected rows are readable or that the functions are exploitable.
+- Read-only RLS inspection shows owner-scoped SELECT policies for `audit_logs` and `notes`, `user_id = auth.uid()` policies for `payout_requests`, and a public products policy constrained to positive stock and active/eligible vendors. The two anon SECURITY DEFINER functions identified are `get_vendor_phone` (intentional public WhatsApp contact lookup) and `resolve_referral_code` (public referral resolution). Review grants, column exposure and each function's authorization body individually; do not mass-revoke access and break public catalogue/referral flows.
+- The `pg_trgm` extension-in-public warning is a lower-priority schema hygiene item, not a confirmed customer-data incident.
+- Pricing/activation-duration inconsistencies remain owner decisions. Do not change amounts, billing periods, entitlements or copy based on inference.
+
 ### Bulk CSV import — confirmed queue-order and partial-failure risk
 - Source review of `inventory.js` confirms the CSV import loop calls `app().importProduct(product, row.category)` before awaiting `window.qsdb.addPendingChange({ type: 'addProduct', item: product })`.
 - `appss.js` implements `importProduct` as an immediate `state.products.push(product)` plus category mutation. This violates the established queue-before-mutation invariant.
