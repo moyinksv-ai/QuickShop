@@ -1402,6 +1402,18 @@
     return CATALOG_CACHE_PREFIX + encodeURIComponent(String(input || '').slice(0, 160));
   }
 
+  // A confirmed missing/mismatched slug disproves the cached vendor identity.
+  // Do not apply this to lookup failures: the snapshot remains useful offline.
+  function invalidateCatalogCacheForSlugOwner(input, ownerState) {
+    if (ownerState !== 'missing' && ownerState !== 'mismatch') return false;
+    try {
+      localStorage.removeItem(catalogCacheKey(input));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function readCatalogCache(input) {
     try {
       var raw = localStorage.getItem(catalogCacheKey(input));
@@ -3142,7 +3154,12 @@
         var _slugProfileLookup = await fetchCatalogSlugProfile(client, STORE_ID, 5000);
         if (seq !== _navSeq) return;
         var _slugOwnerState = classifyCachedCatalogSlugOwner(_cachedCatalog.storeId, _slugProfileLookup);
+        // Only a positive identity result can permanently invalidate this
+        // slug-keyed snapshot. Network/timeout failures discard it for this
+        // online load, but preserve it for a later genuinely offline visit.
+        invalidateCatalogCacheForSlugOwner(_catalogCacheInput, _slugOwnerState);
         if (_slugOwnerState === 'missing') {
+          discardCachedCatalogForBootstrap();
           showError('This catalog link is invalid or has expired. Please ask the seller for a new link.');
           return;
         }
