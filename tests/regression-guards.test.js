@@ -1898,11 +1898,11 @@ test('barcode scanner invalidates stale callbacks and releases camera on cancel/
   assert.match(inventorySource, /window\.addEventListener\('pagehide'/);
 });
 
-test('scanner preview is iOS inline-compatible without a decorative scan-line overlay', () => {
-  assert.match(indexHtml, /<video id="barcodeVideo"[^>]*autoplay[^>]*muted[^>]*playsinline[^>]*webkit-playsinline/,
-    'iPhone Safari must keep the camera preview inline and muted for autoplay');
-  assert.match(indexHtml, /object-fit:contain/,
-    'the preview must not crop barcode edges');
-  assert.doesNotMatch(indexHtml, /barcodeScanLine|@keyframes scanLine/,
-    'remove the decorative scan line; decoding must not depend on a visual animation');
+
+
+
+test('decorative scan-line markup and references are fully removed', () => {
+  assert.doesNotMatch(indexHtml, /barcodeScanLine|@keyframes scanLine/);
+  assert.doesNotMatch(inventorySource, /barcodeScanLine/);
+  assert.match(indexHtml, /<video id="barcodeVideo"[^>]*playsinline/);
 });

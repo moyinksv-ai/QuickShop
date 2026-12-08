@@ -119,7 +119,6 @@
     const barcodeScannerModal = $('barcodeScannerModal');
     const barcodeResult       = $('barcodeResult');
     const barcodeUseBtn       = $('barcodeUseBtn');
-    if (barcodeScanLine)      barcodeScanLine.style.display     = 'none';
     if (barcodeScannerModal)  barcodeScannerModal.style.display = 'none';
     if (barcodeResult)        barcodeResult.style.display       = 'none';
     if (barcodeUseBtn)        barcodeUseBtn.style.display       = 'none';
@@ -242,7 +241,6 @@
 
       const barcodeResult = $('barcodeResult');
       const barcodeUseBtn = $('barcodeUseBtn');
-      const barcodeScanLine = $('barcodeScanLine');
       if (barcodeResult) barcodeResult.style.display = 'none';
       if (barcodeUseBtn) barcodeUseBtn.style.display = 'none';
 
