@@ -12,6 +12,25 @@ const end = source.indexOf('async function fetchCatalogProductMeta(', start);
 assert.ok(start >= 0 && end > start, 'slug owner lookup helpers must remain extractable');
 const helperSource = source.slice(start, end);
 
+const cacheStart = source.indexOf('var CATALOG_CACHE_PREFIX');
+const cacheEnd = source.indexOf('function catalogProductSelect', cacheStart);
+assert.ok(cacheStart >= 0 && cacheEnd > cacheStart, 'storefront cache helpers must remain extractable');
+const cacheSource = source.slice(cacheStart, cacheEnd);
+
+function makeCacheHarness() {
+  const store = new Map();
+  const context = {
+    localStorage: {
+      getItem(key) { return store.has(key) ? store.get(key) : null; },
+      setItem(key, value) { store.set(key, value); },
+      removeItem(key) { store.delete(key); }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(cacheSource, context, { filename: 'storefront-slug-cache-storage-harness.js' });
+  return { context, store };
+}
+
 function makeHarness(result) {
   const calls = [];
   const context = {
@@ -79,4 +98,67 @@ test('slug cache identity guard runs before cached store identity and products a
   assert.match(source.slice(guard, cachedStoreUse), /navigator\.onLine !== false/);
   assert.match(source.slice(guard, cachedStoreUse), /_cachedCatalog\.isStale = false/);
   assert.doesNotMatch(source.slice(guard, cachedStoreUse), /fetchCatalogProfile\(client, storeId\)/);
+});
+
+
+test('confirmed slug mismatch and missing owner remove only the requested persistent slug cache', () => {
+  for (const state of ['mismatch', 'missing']) {
+    const h = makeCacheHarness();
+    const key = h.context.catalogCacheKey('old-store-name');
+    const unrelatedKey = h.context.catalogCacheKey('another-store');
+    h.context.localStorage.setItem(key, JSON.stringify({ version: 1, savedAt: Date.now(), storeId: 'vendor-a', products: [], meta: [] }));
+    h.context.localStorage.setItem(unrelatedKey, 'unrelated');
+
+    assert.equal(h.context.invalidateCatalogCacheForSlugOwner('old-store-name', state), true);
+    assert.equal(h.context.localStorage.getItem(key), null, state + ' must invalidate the old vendor snapshot');
+    assert.equal(h.context.localStorage.getItem(unrelatedKey), 'unrelated', 'other storefront caches must remain untouched');
+  }
+});
+
+test('matching and unavailable slug lookups preserve the persistent cache', () => {
+  for (const state of ['match', 'unavailable']) {
+    const h = makeCacheHarness();
+    const key = h.context.catalogCacheKey('old-store-name');
+    const snapshot = JSON.stringify({ version: 1, savedAt: Date.now(), storeId: 'vendor-a', products: [], meta: [] });
+    h.context.localStorage.setItem(key, snapshot);
+
+    assert.equal(h.context.invalidateCatalogCacheForSlugOwner('old-store-name', state), false);
+    assert.equal(h.context.localStorage.getItem(key), snapshot, state + ' must not destroy the offline snapshot');
+  }
+});
+
+test('a failed bootstrap after confirmed slug mismatch cannot revive the old snapshot offline', () => {
+  const h = makeCacheHarness();
+  const key = h.context.catalogCacheKey('reassigned-store-name');
+  h.context.localStorage.setItem(key, JSON.stringify({
+    version: 1,
+    savedAt: Date.now(),
+    profileCheckedAt: Date.now(),
+    storeId: 'vendor-a',
+    profile: { id: 'vendor-a' },
+    products: [{ id: 'vendor-a-product' }],
+    meta: [{ id: 'vendor-a-product' }]
+  }));
+
+  // Online identity lookup positively identifies a different owner. The
+  // authoritative bootstrap may then fail; a later offline read must be empty.
+  assert.equal(h.context.invalidateCatalogCacheForSlugOwner('reassigned-store-name', 'mismatch'), true);
+  const laterOfflineCache = h.context.readCatalogCache('reassigned-store-name');
+  assert.equal(laterOfflineCache, null);
+});
+
+test('page-entry slug guard applies persistent invalidation only after a confirmed owner classification', () => {
+  const guard = source.indexOf('if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID) && navigator.onLine !== false)');
+  const end = source.indexOf('if (_cachedCatalog) {', guard);
+  const guardSource = source.slice(guard, end);
+  const classify = guardSource.indexOf('classifyCachedCatalogSlugOwner(');
+  const invalidate = guardSource.indexOf('invalidateCatalogCacheForSlugOwner(_catalogCacheInput, _slugOwnerState)');
+  const missing = guardSource.indexOf("_slugOwnerState === 'missing'");
+  assert.ok(guard >= 0 && end > guard);
+  assert.ok(classify >= 0 && invalidate > classify && missing > invalidate,
+    'owner classification must precede the selective persistent invalidation');
+  assert.match(guardSource, /_slugOwnerState === 'mismatch' \|\| _slugOwnerState === 'unavailable'/);
+  assert.match(guardSource, /catch \(_\) \{[\s\S]*?discardCachedCatalogForBootstrap\(\);/);
+  assert.doesNotMatch(guardSource.slice(guardSource.indexOf('} catch (_) {')), /invalidateCatalogCacheForSlugOwner/,
+    'lookup exceptions/timeouts must preserve the persistent offline snapshot');
 });
