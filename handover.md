@@ -48,7 +48,7 @@
 2. Review the admin API's lack of a durable server-side rate limiter. The existing invalid-token delay is not a durable rate limit. Design and verify a server-side control before changing production.
 3. Review existing GraphQL schema visibility warnings against actual exposed API requirements; do not broadly revoke schema access without checking application dependencies.
 4. Resolve documented pricing-message and activation-duration inconsistencies only with explicit owner decisions. Do not alter pricing, entitlements, or activation periods by inference.
-5. Review bulk CSV import separately for idempotency, retries, partial failures and duplicate submissions. Do not reuse the single-product queue assumptions without a batch design.
+5. **Bulk CSV import has a confirmed queue-order / partial-failure defect** (inventory.js CSV import handler): it calls `app().importProduct` before awaiting `qsdb.addPendingChange`. The mutation helper immediately pushes into in-memory state. If queue persistence fails partway through, earlier products remain mutated/queued, later rows are not processed, and the catch path re-enables Import without rolling back or resuming safely. A retry generates fresh IDs per row, so duplicate products/queue entries are possible. Treat this as a separate medium-priority data-integrity fix; first design stable per-row idempotency and explicit partial-result/retry semantics, then add executable tests. No code change was made in this audit.
 6. Keep the app-wide modal/form/panel/navigation transition system deferred. First maintain stability; later propose a focused UX audit with evidence and small changes.
 
 ### Open pull requests and stale branches — 2026-12-08
