@@ -4,7 +4,7 @@
 
 - Current main: 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2 (PR #25 squash merge).
 - PR #25 corrected persistent storefront slug-cache invalidation after a confirmed owner mismatch/missing result. Owner confirmed Android preview acceptance; Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for the exact merge SHA.
-- Current active work is CSV bulk-import reliability on fix/csv-import-durable-queue-2026-12-08, based on that main SHA. Latest application-code head 72aa6c79c5654d821e5b786c1ac7e27cd8ac27cd: 205/205 tests passed, 0 failed; undefined-identifier lint passed (Actions run #1211); Vercel preview dpl_6pCH18yc22cwvrXTjtQ28hCKynYB is READY. Physical Android acceptance for this CSV change remains pending.
+- Current active work is CSV bulk-import reliability on fix/csv-import-durable-queue-2026-12-08, based on that main SHA. Latest application-code head 19e23f7d5201e51d9de12aa20e016db7e8ad920b: 205/205 tests passed, 0 failed; undefined-identifier lint passed (Actions run #1211); Vercel preview dpl_6pCH18yc22cwvrXTjtQ28hCKynYB is READY. Physical Android acceptance for this CSV change remains pending.
 - No. 2 is not merged or deployed. Do not treat preview readiness or CI as owner device acceptance.
 
 ## Historical release decision — 2026-10-28
@@ -1187,7 +1187,7 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 
 ### Verification and limits
 
-- Branch: fix/csv-import-durable-queue-2026-12-08; base main SHA 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head 72aa6c79c5654d821e5b786c1ac7e27cd8ac27cd.
+- Branch: fix/csv-import-durable-queue-2026-12-08; base main SHA 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head 19e23f7d5201e51d9de12aa20e016db7e8ad920b.
 - Added tests for queue-before-apply, queue rejection, malformed queue result, post-commit apply failure, account changes before/after commit, existing/same-file barcode duplicates, malformed/non-finite/negative/fractional numeric values, atomic IndexedDB transaction success/abort/synchronous request failure, one-sync scheduling, stable-snapshot barrier, and service-worker app-shell/cache boundaries.
 - GitHub Actions run #1211: 205/205 tests passed, 0 failed; no-undef lint passed. Vercel preview deployment dpl_6pCH18yc22cwvrXTjtQ28hCKynYB is READY for the exact code SHA.
 - No SQL, migration, schema, production data, vendor data, or Supabase configuration changed. The queue uses the existing IndexedDB object store (DB_VERSION 2).
