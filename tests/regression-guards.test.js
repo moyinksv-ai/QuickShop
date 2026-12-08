@@ -1901,6 +1901,6 @@ test('scanner preview is iOS inline-compatible and the scan guide traverses the 
     'iPhone Safari must keep the camera preview inline and muted for autoplay');
   assert.match(indexHtml, /object-fit:contain/,
     'the preview must not crop barcode edges');
-  assert.match(indexHtml, /@keyframes scanLine[\\s\\S]*?top:\\s*calc\\(100% - 4px\\)/, /@keyframes scanLine\s*\{[^}]*top:\s*calc\(100% - 4px\)/s,
+  assert.match(indexHtml, /@keyframes scanLine[\s\S]*?top:\s*calc\(100% - 4px\)/,
     'the scan guide must move through the preview instead of staying at the top');
 });
