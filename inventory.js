@@ -569,13 +569,24 @@
     return queuedActionId;
   }
 
-  async function queueProductBatchMutationBeforeApply(products, applyMutation) {
+  async function queueProductBatchMutationBeforeApply(products, applyMutation, expectedOwnerId) {
     if (!Array.isArray(products) || !products.length) return [];
+    const ownerBeforeQueue = user();
+    const ownerId = ownerBeforeQueue && ownerBeforeQueue.id ? String(ownerBeforeQueue.id) : null;
+    if (!ownerId || !expectedOwnerId || ownerId !== String(expectedOwnerId)) {
+      throw new Error('The signed-in account changed. Select the CSV file again before importing.');
+    }
     if (!window.qsdb || typeof window.qsdb.addPendingChanges !== 'function') {
       throw new Error('Bulk import queue is not ready.');
     }
     const actions = products.map(product => ({ type: 'addProduct', item: product }));
     const queuedActionIds = await window.qsdb.addPendingChanges(actions);
+    const ownerAfterQueue = user();
+    if (!ownerAfterQueue || String(ownerAfterQueue.id || '') !== ownerId) {
+      const accountChangedError = new Error('The account changed after the product batch was queued. Reload QuickShop before continuing.');
+      accountChangedError.queueCommitted = true;
+      throw accountChangedError;
+    }
     if (!Array.isArray(queuedActionIds) || queuedActionIds.length !== products.length ||
         queuedActionIds.some(id => id == null)) {
       throw new Error('The complete product batch was not persisted to the offline sync queue.');
@@ -1438,9 +1449,13 @@
 
     let parsedRows = [];
     let preparedProducts = [];
+    let preparedProductsOwnerId = null;
 
     function handleFile(file) {
       if (!file) return;
+      const fileOwner = user();
+      const fileOwnerId = fileOwner && fileOwner.id ? String(fileOwner.id) : null;
+      fileInput.value = ''; // allow the same CSV to be selected again after a safe pre-queue failure
       const validMime = ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel'];
       if (!validMime.includes(file.type) && !file.name.toLowerCase().endsWith('.csv')) {
         toast('Please choose a CSV file.', 'error'); return;
@@ -1449,6 +1464,7 @@
       reader.onload = (e) => {
         parsedRows = [];
         preparedProducts = [];
+        preparedProductsOwnerId = fileOwnerId;
         previewWrap.innerHTML = '';
         previewWrap.style.display = 'none';
         importBtn.style.display = 'none';
@@ -1510,6 +1526,12 @@
 
     importBtn.addEventListener('click', async function () {
       if (!preparedProducts.length || importBtn.disabled) return;
+      const activeUser = user();
+      const activeOwnerId = activeUser && activeUser.id ? String(activeUser.id) : null;
+      if (!preparedProductsOwnerId || activeOwnerId !== preparedProductsOwnerId) {
+        toast('Your signed-in account changed after this CSV was selected. Select the file again before importing.', 'error');
+        return;
+      }
       const batchProducts = preparedProducts.slice();
       importBtn.disabled = true;
       importBtn.textContent = '⏳ Importing…';
@@ -1517,7 +1539,7 @@
       try {
         await queueProductBatchMutationBeforeApply(batchProducts, function () {
           batchProducts.forEach(product => app().importProduct(product, product.category));
-        });
+        }, preparedProductsOwnerId);
         queueCommitted = true;
         addActivityLog('Import', 'CSV bulk imported ' + batchProducts.length + ' products');
         await saveState();
@@ -1531,6 +1553,8 @@
         errlog('CSV import failed', e);
         if (queueCommitted || (e && e.queueCommitted)) {
           importBtn.disabled = true;
+          fileInput.disabled = true;
+          dropZone.style.pointerEvents = 'none';
           importBtn.textContent = 'Import queued — reload';
           toast('The products are already in the offline sync queue. Do not retry this file; reload QuickShop to refresh inventory.', 'warning');
           return;
