@@ -1,13 +1,66 @@
 # QuickShop Engineering Handover
-**Updated:** 2026-12-05  
-**Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** none. PR #21 boot/navigation reliability is merged to `main` at `d4a17987599aaa6b7c982ad04384a1f60188affe`. PR #22 storefront reconciliation/slug identity/CDN fallback is being reconciled onto that updated `main`; do not merge until its refreshed CI and preview checks pass.  
-**Production code deployed:** commit `40df1a3e25d2788cf19ec5d3cabf0565da711102`; documentation-only follow-up commits are on main after this release. Vercel production deployment `dpl_CGukrDqp9tNA53Ga8UFkUza4sVY5` is READY for this exact SHA.  
-**Release rule:** PR #20 merge and production release were explicitly approved by the owner. All future merges/deployments, schema changes, and destructive data operations still require explicit user approval.
+**Updated:** 2026-12-08
+**Repository:** `moyinksv-ai/QuickShop`
+**Verified current `main`:** `65fe9080b17b8fa89cdb973ecec1f7c719a4bb49` (PR #23 merge commit).
+**Production deployment:** `dpl_6j3y8hLFDsmuJJrmHSHBgPKWYhwR`, state `READY`, production target, exact Git source SHA matches current `main`; aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`.
+**Current documentation-only branch:** `docs/reconcile-pr23-storefront-audit-2026-12-08`, created from the verified main SHA above. No application code, migration, production data, or deployment changes are part of this branch.
+**Latest storefront follow-up:** PR #22 merged at `a91a4cb04000e5dae37ab9346bfb9baec0195271`. Its F1 bounded Realtime retry and F2 slug-cache owner validation are present on current `main`; they are not open implementation tasks.
+**Latest release:** PR #23, “Restore first-time vendor onboarding and Add Product usability”, merged 2026-12-06. The owner confirmed the Android auth test passed. This is not a claim that every end-to-end customer/vendor scenario was physically tested.
 
-> This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
+> Reconcile this current status against live GitHub, Vercel and Supabase state before future changes. Historical notes below remain useful as incident history, but older “active”, “pending”, or “not applied” statements are superseded by later dated verification entries where explicitly stated.
 
----
+## 0. Current verified status and immediate priorities — 2026-12-08
+
+### Release baseline — PR #23 (do not reopen)
+- PR #23: https://github.com/moyinksv-ai/QuickShop/pull/23
+- Merge commit: `65fe9080b17b8fa89cdb973ecec1f7c719a4bb49`; current `main` points to this exact SHA.
+- Production deployment: `dpl_6j3y8hLFDsmuJJrmHSHBgPKWYhwR`, `READY`, production target, Git source SHA exactly matches the merge commit.
+- GitHub Actions regression workflow run `47684111800` (run #1169) completed successfully on the merge SHA: **185/185 tests passed**, 0 failed; the CI JavaScript `no-undef` ESLint step completed successfully.
+- The production Vercel deployment reached READY, so the configured Vercel build/deploy completed. No separate local build was run in this audit; the build script requires Vercel Supabase environment variables.
+- Owner-reported Android acceptance: the post-merge auth test passed. Do not expand that into an assertion that the full public-to-first-vendor journey or all storefront race cases were physically tested.
+- PR #23 includes email-confirmation onboarding/profile hydration, signed-out auth persistence, marketplace/storefront first-paint corrections, Add Product Cost & stock visibility and scrolling/focus corrections, bounded cloud sync/offline queue protections, public catalogue entitlement enforcement, and marketplace-only image eligibility.
+- Production migration `20261206183000_marketplace_require_product_images.sql` was applied. Live counts recorded after migration: 356 marketplace offers; 0 image-less marketplace offers; 352 canonical marketplace products; 225 category memberships; 0 image-less category memberships; 364 in-stock storefront products, including 1 without an image.
+- Eligibility invariant: marketplace requires stock AND at least one non-empty image URL; storefront requires stock only. Never add the image requirement to storefront queries or alter the established egress/freshness architecture to implement it.
+- Do not rerun the migration, recreate its functions/views, or modify the above production state without new evidence and explicit owner approval.
+
+### Storefront follow-up audit — F1 and F2
+**F1 — Realtime interruption:** already implemented by PR #22 and present on current main.
+- `refreshCatalogIncrementally` checks the Realtime revision after metadata and changed-row retrieval.
+- `refreshCatalogIncrementallyWithRetry` retries only an explicit `interrupted` result, exactly once, after 180 ms, rebuilding its baseline from current `allProducts`.
+- The page-entry caller uses the retry wrapper. The Realtime handler increments the revision before applying the event to in-memory products.
+- Executable harness tests cover metadata interruption then success, changed-row interruption racing a deletion without stale-row resurrection, and repeated interruption stopping after one retry.
+- Evidence: `catalog.js`, `tests/storefront-cache-harness.test.js`, CI run `47684111800` (185/185).
+- Limitation: these are executable function/harness tests plus call-site guards, not a full browser/physical-device reproduction of every timing interleaving. Do not claim broader proof than the tests provide.
+
+**F2 — slug cache ownership:** already implemented by PR #22 and present on current main.
+- Live Supabase schema confirms `profiles.slug` is nullable and protected by unique index `profiles_slug_key`; released slugs can be reused.
+- The account editor clears the slug on business-name change; the share flow creates a slug when needed and checks collisions.
+- Before using a slug-keyed cache online, storefront code performs a bounded (5-second) lookup against `public_catalog_profiles`, filtered by the requested slug, and compares the returned canonical owner ID with the cached store ID.
+- Match accepts the cache and refreshes the public profile/entitlement fields. Missing owner rejects the old link. Mismatch or unavailable lookup discards the old cache and follows authoritative resolution; an online identity failure does not expose the unverified cached catalogue.
+- Executable tests cover the selected public profile query, timeout/abort, match/mismatch/missing/unavailable classification and validation-before-cache-use ordering.
+- Limitation / accepted offline trade-off: when offline, the client cannot prove current slug ownership and retains the previously cached snapshot. A cached old link can therefore display its former vendor snapshot offline after a later slug reassignment. Online validation prevents this stale identity from being used once connectivity is available. Preserve this documented offline snapshot behavior unless the owner explicitly changes the product decision.
+- Evidence: `catalog.js`, `tests/storefront-slug-cache.test.js`, live schema/view inspection, and CI run `47684111800`.
+
+**Audit conclusion:** F1 and F2 are implemented on current main. No production-code change is proposed from this read-only audit. Do not create another retry, duplicate slug lookup, or query/schema change without a new reproducible failure.
+
+### Remaining priorities (do not silently change owner decisions)
+1. Review Supabase Auth leaked-password protection, currently disabled. This is a dashboard security setting; no change was made.
+2. Review the admin API's lack of a durable server-side rate limiter. The existing invalid-token delay is not a durable rate limit. Design and verify a server-side control before changing production.
+3. Review existing GraphQL schema visibility warnings against actual exposed API requirements; do not broadly revoke schema access without checking application dependencies.
+4. Resolve documented pricing-message and activation-duration inconsistencies only with explicit owner decisions. Do not alter pricing, entitlements, or activation periods by inference.
+5. Review bulk CSV import separately for idempotency, retries, partial failures and duplicate submissions. Do not reuse the single-product queue assumptions without a batch design.
+6. Keep the app-wide modal/form/panel/navigation transition system deferred. First maintain stability; later propose a focused UX audit with evidence and small changes.
+
+### Open pull requests and stale branches — 2026-12-08
+- Open PRs observed: #11 marketplace refresh coalescing, #10 immutable public image cache lifetime, #4 referral short links, #2 referral attribution through verification, and #1 inventory image loading.
+- These are not part of the PR #23 release. Branch comparisons against current main show #11 and #10 are 45 commits behind; #4 is 290 commits behind; #2 and #1 are 292 commits behind. Treat them as stale/diverged candidates, not merge-ready work. Rebase/review each independently before considering any of them.
+- PR #22 is merged; PR #23 is merged. Do not carry either forward as open work.
+- Other historical branches remain in the repository. Their existence does not establish active work or authorize merging them.
+
+### Audit safety boundary
+- This audit made read-only GitHub and Supabase schema queries and inspected Vercel deployment metadata.
+- No application code, SQL, migration, production data, Supabase setting, Vercel setting, branch protection, merge, or deployment was changed.
+- Continue to preserve Supabase egress protections, incremental marketplace freshness, storefront cache correctness, stable marketplace ordering, Realtime revision barriers, offline IndexedDB behavior, queue-before-mutation, idempotent product changes, server-authoritative stock validation, Add Product lifecycle, email verification/profile hydration, auth persistence, public vendor entitlement enforcement, marketplace image eligibility and stock-only storefront eligibility.
 
 ## Add Product draft lifecycle hotfix — 2026-11-07
 
@@ -25,17 +78,6 @@
 - Device-local recovery note: already-created phantom drafts may remain in a vendor's localStorage. The new meaningful-content validation prevents cost/quantity-only records from prompting; do not bulk-delete vendor storage or touch server data.
 - Rollback: revert the hotfix commit; no database rollback required.
 
-## 0. Immediate priorities (in order)
-
-1. **Claude review completed; findings require correction, no rollback.** Claude reviewed code commit `40df1a3` and reports current main `7a619f2` differs only in documentation (`CLAUDE_REVIEW_PR20.md`, `handover.md`, `regression.md`). Claude reports 123/123 Node tests passed on Node 22, no-undef lint clean, both CSP hashes verified, and 19 executable probes passed. Deployment identity was not independently verifiable in Claude's environment; our separate Vercel lookup previously reported READY and exact merge SHA. Read the dated Claude findings in `regression.md` before coding. Use CLAUDE_REVIEW_PR20.md as the handoff brief. The Vercel AI Gateway attempt was blocked with HTTP 403 because no AI Gateway credit card is configured; no Claude review has been completed or received. Review deployed main at exact commit 40df1a3e25d2788cf19ec5d3cabf0565da711102, not the old PR branch or preview. Verify production source contains all PR #20 fixes, inspect the actual diff and tests, and independently reason about marketplace ordering, storefront freshness/cache expiry, entitlement revalidation, empty-store first insertion, missing fingerprints, Realtime race protection, memo timing, image loading, CSP hash, and offline image reuse. Ask Claude to identify concrete bugs, missing cases, or evidence gaps; do not ask it merely to approve. Record Claude's exact reviewed SHA, findings, severity, evidence, and disposition in both handover and regression docs. Claude review has not yet been performed or received.
-2. **Next follow-up candidates — F1 and F2 from Claude.** F1 (Medium): a Realtime event during `refreshCatalogIncrementally` can bump the revision, cause `interrupted`, and the page-entry caller ignores the result; no immediate retry occurs, so a new product can remain hidden until a later visit. Investigate a bounded retry (one or two attempts) with backoff and a regression test; preserve the revision barrier and prevent retry loops. F2 (Low–Medium): slug-keyed storefront cache/profile validation appears to fetch by cached store ID rather than revalidate the requested slug. Investigate slug rename/reassignment semantics and whether a slug can ever be reused. If supported, revalidate requested slug against canonical store ID and invalidate cache on mismatch. Do not implement a query change until schema/RPC behavior and slug uniqueness/reuse rules are verified. Both require reproduction, focused tests and a preview; owner approval is required before merge/deploy.
-2. **PR #20 merged and production deployment verified.** PR #20 was explicitly approved by the owner after Android preview acceptance and merged via squash. Merge commit: 40df1a3e25d2788cf19ec5d3cabf0565da711102. Vercel production deployment: dpl_CGukrDqp9tNA53Ga8UFkUza4sVY5, state READY, exact Git source SHA matches merge commit, production aliases include quickshopper.vercel.app. GitHub push workflow run #958 (47304458772) passed on the merge commit. This confirms deployment readiness and commit identity, not a fresh production-device smoke test.
-3. **Owner preview acceptance.** The owner reports completing Android testing of the latest PR #20 preview and that it worked as expected. Record this as owner-reported acceptance; do not overstate it as a detailed pass for every individual scenario because no per-case results were supplied. Earlier exact-head PR CI run #957 (47298354472) passed. The PR #20 code head was ac327ced883f797b0e47b14edb2b29a37e733a07; merge commit is the squash result above.
-4. **PR #20 fixes now in production:** stable persisted marketplace first-page order and deferred memo seeding; first-four-only eager storefront primary images (all secondary and later primary images lazy); 30-day storefront snapshot retention with independent 30-minute profile/entitlement revalidation; no cache-age renewal on render alone; online authoritative full-RPC fallback if stale profile validation fails; offline snapshot fallback; empty-store first-product bootstrap; cached non-empty catalogue with empty fingerprints compares against cached rows; missing cached timestamps force changed-ID fetch; Realtime revision barrier prevents stale in-flight fetch resurrection; exact CSP hash update. Full details and invariants are recorded in the dated PR #20 entries in regression.md.
-5. **Scope/safety.** PR #20 did not change Supabase schema/RPC/RLS, vendor data, IndexedDB, Storage objects, service-worker code/cache namespaces, or sale/restock queue behavior. Do not broaden this release into SW/cache namespace changes or database changes without new evidence and approval. Existing offline image support is cache-first for images already fetched; never pre-cache the whole catalogue.
-6. **After Claude review.** If no actionable findings, record the review as clean and proceed to the next evidence-backed engineering priority. If findings exist, reproduce against deployed main, create one focused branch, add regression coverage, test preview, and obtain approval before any further production change. Do not silently amend production or treat Claude's opinion as a substitute for tests.
-
-Re-fetch current main, deployment metadata and CI before acting. Preserve vendor data and all existing release boundaries.
 ## 1. Product, workflow and non-negotiable engineering rules
 
 QuickShop is an active vendor/buyer marketplace PWA built with GitHub, Vercel previews and Supabase. The user is building it as a serious income-generating product. They prefer a professional, modern, restrained product experience—not a wholesale redesign when asking for operational improvements.
