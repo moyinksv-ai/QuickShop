@@ -406,8 +406,6 @@
 
     // Persist a related set of mutations in one IndexedDB transaction. CSV imports
     // use this so a storage failure cannot leave a half-queued batch to be retried.
-    // Persist a related set of mutations in one IndexedDB transaction. CSV imports
-    // use this so a storage failure cannot leave a half-queued batch to be retried.
     addPendingChanges: async function (actions) {
       if (!Array.isArray(actions) || actions.length === 0) return [];
       var ownerId = getQueueOwnerId();
