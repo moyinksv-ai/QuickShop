@@ -12,7 +12,7 @@
 
 ## Diagnostic follow-up — 2026-12-09
 
-- Application-code commit: `83655a83ad06baef519242778283428c89a68a45` on the existing PR #27 branch.
+- Application-code commit: `7661f8e0516e86c4d236f33717a30f5af57944bd` on the existing PR #27 branch.
 - The continuous-decode callback now consumes both ZXing callback arguments. NotFound, Checksum and Format errors remain normal retry conditions; unexpected exceptions are logged/reported and stop the scanner so the user is not left with a silently dead preview.
 - Added a 10-second watchdog around ZXing 0.21.3's wait for the video `playing` event. A timeout resets ZXing and releases the camera stream.
 - `?scannerdebug=1` enables an in-modal diagnostic panel: actual track settings, exposed focus modes, video dimensions, average/max ZXing decode-call time, native BarcodeDetector availability and (where supported) same-video native detection probes. Native results are diagnostic only and never enter the sale or inventory workflow.
