@@ -1,3 +1,25 @@
+## Barcode scanner reliability — 2026-12-08
+
+- Work is isolated on `fix/cross-platform-barcode-scanner-2026-12-08`, based on verified `main` SHA `6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2`. It is separate from the open CSV importer PR #26; do not merge or rebase the importer into this workstream.
+- Initial scanner audit confirmed duplicate camera acquisition: app code called `getUserMedia()` and then ZXing `decodeFromVideoDevice()`, which acquires its own stream. ZXing startup was not awaited, so async camera failures bypassed the surrounding catch. The scan-line animation moved only a few pixels at the top of the preview.
+- The repair acquires exactly one `getUserMedia()` stream with ideal rear-camera and 1920×1080 settings (retrying with fewer constraints only when the browser reports overconstraint), then passes that same stream to ZXing `decodeFromStream()` and awaits decoder startup. This avoids ZXing opening a second stream, permits optional continuous-autofocus hints only when the browser advertises support, rejects stale callbacks by scanner session, and releases the stream on cancel, background, or pagehide.
+- iPhone/Safari compatibility: video is muted/autoplay/playsinline (including the legacy WebKit attribute), uses `object-fit: contain` so the preview does not crop barcode edges, and camera constraints are `ideal` rather than mandatory. No torch API is assumed; continuous focus is attempted only when the browser explicitly exposes that capability, and support varies by iOS/Safari and camera hardware.
+- Existing workflow is intentionally preserved: form scan fills the barcode field; smart scan finds a vendor's local product and opens the existing Sell/Restock modal; unknown codes open Add Product with the barcode prefilled. No stock/sales/queue/RPC/schema/Supabase/service-worker changes are intended.
+- Current implementation commits include `f24c50e64c755a3e9e83eba450c220cb790dca90`, `3dea91c571e6a92afb4acfa1bd2e4ca3d25f4f55`, and `918dc6c7bceba2ad7b6018b569f0590badd17a9a` (single-stream cancellation race fix). Latest branch head must be re-fetched before any further work.
+- Automated checks and physical Android/iPhone QA are pending at this handover update. Do not merge or deploy production until exact-head CI, preview inspection, and device tests pass and the owner explicitly approves.
+- Android test target: Infinix SMART 9 HD / X6532C. iPhone target: physical iPhone using current Safari (and PWA standalone if that is how the vendor app is installed). Test rear camera permission grant/deny, existing product lookup, unknown barcode → Add Product, sale and restock confirmation, close/cancel, app/tab background and return, near/medium/far barcodes, and small labels in bright and ordinary indoor light. Verify camera indicator turns off after cancel/background.
+- Limits: requesting 1920×1080 as an ideal constraint does not guarantee the sensor/browser will supply it; autofocus and minimum focus distance remain hardware/browser controlled. If small/far codes still fail after this repair, record actual camera resolution, distance, lighting, and barcode type before changing focus logic or adding a different decoder.
+
+## Diagnostic follow-up — 2026-12-09
+
+- Application-code commit: `7661f8e0516e86c4d236f33717a30f5af57944bd` on the existing PR #27 branch.
+- The continuous-decode callback now consumes both ZXing callback arguments. NotFound, Checksum and Format errors remain normal retry conditions; unexpected exceptions are logged/reported and stop the scanner so the user is not left with a silently dead preview.
+- Added a 10-second watchdog around ZXing 0.21.3's wait for the video `playing` event. A timeout resets ZXing and releases the camera stream.
+- `?scannerdebug=1` enables an in-modal diagnostic panel: actual track settings, exposed focus modes, video dimensions, average/max ZXing decode-call time, native BarcodeDetector availability and (where supported) same-video native detection probes. Native results are diagnostic only and never enter the sale or inventory workflow.
+- Added jsdom behavioural tests for normal no-read errors, unexpected decoder failure cleanup and a never-playing video timeout. Exact application commit: 194/194 tests passed; undefined-identifier lint and boot/navigation reliability workflow passed. Vercel and Netlify preview statuses were successful.
+- **Disposition:** diagnostic/recovery improvement only; scanner recognition remains unverified on physical devices. Required Android and iPhone Safari/PWA checks remain open. No sales, stock, queue, Supabase, service-worker or production changes. No merge/deploy authorized.
+
+
 # QuickShop Regression Check — 2026-10-28
 
 ## Release decision

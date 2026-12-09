@@ -1859,3 +1859,52 @@ test('WhatsApp checkout remains a direct user-gesture navigation, not a storefro
   assert.match(checkout, /window\.open\(href, '_blank', 'noopener,noreferrer'\)/);
   assert.doesNotMatch(checkout, /showError|setTimeout|classList\.add\(['"]loading/);
 });
+
+
+test('barcode scanner acquires one camera stream and passes it to ZXing', () => {
+  const start = inventorySource.indexOf('  async function startScanner(mode = \'form\') {');
+  const end = inventorySource.indexOf('  function initBarcodeScannerHandlers()', start);
+  assert.ok(start >= 0 && end > start, 'scanner startup must remain a single identifiable function');
+  const scanner = inventorySource.slice(start, end);
+  assert.match(scanner, /await navigator\.mediaDevices\.getUserMedia\(constraints\)/,
+    'camera acquisition must be awaited so async permission/start errors are handled');
+  assert.match(scanner, /const decodeStartup = reader\.decodeFromStream\(stream, barcodeVideo, callback\)/,
+    'the acquired stream must be passed to ZXing rather than opening another stream');
+  assert.match(scanner, /await Promise\.race\(\[\s*decodeStartup/,
+    'ZXing video startup must have a bounded playing-event wait');
+  assert.doesNotMatch(scanner, /decodeFromVideoDevice\(|decodeFromConstraints\(/,
+    'do not call a ZXing API that acquires a second camera stream');
+  assert.match(scanner, /facingMode:\s*\{\s*ideal:\s*'environment'\s*\}/,
+    'rear-camera preference must be ideal, not an unsupported hard requirement');
+  assert.match(scanner, /width:\s*\{\s*ideal:\s*1920\s*\}/);
+  assert.match(scanner, /height:\s*\{\s*ideal:\s*1080\s*\}/);
+  assert.match(scanner, /DecodeHintType\.TRY_HARDER/);
+  assert.match(scanner, /configureScannerFocus\(stream\)/,
+    'use continuous autofocus only when the browser advertises support');
+});
+
+test('barcode scanner invalidates stale callbacks and releases camera on cancel/background', () => {
+  const stopStart = inventorySource.indexOf('  function stopScanner() {');
+  const stopEnd = inventorySource.indexOf('  function handleScanResult', stopStart);
+  const stop = inventorySource.slice(stopStart, stopEnd);
+  assert.match(stop, /scannerSession\s*\+=\s*1/,
+    'cancel must invalidate pending camera permission and startup work');
+  assert.match(stop, /codeReader\.reset\(\)/,
+    'cancel must reset ZXing and stop the acquired media tracks');
+  assert.match(stop, /barcodeVideo\.pause\(\)/);
+  assert.match(stop, /barcodeVideo\.srcObject\s*=\s*null/);
+  assert.match(inventorySource, /session !== scannerSession/,
+    'late decoder callbacks must be ignored after cancellation');
+  assert.match(inventorySource, /document\.addEventListener\('visibilitychange'/,
+    'backgrounding the browser must release the camera on iOS and Android');
+  assert.match(inventorySource, /window\.addEventListener\('pagehide'/);
+});
+
+
+
+
+test('decorative scan-line markup and references are fully removed', () => {
+  assert.doesNotMatch(indexHtml, /barcodeScanLine|@keyframes scanLine/);
+  assert.doesNotMatch(inventorySource, /barcodeScanLine/);
+  assert.match(indexHtml, /<video id="barcodeVideo"[^>]*playsinline/);
+});
