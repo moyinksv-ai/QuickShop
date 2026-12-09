@@ -18,7 +18,7 @@ function makeScannerHarness(options = {}) {
         <button id="barcodeCancelBtn"></button>
       </div>
     </div>
-  </body></html>`, { url: 'https://quickshop.example/vendor' });
+  </body></html>`, { url: 'https://quickshop.example/vendor', runScripts: 'outside-only' });
   const { window } = dom;
   window.isSecureContext = true;
   const events = { toasts: [], errors: [], stoppedTracks: 0, resets: 0 };
