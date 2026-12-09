@@ -175,11 +175,11 @@ test('static and dynamically loaded scripts have bounded recovery paths', () => 
   assert.equal(typeof boot.fetchNavigationResponse, 'function');
 });
 
-test('navigation service worker uses bounded, tested fallback without changing cache namespace', () => {
+test('navigation service worker uses bounded fallback and a versioned app-shell cache', () => {
   assert.match(swSource, /importScripts\('boot-recovery\.js'\)/);
   assert.match(swSource, /fetchNavigationResponse\(request/);
   assert.match(swSource, /timeoutMs: 15000/);
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.13'/);
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.14'/);
 });
 
 test('reduced-motion marketplace navigation bypasses the fade delay', () => {
