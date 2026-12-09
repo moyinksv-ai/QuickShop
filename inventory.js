@@ -220,7 +220,7 @@
       panel.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 monospace;color:#b8f5cf;background:#101814;border:1px solid #315b43;border-radius:8px;padding:9px;margin:10px 0 0;max-height:150px;overflow:auto;';
       modalContent.appendChild(panel);
     }
-    panel.textContent = Array.isArray(lines) ? lines.join('\\n') : String(lines);
+    panel.textContent = Array.isArray(lines) ? lines.join('\n') : String(lines);
   }
 
   function scannerStartErrorMessage(error) {
