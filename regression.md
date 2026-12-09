@@ -10,6 +10,15 @@
 - Android test target: Infinix SMART 9 HD / X6532C. iPhone target: physical iPhone using current Safari (and PWA standalone if that is how the vendor app is installed). Test rear camera permission grant/deny, existing product lookup, unknown barcode → Add Product, sale and restock confirmation, close/cancel, app/tab background and return, near/medium/far barcodes, and small labels in bright and ordinary indoor light. Verify camera indicator turns off after cancel/background.
 - Limits: requesting 1920×1080 as an ideal constraint does not guarantee the sensor/browser will supply it; autofocus and minimum focus distance remain hardware/browser controlled. If small/far codes still fail after this repair, record actual camera resolution, distance, lighting, and barcode type before changing focus logic or adding a different decoder.
 
+## Diagnostic follow-up — 2026-12-09
+
+- Application-code commit: `83655a83ad06baef519242778283428c89a68a45` on the existing PR #27 branch.
+- The continuous-decode callback now consumes both ZXing callback arguments. NotFound, Checksum and Format errors remain normal retry conditions; unexpected exceptions are logged/reported and stop the scanner so the user is not left with a silently dead preview.
+- Added a 10-second watchdog around ZXing 0.21.3's wait for the video `playing` event. A timeout resets ZXing and releases the camera stream.
+- `?scannerdebug=1` enables an in-modal diagnostic panel: actual track settings, exposed focus modes, video dimensions, average/max ZXing decode-call time, native BarcodeDetector availability and (where supported) same-video native detection probes. Native results are diagnostic only and never enter the sale or inventory workflow.
+- Added jsdom behavioural tests for normal no-read errors, unexpected decoder failure cleanup and a never-playing video timeout. Exact application commit: 194/194 tests passed; undefined-identifier lint and boot/navigation reliability workflow passed. Vercel and Netlify preview statuses were successful.
+- **Disposition:** diagnostic/recovery improvement only; scanner recognition remains unverified on physical devices. Required Android and iPhone Safari/PWA checks remain open. No sales, stock, queue, Supabase, service-worker or production changes. No merge/deploy authorized.
+
 
 # QuickShop Regression Check — 2026-10-28
 
