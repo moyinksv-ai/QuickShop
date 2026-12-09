@@ -1868,8 +1868,10 @@ test('barcode scanner acquires one camera stream and passes it to ZXing', () => 
   const scanner = inventorySource.slice(start, end);
   assert.match(scanner, /await navigator\.mediaDevices\.getUserMedia\(constraints\)/,
     'camera acquisition must be awaited so async permission/start errors are handled');
-  assert.match(scanner, /await reader\.decodeFromStream\(stream, barcodeVideo, callback\)/,
+  assert.match(scanner, /const decodeStartup = reader\.decodeFromStream\(stream, barcodeVideo, callback\)/,
     'the acquired stream must be passed to ZXing rather than opening another stream');
+  assert.match(scanner, /await Promise\.race\(\[\s*decodeStartup/,
+    'ZXing video startup must have a bounded playing-event wait');
   assert.doesNotMatch(scanner, /decodeFromVideoDevice\(|decodeFromConstraints\(/,
     'do not call a ZXing API that acquires a second camera stream');
   assert.match(scanner, /facingMode:\s*\{\s*ideal:\s*'environment'\s*\}/,
