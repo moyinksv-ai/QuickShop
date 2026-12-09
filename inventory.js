@@ -192,6 +192,37 @@
     }
   }
 
+  function isExpectedScannerDecodeError(error) {
+    const zxing = window.ZXing || {};
+    const expectedTypes = [
+      zxing.NotFoundException,
+      zxing.ChecksumException,
+      zxing.FormatException
+    ];
+    if (expectedTypes.some(Type => typeof Type === 'function' && error instanceof Type)) return true;
+    const name = error && (error.name || (error.constructor && error.constructor.name));
+    return ['NotFoundException', 'ChecksumException', 'FormatException'].includes(name);
+  }
+
+  function scannerDiagnosticsEnabled() {
+    return /(?:^|[?&])scannerdebug=1(?:&|$)/.test((window.location && window.location.search) || '');
+  }
+
+  function updateScannerDiagnostics(lines) {
+    if (!scannerDiagnosticsEnabled()) return;
+    const modal = $('barcodeScannerModal');
+    const modalContent = modal && modal.querySelector('.modal');
+    if (!modalContent) return;
+    let panel = $('barcodeDebugStatus');
+    if (!panel) {
+      panel = document.createElement('pre');
+      panel.id = 'barcodeDebugStatus';
+      panel.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.45 monospace;color:#b8f5cf;background:#101814;border:1px solid #315b43;border-radius:8px;padding:9px;margin:10px 0 0;max-height:150px;overflow:auto;';
+      modalContent.appendChild(panel);
+    }
+    panel.textContent = Array.isArray(lines) ? lines.join('\\n') : String(lines);
+  }
+
   function scannerStartErrorMessage(error) {
     const name = error && error.name;
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
@@ -205,6 +236,9 @@
     }
     if (name === 'SecurityError' || !window.isSecureContext) {
       return 'Camera scanning requires a secure HTTPS connection.';
+    }
+    if (name === 'ScannerStartupTimeoutError') {
+      return 'The camera preview did not start in time. Close the scanner and try again.';
     }
     return 'Could not start the camera. Check browser camera permission and try again.';
   }
@@ -227,6 +261,16 @@
     scannerActive = true;
     let stream = null;
     let reader = null;
+    let startupTimeoutId = null;
+    const diagnosticsEnabled = scannerDiagnosticsEnabled();
+    const diagnosticLines = [];
+    const reportDiagnostic = message => {
+      if (!diagnosticsEnabled) return;
+      diagnosticLines.push(String(message));
+      while (diagnosticLines.length > 8) diagnosticLines.shift();
+      updateScannerDiagnostics(diagnosticLines);
+      console.info('[QuickShop scanner diagnostics]', message);
+    };
 
     try {
       const barcodeScannerModal = $('barcodeScannerModal');
@@ -261,6 +305,31 @@
       reader = new ZXing.BrowserMultiFormatReader(hints);
       codeReader = reader;
 
+      // Optional, URL-gated diagnostics measure the actual decode call without
+      // changing normal scanner behaviour or logging every failed frame.
+      if (diagnosticsEnabled && typeof reader.decode === 'function' && window.performance) {
+        const originalDecode = reader.decode.bind(reader);
+        let frameCount = 0;
+        let totalDecodeMs = 0;
+        let maxDecodeMs = 0;
+        reader.decode = function (videoElement) {
+          const startedAt = window.performance.now();
+          try {
+            return originalDecode(videoElement);
+          } finally {
+            const elapsed = window.performance.now() - startedAt;
+            frameCount += 1;
+            totalDecodeMs += elapsed;
+            maxDecodeMs = Math.max(maxDecodeMs, elapsed);
+            if (frameCount % 50 === 0) {
+              reportDiagnostic('ZXing: ' + frameCount + ' frames; avg ' +
+                (totalDecodeMs / frameCount).toFixed(1) + ' ms; max ' +
+                maxDecodeMs.toFixed(1) + ' ms');
+            }
+          }
+        };
+      }
+
       // Acquire exactly one stream ourselves, then pass that same stream to ZXing.
       // Ideal constraints let iOS Safari/Android select the closest supported mode.
       const constraints = {
@@ -291,6 +360,29 @@
         return;
       }
       videoStream = stream;
+      if (diagnosticsEnabled) {
+        const track = stream.getVideoTracks && stream.getVideoTracks()[0];
+        let settings = {};
+        let focusModes = [];
+        try {
+          const rawSettings = track && track.getSettings ? track.getSettings() : {};
+          settings = {
+            width: rawSettings.width,
+            height: rawSettings.height,
+            frameRate: rawSettings.frameRate,
+            facingMode: rawSettings.facingMode,
+            focusMode: rawSettings.focusMode
+          };
+        } catch (e) {}
+        try {
+          const capabilities = track && track.getCapabilities ? track.getCapabilities() : {};
+          focusModes = capabilities.focusMode || [];
+        } catch (e) {}
+        reportDiagnostic('Camera track: ' + JSON.stringify(settings));
+        reportDiagnostic('Focus modes: ' + (focusModes.join(', ') || 'not exposed'));
+        reportDiagnostic('Native BarcodeDetector: ' +
+          (typeof window.BarcodeDetector === 'function' ? 'available' : 'unavailable'));
+      }
       await configureScannerFocus(stream);
       if (session !== scannerSession || !scannerActive) {
         stream.getTracks().forEach(track => track.stop());
@@ -298,21 +390,92 @@
         return;
       }
 
-      const callback = result => {
-        if (session === scannerSession && scannerActive && result) {
+      const callback = (result, error) => {
+        if (session !== scannerSession || !scannerActive) return;
+        if (result) {
           handleScanResult(result, session);
+          return;
+        }
+        if (error && !isExpectedScannerDecodeError(error)) {
+          const errorName = error.name || (error.constructor && error.constructor.name) || 'UnknownError';
+          reportDiagnostic('ZXing stopped: ' + errorName + ': ' + (error.message || 'no message'));
+          errlog('Scanner decode loop stopped:', error);
+          toast('Scanner encountered an error and stopped. Close it and try again.', 'error');
+          stopScanner();
         }
       };
       if (typeof reader.decodeFromStream !== 'function') {
         throw new Error('This barcode library version does not support stream decoding.');
       }
-      await reader.decodeFromStream(stream, barcodeVideo, callback);
+      const decodeStartup = reader.decodeFromStream(stream, barcodeVideo, callback);
+      await Promise.race([
+        decodeStartup,
+        new Promise((resolve, reject) => {
+          startupTimeoutId = setTimeout(() => {
+            const timeoutError = new Error('Camera preview did not start within 10 seconds.');
+            timeoutError.name = 'ScannerStartupTimeoutError';
+            reject(timeoutError);
+          }, 10000);
+        })
+      ]);
+      if (startupTimeoutId !== null) {
+        clearTimeout(startupTimeoutId);
+        startupTimeoutId = null;
+      }
+      if (diagnosticsEnabled && session === scannerSession && scannerActive) {
+        reportDiagnostic('Video preview: ' + (barcodeVideo.videoWidth || 0) + '×' +
+          (barcodeVideo.videoHeight || 0));
+      }
+
+      // Native comparison is opt-in and runs against the same live video. It
+      // never feeds a result into sales or inventory; it only reports detection.
+      if (diagnosticsEnabled && typeof window.BarcodeDetector === 'function' &&
+          typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+        window.BarcodeDetector.getSupportedFormats().then(supported => {
+          if (session !== scannerSession || !scannerActive) return;
+          const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'];
+          const nativeFormats = wanted.filter(format => supported.includes(format));
+          if (!nativeFormats.length) {
+            reportDiagnostic('Native detector: no supported retail formats');
+            return;
+          }
+          const detector = new window.BarcodeDetector({ formats: nativeFormats });
+          let inFlight = false;
+          let probeCount = 0;
+          const probe = async () => {
+            if (session !== scannerSession || !scannerActive) return;
+            if (!inFlight && barcodeVideo.readyState >= 2) {
+              inFlight = true;
+              try {
+                const hits = await detector.detect(barcodeVideo);
+                if (hits.length) {
+                  reportDiagnostic('Native detector read: ' + hits[0].format + ' ' + hits[0].rawValue);
+                } else if (probeCount === 0) {
+                  reportDiagnostic('Native detector: active; no read on first probe');
+                }
+              } catch (error) {
+                reportDiagnostic('Native detector error: ' +
+                  (error.name || (error.constructor && error.constructor.name) || 'UnknownError'));
+              } finally {
+                inFlight = false;
+                probeCount += 1;
+              }
+            }
+            if (session === scannerSession && scannerActive) setTimeout(probe, 1000);
+          };
+          setTimeout(probe, 1000);
+        }).catch(error => {
+          reportDiagnostic('Native detector setup failed: ' +
+            (error.name || (error.constructor && error.constructor.name) || 'UnknownError'));
+        });
+      }
     } catch (error) {
       if (session !== scannerSession || !scannerActive) return;
       errlog('Scanner error:', error);
       toast(scannerStartErrorMessage(error), 'error');
       stopScanner();
     } finally {
+      if (startupTimeoutId !== null) clearTimeout(startupTimeoutId);
       // Covers a permission grant racing with Cancel/pagehide and decoder startup
       // failures. Stopping an already-stopped stream is safe.
       if (session !== scannerSession && stream) {
