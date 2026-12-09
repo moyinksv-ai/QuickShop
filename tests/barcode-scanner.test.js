@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 const inventorySource = fs.readFileSync(path.join(__dirname, '..', 'inventory.js'), 'utf8');
 
 function makeScannerHarness(options = {}) {
-  const dom = new JSDOM(\`<!doctype html><html><body>
+  const dom = new JSDOM(`<!doctype html><html><body>
     <div id="barcodeScannerModal" style="display:none">
       <div class="modal">
         <video id="barcodeVideo"></video>
@@ -18,7 +18,7 @@ function makeScannerHarness(options = {}) {
         <button id="barcodeCancelBtn"></button>
       </div>
     </div>
-  </body></html>\`, { url: 'https://quickshop.example/vendor' });
+  </body></html>`, { url: 'https://quickshop.example/vendor' });
   const { window } = dom;
   window.isSecureContext = true;
   const events = { toasts: [], errors: [], stoppedTracks: 0, resets: 0 };
