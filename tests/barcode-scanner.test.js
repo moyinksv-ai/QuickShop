@@ -20,6 +20,7 @@ function makeScannerHarness(options = {}) {
     </div>
   </body></html>\`, { url: 'https://quickshop.example/vendor' });
   const { window } = dom;
+  window.isSecureContext = true;
   const events = { toasts: [], errors: [], stoppedTracks: 0, resets: 0 };
   const track = {
     stop() { events.stoppedTracks += 1; }
