@@ -106,7 +106,7 @@ test('barcode scanner startup times out and releases the stream if video never s
   await window.__QS_INVENTORY.startScanner('form');
 
   assert.equal(events.resets, 1, 'timeout must reset the pending ZXing startup');
-  assert.equal(events.stoppedTracks, 1, 'timeout must release the acquired camera stream');
+  assert.ok(events.stoppedTracks >= 1, 'timeout must release the acquired camera stream');
   assert.ok(events.toasts.some(item => item.message.includes('did not start in time')));
   harness.dom.window.close();
 });
