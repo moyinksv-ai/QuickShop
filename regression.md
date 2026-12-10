@@ -2,13 +2,13 @@
 
 ## Current release and working state
 
-- Current `main`: `1e55a23788e42036b41eb823d0cbdafb5410bcc6` (PR #28). Production deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for the exact source SHA. Owner confirmed the production admin login test worked as expected.
-- Current work branch: `security/vendor-listings-rls-2026-12-10`, based directly on current main. PR #29 proposes one RLS policy migration for `qs_vendor_listings`; that migration has been applied to production with owner approval and verified read-only. PR remains open/draft and unmerged.
-- The public-read issue is confirmed: `qs_listings_read_all` currently allows every public-role SELECT. Live read-only counts show 644 rows: 467 eligible, 169 inactive-vendor rows, 8 orphan rows, 0 expired-but-active rows.
-- The application marketplace uses `qs_market_offers_v2` and related security-invoker views, not direct table reads. `canonical.js` does directly update an owner's listing image; the existing `qs_listings_write_own` ALL policy must be preserved. Product sync uses authenticated SECURITY DEFINER RPCs.
-- Proposed migration replaces only the blanket read policy with active/founder/unexpired vendor eligibility. It does not revoke grants or change views, RPCs, client code, products, storefronts, or vendor data.
-- Tests added: `tests/vendor-listings-rls-migration.test.js` (automated migration contract) and `tests/vendor-listings-rls-live-verification.sql` (read-only role-simulation checks for anonymous filtering, public eligible reads, and inactive owner access). The SQL verification runs in `BEGIN READ ONLY` and ends with `ROLLBACK`.
-- Production migration status: APPLIED and verified read-only with owner approval (version `20261210065029`). PR #29 remains open/draft and unmerged; application deployment is not required because only database RLS changed. Do not merge or close the PR until its final CI and review are complete.
+- Current `main`: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (PR #29 squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact source SHA. Post-merge Regression guards run #1325 passed.
+- PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Its migration was applied with owner approval before merge and verified using read-only role simulations.
+- The original exposure was a blanket `qs_listings_read_all` public SELECT policy. The live policy is now `qs_listings_read_eligible`, scoped to active founder/unexpired vendor profiles. Historical audit counts before applying the policy: 644 rows total (467 eligible, 169 inactive-vendor, 8 orphan, 0 expired-but-active).
+- The application marketplace continues to use `qs_market_offers_v2` and related security-invoker views. `canonical.js` directly updates an owner's listing image; the existing `qs_listings_write_own` ALL policy is preserved. Product sync uses authenticated SECURITY DEFINER RPCs.
+- The migration does not revoke grants or change views, RPCs, client code, products, storefronts, or vendor data.
+- Tests: `tests/vendor-listings-rls-migration.test.js` (migration contract) and `tests/vendor-listings-rls-live-verification.sql` (read-only role simulation). The live verification ran inside `BEGIN READ ONLY` and ended with `ROLLBACK`.
+- Repository migration file and live Supabase history both contain version `20261210065029` exactly once. The live `qs_listings_read_eligible` and preserved `qs_listings_write_own` policies were confirmed read-only after release.
 
 ## 2026-12-10 — Vendor listing public-read RLS hardening (production applied and verified)
 
@@ -23,10 +23,12 @@
 ### Test and release gate
 - [x] Production migration applied with explicit owner approval; migration history version `20261210065029` matches the repository filename.
 - [x] Read-only SQL verification passed: anon sees 467 eligible listing rows, zero inactive/expired-vendor rows, zero orphan rows, and 348 marketplace offers; authenticated non-owner sees 467 eligible rows and zero ineligible rows; simulated inactive authenticated owner still sees their own listing row.
-- [x] Vercel and Netlify preview builds passed for latest PR head `940619206865314f48cb06f63603fd4787a932ff`.
-- [x] GitHub Regression guards and Boot/navigation reliability workflows passed for the exact latest PR head.
-- [ ] Review final diff and keep PR #29 open until final CI/review is complete.
-- [ ] Do not merge the PR or deploy application code without separate explicit approval; the database migration is already applied.
+- [x] Vercel and Netlify preview builds passed for exact PR head `6dcdf2b1450253a6336ae0c34110565a92655caf` (Vercel deployment `dpl_2yezBmkvdvk9AfBGWr5eTxCaugdn`, READY).
+- [x] GitHub Regression guards run #1324 and Boot/navigation reliability run #112 passed for the exact PR head.
+- [x] PR #29 squash-merged as `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2`.
+- [x] Production Vercel deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for the exact merge SHA.
+- [x] Post-merge GitHub Regression guards run #1325 passed.
+- [x] Supabase migration version `20261210065029` is present exactly once in live history and the matching repository migration exists exactly once. The active RLS policy and preserved owner policy were confirmed read-only.
 
 ---
 
