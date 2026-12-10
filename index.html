@@ -1368,7 +1368,8 @@
         <div style="font-weight:700;color:var(--brand-text);margin-bottom:4px">Barcode Detected:</div>
         <div id="barcodeValue" style="font-size:18px;font-weight:700;color:var(--text-primary)"></div>
       </div>
-      <div class="actions" style="display:flex;gap:8px;justify-content:flex-end">
+      <div class="actions" style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
+        <button id="barcodeTorchBtn" class="btn-undo" type="button" style="display:none;margin-right:auto" aria-label="Turn flashlight on" aria-pressed="false">Flashlight: Off</button>
         <button id="barcodeCancelBtn" class="btn-undo">Cancel</button>
         <button id="barcodeUseBtn" class="save-btn" style="display:none">Use This Barcode</button>
       </div>
