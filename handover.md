@@ -7,6 +7,18 @@
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
+## Active implementation — barcode scanner result routing and duplicate prevention (2026-12-10)
+
+- New isolated branch: `fix/barcode-native-handoff-and-duplicate-guard-2026-12-10`, created from verified `main` SHA `0cfdafa27ce7864da30676c0f9c0edfda27770a6`. This does not reuse or merge the stale PR #27 branch (based on `6c693fa`); PR #27 remains parked pending separate owner direction.
+- Root cause from the owner's physical diagnostic: Chrome's native `BarcodeDetector` repeatedly decoded the Infinix barcode, but PR #27 treated native reads as diagnostic-only; only ZXing callbacks entered QuickShop's workflow. The prior scanner therefore logged successful reads without using them.
+- New branch uses native `BarcodeDetector` in the real scan path where retail formats are supported, and passes `rawValue` through the same session-guarded result handler. Browsers without native support (including Safari versions lacking it) use ZXing `decodeFromStream()` against the one acquired camera stream. One decoder is selected per session; stale callbacks are rejected and the camera is released on cancel, pagehide, background, and successful scan.
+- Form scan now checks the vendor's current product catalogue before filling the barcode. If it already exists, scanning stops and the vendor is told which product owns that barcode; the field is not populated. The existing save-time `validateProduct()` duplicate check remains as a second guard, including manual barcode entry. Editing a product may retain its own existing barcode.
+- Smart scan: known barcode retains Sell/Restock; unknown barcode opens a not-found message showing the scanned value and an explicit Add product button. The Add Product workspace opens and receives the barcode only after that button is tapped.
+- Removed the decorative scan-line element and animation. Video preview is inline-compatible, muted, and uses `object-fit: contain` so barcode edges are not cropped.
+- No database/schema, Supabase, stock, sales, sync queue, service-worker, or production changes. Physical Android and iPhone QA and exact-head CI remain release gates. Do not merge or deploy without owner approval.
+- Behavioural tests added in `tests/barcode-scanner.test.js` for native read handoff, duplicate rejection, explicit unknown-product CTA, existing-product Sell/Restock, and ZXing compatibility fallback.
+
+
 ## Completed release — vendor listing public-read RLS hardening (2026-12-10)
 
 ### Original exposure and resolution
