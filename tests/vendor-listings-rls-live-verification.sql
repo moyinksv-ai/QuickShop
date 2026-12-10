@@ -99,7 +99,7 @@ SELECT set_config(
   true
 );
 
-DO $
+DO $$
 DECLARE
   v_vendor_id text := current_setting('qs_test.ineligible_vendor_id', true);
   v_visible bigint;
@@ -114,7 +114,7 @@ BEGIN
     END IF;
   END IF;
 END
-$;
+$$;
 
 -- The actual owner must still be able to read their own inactive/expired rows.
 SELECT set_config(
