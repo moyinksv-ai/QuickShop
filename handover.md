@@ -106,6 +106,17 @@ QuickShop is an active vendor/buyer marketplace PWA built with GitHub, Vercel pr
 
 ## 2. WP10 — Add Product workspace and form
 
+> **Status correction — 2026-12-10 (supersedes the historical open-WP10 notes below):** The core WP10 workspace, draft lifecycle, and Back behaviour have been implemented and incorporated into `main`. Do not reopen WP10 as an unfinished workstream based on the older notes in this section.
+>
+> - **Draft save/resume and explicit discard confirmation:** merged in PR #8 on 2026-11-07; merge commit `e1b25695af50c6ee390eb15f9c4a0a9a1f45f6a9`. The vendor-scoped device-local draft is offered through Resume/Clear controls when Add Product is reopened. The workspace does not automatically reopen after a page refresh; the vendor returns to the restored app view and can reopen Add Product to resume or clear the draft.
+> - **Workspace Back and browser/device Back:** current `main` includes the workspace-aware Back handling and history/view restoration. The workspace's own Back control closes it; browser/device Back is handled separately by the app history path.
+> - **Draft lifecycle hotfix:** current `main` prevents closed-workspace cleanup from creating phantom drafts, excludes remembered defaults from meaningful-draft detection, and cancels pending autosaves during discard/removal/restore.
+> - **Later Add Product UX work:** current `main` includes background-scroll locking and exact scroll restoration, a single inner scroll surface with safe-area padding, no automatic Android keyboard on open, and rapid-reopen protection.
+> - **Save/queue ordering:** current `main` commits Add/Edit Product mutations to IndexedDB before applying the live local state. Bulk CSV import is a separate path and remains explicitly documented as a follow-up; do not conflate it with WP10.
+> - **Deferred, not outstanding WP10 blockers:** a broad form/transition redesign and inventory-header hierarchy polish were not part of the core WP10 delivery. Keep them as separately prioritized UX work, not as evidence that draft persistence or Back is still unfixed.
+>
+> The older branch/preview observations and “must re-verify” status below are historical investigation records. They must not override this current-main status. Reopen any delivered behaviour only if new reproducible evidence shows a regression.
+
 ### Last known implementation state (must re-verify)
 - Branch: `design/quickshop-ui-refinement`
 - Last previously reported commit: `e616e21b2f55377f6c57cf1658051b2a8db3d52b` (re-fetch current branch HEAD; do not assume this is still HEAD).
