@@ -1225,3 +1225,14 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - No SQL, migration, schema, production data, vendor data, or Supabase configuration changed. The queue uses the existing IndexedDB object store (DB_VERSION 2).
 - Manual physical Android testing is still required. No merge or production deployment for this workstream is authorized yet.
 - Known parser limitation left separate: parseCsv() splits physical lines before parsing quoted fields, so embedded newlines inside quoted cells are not supported reliably. Do not claim complete RFC-style multiline CSV support.
+
+
+## 2026-12-10 — Free-tier privacy hardening (PR #30)
+
+- Added regression coverage for 8-character signup/reset minimums while preserving 6-character legacy sign-in; added migration contract checks for phone-column privacy, token resolver compatibility, public image URL preservation, and removal of unused anon grants.
+- Exact PR head `23ab22e1ea87c90371552ee1e14523826b53b9c7`: Regression guards passed (219 tests, 0 failures) and Boot/navigation reliability passed. Vercel preview was READY for that exact head.
+- PR #30 squash-merged as `d0aaf18ae100bb53fb56eed7854b699a046949dd`. Supabase migration `20261210081905_free_tier_privacy_hardening` applied once to production.
+- Read-only live verification script `tests/free-tier-privacy-live-verification.sql` ran after migration without exception; zero result rows, transaction rolled back. It covers anon/authenticated phone-column grants, vendor phone/profile RPCs, legacy share token table and resolver, private-table anon grants, service-role share rate-limit access, storage policy/public bucket preservation, and referral resolver/backing-table constraints.
+- Owner confirmed Supabase Auth minimum password length is set to 8. Leaked-password protection remains a Free-tier limitation and is not enabled.
+- No vendor/customer data rows were changed. No physical Android smoke test was performed after this migration; retain that as a manual acceptance check if the owner wants one.
+- Preserve the `qs_canonical_products` authenticated INSERT policy pending a separate review; it was intentionally not changed.
