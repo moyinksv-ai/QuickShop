@@ -2,7 +2,7 @@
 
 ## Current release and working state
 
-- Current `main`: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (PR #29 squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact source SHA. Post-merge Regression guards run #1325 passed.
+- PR #29 application merge: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact application SHA. Post-merge Regression guards run #1325 passed. Subsequent `main` commits in this release only refresh handover/regression documentation.
 - PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Its migration was applied with owner approval before merge and verified using read-only role simulations.
 - The original exposure was a blanket `qs_listings_read_all` public SELECT policy. The live policy is now `qs_listings_read_eligible`, scoped to active founder/unexpired vendor profiles. Historical audit counts before applying the policy: 644 rows total (467 eligible, 169 inactive-vendor, 8 orphan, 0 expired-but-active).
 - The application marketplace continues to use `qs_market_offers_v2` and related security-invoker views. `canonical.js` directly updates an owner's listing image; the existing `qs_listings_write_own` ALL policy is preserved. Product sync uses authenticated SECURITY DEFINER RPCs.
@@ -10,7 +10,7 @@
 - Tests: `tests/vendor-listings-rls-migration.test.js` (migration contract) and `tests/vendor-listings-rls-live-verification.sql` (read-only role simulation). The live verification ran inside `BEGIN READ ONLY` and ended with `ROLLBACK`.
 - Repository migration file and live Supabase history both contain version `20261210065029` exactly once. The live `qs_listings_read_eligible` and preserved `qs_listings_write_own` policies were confirmed read-only after release.
 
-## 2026-12-10 — Vendor listing public-read RLS hardening (production applied and verified)
+## 2026-12-10 — Vendor listing public-read RLS hardening (merged and production-released)
 
 ### Required invariants
 - Anonymous marketplace views still return offers from active eligible vendors.
