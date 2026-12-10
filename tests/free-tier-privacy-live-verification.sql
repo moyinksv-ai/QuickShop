@@ -26,8 +26,25 @@ BEGIN
     RAISE EXCEPTION 'Vendor own-profile RPC execute grant was removed';
   END IF;
 
-  IF has_table_privilege('anon', 'public.share_links', 'SELECT') THEN
-    RAISE EXCEPTION 'Anonymous role can still enumerate legacy share_links tokens';
+  IF has_table_privilege('anon', 'public.share_links', 'SELECT')
+     OR has_table_privilege('anon', 'public.share_links', 'INSERT')
+     OR has_table_privilege('anon', 'public.share_links', 'UPDATE')
+     OR has_table_privilege('anon', 'public.share_links', 'DELETE') THEN
+    RAISE EXCEPTION 'Anonymous role retains direct legacy share_links table privileges';
+  END IF;
+
+  IF NOT has_table_privilege('authenticated', 'public.share_links', 'SELECT') THEN
+    RAISE EXCEPTION 'Authenticated owner read grant for legacy share_links was removed';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'share_links'
+      AND policyname = 'share_links_owner_read'
+      AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION 'Authenticated owner-only share_links policy was removed';
   END IF;
 
   IF EXISTS (
@@ -114,8 +131,11 @@ BEGIN
   IF has_column_privilege(current_user, 'public.profiles', 'phone_number', 'SELECT') THEN
     RAISE EXCEPTION 'anon role retains direct phone column access';
   END IF;
-  IF has_table_privilege(current_user, 'public.share_links', 'SELECT') THEN
-    RAISE EXCEPTION 'anon role retains legacy share token table access';
+  IF has_table_privilege(current_user, 'public.share_links', 'SELECT')
+     OR has_table_privilege(current_user, 'public.share_links', 'INSERT')
+     OR has_table_privilege(current_user, 'public.share_links', 'UPDATE')
+     OR has_table_privilege(current_user, 'public.share_links', 'DELETE') THEN
+    RAISE EXCEPTION 'anon role retains legacy share token table privileges';
   END IF;
 END
 $$;
