@@ -22,7 +22,7 @@
 
 ### Test and release gate
 - [x] Production migration applied with explicit owner approval; migration history version `20261210065029` matches the repository filename.
-- [x] Read-only SQL verification passed: anon sees 467 eligible listing rows, zero inactive/expired-vendor rows, zero orphan rows, and 348 marketplace offers; simulated inactive authenticated owner still sees their own listing row.
+- [x] Read-only SQL verification passed: anon sees 467 eligible listing rows, zero inactive/expired-vendor rows, zero orphan rows, and 348 marketplace offers; authenticated non-owner sees 467 eligible rows and zero ineligible rows; simulated inactive authenticated owner still sees their own listing row.
 - [x] Vercel and Netlify preview builds passed on the prior PR head; rerun final PR CI after the migration-version and documentation updates.
 - [ ] Obtain green GitHub regression workflow for the exact latest PR head.
 - [ ] Review final diff and keep PR #29 open until final CI/review is complete.
