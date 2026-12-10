@@ -93,6 +93,7 @@
   let codeReader = null, videoStream = null, lastScannedBarcode = null;
   let scannerActive = false, scannerSession = 0, currentScanMode = 'form', smartScanProduct = null;
   let smartScanBarcode = null, nativeScanTimer = null;
+  let scannerTorchTrack = null, scannerTorchSupported = false, scannerTorchOn = false, scannerTorchBusy = false;
 
   // ══════════════════════════════════════════════════════════════════════════
   // SCANNER
@@ -109,6 +110,19 @@
       if (codeReader && typeof codeReader.reset === 'function') codeReader.reset();
     } catch (e) { console.warn('stopScanner reset err', e); }
     codeReader = null;
+    // Releasing the camera track also switches its torch off. Request torch-off
+    // first when supported, but never delay camera cleanup on this optional API.
+    if (scannerTorchSupported && scannerTorchTrack && typeof scannerTorchTrack.applyConstraints === 'function') {
+      try {
+        const torchOff = scannerTorchTrack.applyConstraints({ advanced: [{ torch: false }] });
+        if (torchOff && typeof torchOff.catch === 'function') torchOff.catch(() => {});
+      } catch (e) { /* Stopping the track below remains the authoritative cleanup. */ }
+    }
+    scannerTorchTrack = null;
+    scannerTorchSupported = false;
+    scannerTorchOn = false;
+    scannerTorchBusy = false;
+    updateScannerTorchButton();
     if (videoStream) {
       try { videoStream.getTracks().forEach(track => track.stop()); } catch (e) {}
       videoStream = null;
@@ -225,6 +239,65 @@
     } catch (e) { /* Focus hints are optional and browser-specific. */ }
   }
 
+  function updateScannerTorchButton() {
+    const button = $('barcodeTorchBtn');
+    if (!button) return;
+    const visible = scannerActive && scannerTorchSupported;
+    button.style.display = visible ? 'inline-flex' : 'none';
+    button.disabled = !visible || scannerTorchBusy;
+    button.textContent = scannerTorchOn ? 'Flashlight: On' : 'Flashlight: Off';
+    button.setAttribute('aria-pressed', scannerTorchOn ? 'true' : 'false');
+    button.setAttribute('aria-label', scannerTorchOn ? 'Turn flashlight off' : 'Turn flashlight on');
+  }
+
+  function configureScannerTorch(stream, session) {
+    const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    let capabilities = null;
+    try {
+      if (track && typeof track.getCapabilities === 'function') capabilities = track.getCapabilities();
+    } catch (e) { /* Some browsers expose a track but not camera capabilities. */ }
+
+    scannerTorchTrack = track || null;
+    scannerTorchSupported = !!(
+      session === scannerSession &&
+      scannerActive &&
+      track &&
+      capabilities &&
+      capabilities.torch === true &&
+      typeof track.applyConstraints === 'function'
+    );
+    // A new camera stream always starts with a fresh, known-off UI state.
+    scannerTorchOn = false;
+    scannerTorchBusy = false;
+    updateScannerTorchButton();
+  }
+
+  async function toggleScannerTorch() {
+    if (!scannerActive || !scannerTorchSupported || !scannerTorchTrack || scannerTorchBusy) return;
+    const track = scannerTorchTrack;
+    const session = scannerSession;
+    const nextState = !scannerTorchOn;
+    scannerTorchBusy = true;
+    updateScannerTorchButton();
+
+    try {
+      await track.applyConstraints({ advanced: [{ torch: nextState }] });
+      if (session !== scannerSession || !scannerActive || track !== scannerTorchTrack) return;
+      scannerTorchOn = nextState;
+    } catch (error) {
+      if (session === scannerSession && scannerActive && track === scannerTorchTrack) {
+        toast(nextState
+          ? 'Could not turn on the flashlight. Scanning will continue.'
+          : 'Could not turn off the flashlight. Scanning will continue.', 'warning');
+      }
+    } finally {
+      if (session === scannerSession && scannerActive && track === scannerTorchTrack) {
+        scannerTorchBusy = false;
+        updateScannerTorchButton();
+      }
+    }
+  }
+
   function isExpectedScannerDecodeError(error) {
     const zxing = window.ZXing || {};
     const expected = [zxing.NotFoundException, zxing.ChecksumException, zxing.FormatException];
@@ -332,6 +405,11 @@
     lastScannedBarcode = null;
     smartScanProduct = null;
     smartScanBarcode = null;
+    scannerTorchTrack = null;
+    scannerTorchSupported = false;
+    scannerTorchOn = false;
+    scannerTorchBusy = false;
+    updateScannerTorchButton();
     const session = ++scannerSession;
     scannerActive = true;
     let stream = null;
@@ -380,6 +458,7 @@
       await video.play().catch(() => {});
       if (session !== scannerSession || !scannerActive) return;
       configureScannerFocus(stream);
+      configureScannerTorch(stream, session);
 
       // Use the browser's native decoder when it supports retail formats.
       // ZXing remains the compatibility fallback (notably for iOS Safari).
@@ -411,6 +490,8 @@
     if (scanBarcodeBtn) scanBarcodeBtn.addEventListener('click', () => startScanner('form'));
     const cancelBtn = $('barcodeCancelBtn');
     if (cancelBtn) cancelBtn.addEventListener('click', stopScanner);
+    const torchBtn = $('barcodeTorchBtn');
+    if (torchBtn) torchBtn.addEventListener('click', toggleScannerTorch);
     const useBtn = $('barcodeUseBtn');
     if (useBtn) useBtn.addEventListener('click', function () {
       const field = $('invBarcode');
