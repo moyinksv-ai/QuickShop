@@ -52,5 +52,27 @@ REVOKE ALL PRIVILEGES
 ON TABLE public.share_links
 FROM anon;
 
+-- These are vendor-owned or server-only records, not anonymous API resources.
+-- Their RLS policies already deny anon rows; removing anon grants also removes
+-- their unnecessary GraphQL table/mutation surface. Authenticated owner access
+-- is retained on each table below.
+REVOKE ALL PRIVILEGES
+ON TABLE
+  public.audit_logs,
+  public.categories,
+  public.notes,
+  public.payout_requests,
+  public.profile,
+  public.referrals,
+  public.sales
+FROM anon;
+
+-- Share-link request rate-limit records are written/read only by the
+-- share-products Edge Function using service_role. RLS is FORCE enabled and
+-- there are no anon/authenticated policies, so remove their unused API grants.
+REVOKE ALL PRIVILEGES
+ON TABLE public.share_link_requests
+FROM anon, authenticated;
+
 COMMENT ON POLICY "Users can view own images" ON storage.objects IS
   'Users may list/read metadata only for objects in their own user_images folder. Public image URLs remain downloadable through the public bucket URL.';
