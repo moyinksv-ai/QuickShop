@@ -23,7 +23,7 @@ test('vendor phone is no longer directly selectable while write and RPC paths re
   assert.doesNotMatch(migration, /DROP FUNCTION|REVOKE EXECUTE/i);
   assert.doesNotMatch(migration, /REVOKE UPDATE/i);
   assert.match(migration, /DROP POLICY IF EXISTS share_links_anon_read/i);
-  assert.match(migration, /REVOKE SELECT\s+ON TABLE public\.share_links\s+FROM anon/i);
+  assert.match(migration, /REVOKE ALL PRIVILEGES\s+ON TABLE public\.share_links\s+FROM anon/i);
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.resolve_share_link\(p_token text\)/i);
   assert.match(migration, /link\.token = p_token/);
   assert.match(migration, /link\.expires_at > pg_catalog\.now\(\)/);
