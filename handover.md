@@ -19,7 +19,7 @@
 - Existing `qs_listings_write_own` is an ALL policy scoped by `auth.uid() = vendor_id`; it also provides an authenticated vendor's own-row access, including if their store becomes inactive. It must remain intact.
 
 ### Proposed isolated change
-- Migration: `supabase/migrations/20261210120000_restrict_public_vendor_listing_reads.sql`.
+- Migration: `supabase/migrations/20261210065029_restrict_public_vendor_listing_reads.sql`.
 - Drops only `qs_listings_read_all` and replaces it with a SELECT policy for `anon, authenticated` requiring the matching vendor profile to be active and founder/unexpired.
 - Leaves table grants unchanged because the security-invoker marketplace views need underlying SELECT access. Leaves `qs_listings_write_own`, all RPCs, product/storefront views, vendor data, and client code unchanged.
 - Automated contract test: `tests/vendor-listings-rls-migration.test.js`.
