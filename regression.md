@@ -259,15 +259,26 @@ After PR #7 reached production, the user reported repeated saved-progress messag
 - Commit `a668ad2b605e39eafbebac308f6fddf762fd8277` removed only the orphaned block and restored the function structure.
 - Commit `bb1136c2867f7a9c5dfc97979ccacbc50ff48d27` added an explicit `vm.Script` syntax check for `inventory.js` to the regression suite. This closes the previous test gap where `appss.js` and other scripts were parsed but `inventory.js` was not.
 
-### Verification and limits
+### Verification and limits — historical pre-merge checkpoint
 
-- PR #8 latest HEAD: `bb1136c2867f7a9c5dfc97979ccacbc50ff48d27`; PR remains Draft and unmerged.
+- At this checkpoint PR #8 was still Draft at HEAD `bb1136c2867f7a9c5dfc97979ccacbc50ff48d27`. The later merge and owner acceptance are recorded in the next section; that later status supersedes the pre-merge state.
 - GitHub Actions run #297 / run ID `42359908331`: **39 passed, 0 failed**, including test 14 (Inventory module parses) and test 35 (draft lifecycle prevents phantom drafts and cancels stale autosaves).
 - Vercel deployment `dpl_3pXwzeYSyQwamLjPJqNPy66tVDsH`: **READY**, exact source commit `bb1136c2867f7a9c5dfc97979ccacbc50ff48d27`; preview: https://quickshopper-dk7bfi6lg-moyinks-projects-5a3815db.vercel.app.
-- The user must still confirm actual preview runtime behaviour on mobile/browser. CI and READY establish syntax/build/deployment status, not that Inventory buttons and Add Product flows work in the user's browser.
+- At this checkpoint, preview runtime acceptance was still pending. The later PR #8 merge section records that the owner confirmed all preview tests passed.
 - No schema, Supabase, product, stock, sales, auth, referral, or vendor-account data changes. Draft state remains device-local; no production data cleanup is authorized or needed.
-- Rollback: keep PR #8 unmerged until preview acceptance. If later merged and a regression appears, revert the merge commit; no database rollback is required.
+- Pre-merge release gate at this checkpoint: keep PR #8 unmerged until preview acceptance. This gate was subsequently satisfied; see the next section. If a regression appears after merge, revert the merge commit; no database rollback is required.
 
+
+## Current WP10 regression status — 2026-12-10
+
+The core Add Product workspace/draft lifecycle and Back behaviour are delivered in current `main`; the historical pre-merge checkpoint above must not be interpreted as current state.
+
+- Draft save/resume and explicit discard confirmation shipped in PR #8. Drafts are device-local and vendor-scoped; reopening Add Product presents Resume/Clear when a meaningful draft exists.
+- Ordinary panel cleanup must not create or overwrite a draft when the workspace is closed. Remembered cost/quantity/category defaults alone are not meaningful draft content. Discard/removal/restore must cancel pending autosave timers.
+- The workspace's own Back control closes the workspace. Browser/device Back is a separate history path and must also close the workspace without losing a meaningful draft.
+- Refresh restores the vendor's last app panel; it does not automatically reopen the Add Product workspace. The saved draft remains available through the Resume/Clear prompt when Add Product is reopened.
+- Keep the later scroll-lock, safe-area, mobile keyboard and rapid-reopen guards in `tests/add-product-ux.test.js`. Do not broaden this into an app-wide transition redesign without a separately approved scope.
+- Add/Edit Product queue-before-live-mutation behaviour is covered separately. Bulk CSV import remains a distinct queue-order follow-up and must not be represented as covered by these WP10 tests.
 
 ## 2026-11-07 — PR #8 production merge and release verification
 
