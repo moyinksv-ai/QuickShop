@@ -1,6 +1,36 @@
-# QuickShop Regression Check — historical record with current status (2026-12-08)
+# QuickShop Regression Check — current status (2026-12-10)
 
-## Current release decision — 2026-12-08
+## Current release and working state
+
+- Current `main`: `1e55a23788e42036b41eb823d0cbdafb5410bcc6` (PR #28). Production deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for the exact source SHA. Owner confirmed the production admin login test worked as expected.
+- Current work branch: `security/vendor-listings-rls-2026-12-10`, based directly on current main. PR #29 proposes one RLS policy migration for `qs_vendor_listings`; that migration has been applied to production with owner approval and verified read-only. PR remains open/draft and unmerged.
+- The public-read issue is confirmed: `qs_listings_read_all` currently allows every public-role SELECT. Live read-only counts show 644 rows: 467 eligible, 169 inactive-vendor rows, 8 orphan rows, 0 expired-but-active rows.
+- The application marketplace uses `qs_market_offers_v2` and related security-invoker views, not direct table reads. `canonical.js` does directly update an owner's listing image; the existing `qs_listings_write_own` ALL policy must be preserved. Product sync uses authenticated SECURITY DEFINER RPCs.
+- Proposed migration replaces only the blanket read policy with active/founder/unexpired vendor eligibility. It does not revoke grants or change views, RPCs, client code, products, storefronts, or vendor data.
+- Tests added: `tests/vendor-listings-rls-migration.test.js` (automated migration contract) and `tests/vendor-listings-rls-live-verification.sql` (read-only role-simulation checks for anonymous filtering, public eligible reads, and inactive owner access). The SQL verification runs in `BEGIN READ ONLY` and ends with `ROLLBACK`.
+- Production migration status: APPLIED and verified read-only with owner approval (version `20261210065029`). PR #29 remains open/draft and unmerged; application deployment is not required because only database RLS changed. Do not merge or close the PR until its final CI and review are complete.
+
+## 2026-12-10 — Vendor listing public-read RLS hardening (production applied and verified)
+
+### Required invariants
+- Anonymous marketplace views still return offers from active eligible vendors.
+- Anonymous callers cannot directly read listing rows for inactive, expired, or orphan vendors.
+- Authenticated non-owners see the same eligible public listing boundary.
+- An authenticated vendor can still read and update their own listing rows through `qs_listings_write_own`, even if their vendor profile is inactive.
+- The security-invoker marketplace views keep their underlying SELECT grants. Do not revoke grants as part of this change.
+- No change to `qs_market_offers_v2`, category membership, storefront stock/image eligibility, product sync RPCs, product/delete/sale logic, or client code.
+
+### Test and release gate
+- [x] Production migration applied with explicit owner approval; migration history version `20261210065029` matches the repository filename.
+- [x] Read-only SQL verification passed: anon sees 467 eligible listing rows, zero inactive/expired-vendor rows, zero orphan rows, and 348 marketplace offers; authenticated non-owner sees 467 eligible rows and zero ineligible rows; simulated inactive authenticated owner still sees their own listing row.
+- [x] Vercel and Netlify preview builds passed for latest PR head `940619206865314f48cb06f63603fd4787a932ff`.
+- [x] GitHub Regression guards and Boot/navigation reliability workflows passed for the exact latest PR head.
+- [ ] Review final diff and keep PR #29 open until final CI/review is complete.
+- [ ] Do not merge the PR or deploy application code without separate explicit approval; the database migration is already applied.
+
+---
+
+## Historical release decision — 2026-12-08
 
 - Current main: 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2 (PR #25 squash merge).
 - PR #25 corrected persistent storefront slug-cache invalidation after a confirmed owner mismatch/missing result. Owner confirmed Android preview acceptance; Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for the exact merge SHA.

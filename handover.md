@@ -1,13 +1,41 @@
 # QuickShop Engineering Handover
-**Updated:** 2026-12-08  
+**Updated:** 2026-12-10  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** fix/csv-import-durable-queue-2026-12-08 (CSV bulk-import reliability; not merged). Branch base: main at 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head: 19e23f7d5201e51d9de12aa20e016db7e8ad920b.  
-**Production code deployed:** PR #25 merge commit 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2. Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for this exact SHA (https://quickshopper-nuqaugvc2-moyinks-projects-5a3815db.vercel.app). Owner confirmed PR #25 Android preview worked before merge.  
-**Release rule:** PR #25 was explicitly accepted by the owner after Android preview testing. All future merges/deployments, schema changes, and destructive data operations still require explicit user approval.
+**Current `main`:** `1e55a23788e42036b41eb823d0cbdafb5410bcc6` (PR #28, server-side admin login rate limiting). Production Vercel deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for this exact SHA. Owner confirmed the production admin login test worked as expected.  
+**Current working branch:** `security/vendor-listings-rls-2026-12-10`, based directly on the above main SHA. PR #29 remains open/draft and unmerged. Its RLS migration has been applied to Supabase production with owner approval and passed read-only role-simulation verification.  
+**Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval. This security task is deliberately limited to the vendor-listing RLS boundary.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
+## Current work — vendor listing public-read RLS hardening (2026-12-10)
+
+### Confirmed live issue
+- Production Supabase project: `wicpvvypqpaljuexmczi`.
+- `public.qs_vendor_listings` has RLS enabled, but its `qs_listings_read_all` policy is `FOR SELECT TO public USING (true)`. This makes every listing row visible to anonymous and authenticated API roles.
+- Read-only production count: 644 listing rows: 467 currently eligible vendor rows, 169 rows belonging to inactive vendors, 8 orphan rows with no matching profile, and 0 expired-but-active rows. Thus 177 rows are outside the current active-vendor marketplace entitlement boundary.
+- `qs_market_eligible_vendors_v2` defines eligibility as `is_active = true` and (founder OR no expiry OR expiry >= now()). The proposed RLS predicate mirrors that exact rule.
+- `qs_market_offers_v2` and `qs_market_product_category_membership_v2` are security-invoker projections. Public and authenticated clients read these curated views; the browser does not query `qs_vendor_listings` directly for marketplace browsing.
+- The canonical registration path does contain a direct authenticated owner update of `qs_vendor_listings.image_url` in `canonical.js`. Product sync also writes listing rows through the authenticated `qs_upsert_products_and_listings_v3` SECURITY DEFINER RPC. Product deletion RPCs remove the vendor's own rows.
+- Existing `qs_listings_write_own` is an ALL policy scoped by `auth.uid() = vendor_id`; it also provides an authenticated vendor's own-row access, including if their store becomes inactive. It must remain intact.
+
+### Applied isolated change
+- Migration: `supabase/migrations/20261210065029_restrict_public_vendor_listing_reads.sql`.
+- Drops only `qs_listings_read_all` and replaces it with a SELECT policy for `anon, authenticated` requiring the matching vendor profile to be active and founder/unexpired.
+- Leaves table grants unchanged because the security-invoker marketplace views need underlying SELECT access. Leaves `qs_listings_write_own`, all RPCs, product/storefront views, vendor data, and client code unchanged.
+- Automated contract test: `tests/vendor-listings-rls-migration.test.js`.
+- Read-only live role-simulation script: `tests/vendor-listings-rls-live-verification.sql`. It checks anonymous filtering, authenticated non-owner filtering, and authenticated owner access for a real inactive vendor, inside a read-only transaction rolled back at the end.
+- **Production migration applied with owner approval:** Supabase migration history records version `20261210065029` as `restrict_public_vendor_listing_reads`. The repository migration filename is aligned to that exact version to prevent a duplicate re-application on future deploys.
+- Rollback, if the migration is later applied: drop `qs_listings_read_eligible` and recreate `qs_listings_read_all` as `FOR SELECT TO public USING (true)`. Only do so if the owner requests rollback; this restores the original exposure.
+
+### Scope and regression invariants
+- Public marketplace browsing must continue to work through the existing invoker views for active eligible vendors.
+- Anonymous and non-owner authenticated callers must not see listing rows for inactive, expired, or orphan vendors.
+- An authenticated vendor must still see/update their own listing row through the existing owner policy, even if the vendor is inactive.
+- Do not alter marketplace offer/category projections, storefront stock/image eligibility, egress/cache behaviour, product sync RPCs, or product/sales mutation semantics.
+- Do not revoke table grants in this change; that would break security-invoker views and/or owner operations.
+
 ---
+
 
 ## Add Product draft lifecycle hotfix — 2026-11-07
 
@@ -25,15 +53,15 @@
 - Device-local recovery note: already-created phantom drafts may remain in a vendor's localStorage. The new meaningful-content validation prevents cost/quantity-only records from prompting; do not bulk-delete vendor storage or touch server data.
 - Rollback: revert the hotfix commit; no database rollback required.
 
-## 0. Immediate priorities — verified 2026-12-08
+## 0. Immediate priorities — current status 2026-12-10
 
-1. **PR #25 / F2 is complete.** The confirmed slug-owner mismatch/missing path now deletes the persistent slug-keyed snapshot as well as discarding in-memory state. Unavailable lookups still preserve the snapshot for later offline use. PR #25 was accepted by the owner after Android preview testing and squash-merged to main as 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2. Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for that exact SHA. Do not reopen unless a new reproduction appears.
-2. **Active work: CSV bulk-import reliability (no. 2).** Branch: fix/csv-import-durable-queue-2026-12-08; base 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; application-code head 72aa6c79c5654d821e5b786c1ac7e27cd8ac27cd. Exact-head regression suite: 205/205 tests passed and no-undef lint passed (Actions run #1222 on full PR head b4c1820f1afc2a9c6ba1eaa666ddf9c19ae3467a). Vercel preview deployment dpl_6pCH18yc22cwvrXTjtQ28hCKynYB is READY: https://quickshopper-p41dwt7ir-moyinks-projects-5a3815db.vercel.app. Owner's Android test of this CSV change is still required before merge.
-3. **CSV implementation boundaries.** The importer now validates duplicate barcodes across both the existing catalogue and earlier valid rows in the same file; rejects non-finite/invalid prices and costs, negative cost/stock, and fractional stock; preserves blank cost/stock as zero. It prepares product IDs once, queues the entire batch in one IndexedDB readwrite transaction, and only then mutates local product/category state. Queue failure aborts the entire batch, so retry is safe. The batch is bound to the account that selected the file and rechecked after queue commit. The new queue API reuses the existing pending_sync store, owner stamping, stable-snapshot write barrier and sync batching; IndexedDB DB_VERSION remains 2. No SQL, schema, RPC, RLS, vendor-data or product-image changes.
-4. **Service-worker dependency.** sw.js app-shell cache name is now qs-v2.1.14 so its install preflight refreshes indexeddb_sync.js and inventory.js together before activation. qs-images-v4.0 and qs-market-v2.1 are unchanged and are explicitly preserved by cache cleanup. Do not revert the app-shell version bump independently of the importer/queue code.
-5. **Known CSV parser limitation, intentionally not changed.** parseCsv() currently splits the file into physical lines before parsing quoted cells. Quoted commas are supported, but quoted fields containing embedded newlines are not reliably supported. Keep this as a separate parser task; do not broaden this queue-correctness change without a separate test plan.
-6. **Separate outstanding audit items.** Supabase leaked-password protection remains disabled; GraphQL visibility warnings require object-by-object review; admin API rate limiting is still a hardening gap. Live migration-history timestamps differ from checked-in migration filenames; never blindly reapply those migrations. Old open PRs #10/#11/#4/#2/#1 remain stale/diverged and must be rebased/audited before any merge.
-7. **PR #24 is stale.** It remains an open draft documentation-only PR based on the pre-PR25 main SHA 65fe9080b17b8fa89cdb973ecec1f7c719a4bb49 and GitHub currently reports it non-mergeable. Do not merge it as-is. This CSV workstream is updating the current handover/regression documents on its own branch; reconcile or close PR #24 separately after reviewing the new docs.
+1. **PR #28 admin API rate limiting is complete and owner-tested.** Merged to main as `1e55a23788e42036b41eb823d0cbdafb5410bcc6`; production deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for that exact SHA. The owner confirmed the production admin login worked as expected. Do not reopen absent a new failure.
+2. **PR #29 — vendor-listing public-read RLS hardening — is applied and live-verified, but not merged.** Branch `security/vendor-listings-rls-2026-12-10`, based on current main SHA above. Production migration version `20261210065029` is applied; read-only anon and authenticated-owner simulations passed. Final PR-head CI and review remain.
+3. **PR #26 CSV importer is complete.** Merged to main as `59423390d4800aecf5681a0f644e825d68bd1092`; production source SHA was verified and the owner confirmed the Android test passed. Do not reopen absent a new reproduction.
+4. **PR #27 barcode scanner remains an open draft and is intentionally parked.** The owner cannot access browser console diagnostics. Do not merge/deploy or require console output; resume only when the owner asks and a practical device-testing path is agreed.
+5. **PR #24 remains stale.** It is an older documentation-only draft based on a pre-PR25 main SHA. Do not merge it as-is; its notes are superseded by the current handover/regression updates.
+6. **Preserve earlier production decisions.** PR #23 onboarding/Add Product recovery, PR #25 storefront F2 cache correction, PR #26 CSV importer, and the egress/catalogue fixes remain closed and should not be reopened without new evidence. The marketplace-only image rule remains: marketplace offers require at least one valid image; storefront can show in-stock products without an image.
+7. **Remaining security hardening after PR #29:** Supabase leaked-password protection is still disabled; GraphQL visibility warnings still require object-by-object review. Do not change either setting as part of this vendor-listing RLS task.
 
 ## 1. Product, workflow and non-negotiable engineering rules
 
@@ -131,7 +159,7 @@ The user is exploring a simpler bulk-friendly flow:
 ### Investigation branch / safety
 - Branch: `investigate/supabase-egress-catalogue-2026-11-07`
 - Branch base: `cebdac1976ce2423b386d48cd8bd2969ba01aa06`
-- This workstream has remained **read-only** so far: no source, schema, database, storage, Supabase configuration, or vendor data has been changed.
+- The production RLS policy migration was applied with owner approval. Verification used `BEGIN READ ONLY` transactions and `ROLLBACK`; no vendor/product/listing records, storage objects, application code, or client configuration were changed.
 - Next evidence target: quantify marketplace/catalogue request counts and response bytes by journey; inspect Storage image requests and image dimensions; trace duplicate catalogue fetches, realtime-triggered reloads, pageshow/visibility refreshes, service-worker behavior, and preview traffic.
 - Only after the request/byte source is established should a surgical optimization be implemented.
 
