@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const migration = fs.readFileSync(
-  path.join(root, 'supabase/migrations/20261210120000_restrict_public_vendor_listing_reads.sql'),
+  path.join(root, 'supabase/migrations/20261210065029_restrict_public_vendor_listing_reads.sql'),
   'utf8'
 );
 const verification = fs.readFileSync(
