@@ -30,6 +30,8 @@ test('vendor phone is no longer directly selectable while write and RPC paths re
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.resolve_share_link\(text\) TO anon, authenticated/i);
   assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*?public\.audit_logs[\s\S]*?public\.sales[\s\S]*?FROM anon/i);
   assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*?public\.share_link_requests[\s\S]*?FROM anon, authenticated/i);
+  assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*?public\.audit_logs[\s\S]*?public\.sales[\s\S]*?FROM anon/i);
+  assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*?public\.share_link_requests[\s\S]*?FROM anon, authenticated/i);
 });
 
 test('public image URL delivery is preserved while bucket-wide enumeration is removed', () => {
@@ -40,6 +42,8 @@ test('public image URL delivery is preserved while bucket-wide enumeration is re
   assert.match(verification, /Users can view own images/);
   assert.match(verification, /public\.share_links/);
   assert.match(verification, /legacy share_links table privileges/);
+  assert.match(verification, /vendor-private GraphQL tables/);
+  assert.match(verification, /share-products Edge Function lost service_role rate-limit access/);
   assert.match(verification, /resolve_share_link/);
   assert.match(catalog, /rpc\('resolve_share_link', \{ p_token: TOKEN \}\)/);
   assert.doesNotMatch(catalog, /from\('share_links'\)/);
