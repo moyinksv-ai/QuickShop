@@ -94,7 +94,7 @@ $$;
 -- Role-level checks: phone must not be directly selectable by either API role,
 -- and legacy share tokens must not be visible to anonymous callers.
 SET LOCAL ROLE anon;
-DO $
+DO $$
 BEGIN
   IF has_column_privilege(current_user, 'public.profiles', 'phone_number', 'SELECT') THEN
     RAISE EXCEPTION 'anon role retains direct phone column access';
@@ -103,7 +103,7 @@ BEGIN
     RAISE EXCEPTION 'anon role retains legacy share token table access';
   END IF;
 END
-$;
+$$;
 
 RESET ROLE;
 SET LOCAL ROLE authenticated;
