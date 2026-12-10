@@ -2,7 +2,7 @@
 **Updated:** 2026-12-10  
 **Repository:** `moyinksv-ai/QuickShop`  
 **Current `main`:** `1e55a23788e42036b41eb823d0cbdafb5410bcc6` (PR #28, server-side admin login rate limiting). Production Vercel deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for this exact SHA. Owner confirmed the production admin login test worked as expected.  
-**Current working branch:** `security/vendor-listings-rls-2026-12-10`, based directly on the above main SHA. It contains a proposed RLS policy migration and verification tests; it is not merged and has not been applied to Supabase production.  
+**Current working branch:** `security/vendor-listings-rls-2026-12-10`, based directly on the above main SHA. PR #29 remains open/draft and unmerged. Its RLS migration has been applied to Supabase production with owner approval and passed read-only role-simulation verification.  
 **Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval. This security task is deliberately limited to the vendor-listing RLS boundary.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
@@ -56,7 +56,7 @@
 ## 0. Immediate priorities — current status 2026-12-10
 
 1. **PR #28 admin API rate limiting is complete and owner-tested.** Merged to main as `1e55a23788e42036b41eb823d0cbdafb5410bcc6`; production deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for that exact SHA. The owner confirmed the production admin login worked as expected. Do not reopen absent a new failure.
-2. **Current active work is PR #29 — vendor-listing public-read RLS hardening.** Branch `security/vendor-listings-rls-2026-12-10`, based on current main SHA above. Draft PR only; no production migration applied. See the current-work section at the top of this file for live evidence, exact scope, invariants, and post-approval verification.
+2. **PR #29 — vendor-listing public-read RLS hardening — is applied and live-verified, but not merged.** Branch `security/vendor-listings-rls-2026-12-10`, based on current main SHA above. Production migration version `20261210065029` is applied; read-only anon and authenticated-owner simulations passed. Final PR-head CI and review remain.
 3. **PR #26 CSV importer is complete.** Merged to main as `59423390d4800aecf5681a0f644e825d68bd1092`; production source SHA was verified and the owner confirmed the Android test passed. Do not reopen absent a new reproduction.
 4. **PR #27 barcode scanner remains an open draft and is intentionally parked.** The owner cannot access browser console diagnostics. Do not merge/deploy or require console output; resume only when the owner asks and a practical device-testing path is agreed.
 5. **PR #24 remains stale.** It is an older documentation-only draft based on a pre-PR25 main SHA. Do not merge it as-is; its notes are superseded by the current handover/regression updates.
@@ -159,7 +159,7 @@ The user is exploring a simpler bulk-friendly flow:
 ### Investigation branch / safety
 - Branch: `investigate/supabase-egress-catalogue-2026-11-07`
 - Branch base: `cebdac1976ce2423b386d48cd8bd2969ba01aa06`
-- This workstream has remained **read-only** so far: no source, schema, database, storage, Supabase configuration, or vendor data has been changed.
+- The production RLS policy migration was applied with owner approval. Verification used `BEGIN READ ONLY` transactions and `ROLLBACK`; no vendor/product/listing records, storage objects, application code, or client configuration were changed.
 - Next evidence target: quantify marketplace/catalogue request counts and response bytes by journey; inspect Storage image requests and image dimensions; trace duplicate catalogue fetches, realtime-triggered reloads, pageshow/visibility refreshes, service-worker behavior, and preview traffic.
 - Only after the request/byte source is established should a surgical optimization be implemented.
 
