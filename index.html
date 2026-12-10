@@ -144,7 +144,6 @@
     /* During auth startup, keep the landing hidden until session routing resolves. */
 
     @keyframes spin     { to { transform: rotate(360deg); } }
-    @keyframes scanLine { 0%,100%{opacity:0;transform:translateY(-100%)} 50%{opacity:1;transform:translateY(100%)} }
     .spinner { border:3px solid rgba(255,255,255,.3); border-top-color:#fff;
                border-radius:50%; width:40px; height:40px; animation:spin .8s linear infinite; }
     ::-webkit-scrollbar { width:0; background:transparent; }
@@ -1363,14 +1362,14 @@
     <div class="modal" style="max-width:500px">
       <h3>Scan Barcode</h3>
       <div style="position:relative;margin:16px 0; border-radius:12px; overflow:hidden; background:#000;">
-        <video id="barcodeVideo" style="width:100%; height: 300px; object-fit: cover;"></video>
-        <div id="barcodeScanLine" style="position:absolute;top:0;left:0;right:0;height:4px;background:var(--brand-text);box-shadow:0 0 10px var(--brand-glow);animation:scanLine 2s linear infinite;"></div>
+        <video id="barcodeVideo" autoplay muted playsinline webkit-playsinline style="display:block;width:100%;height:300px;object-fit:contain;background:#000;"></video>
       </div>
       <div id="barcodeResult">
         <div style="font-weight:700;color:var(--brand-text);margin-bottom:4px">Barcode Detected:</div>
         <div id="barcodeValue" style="font-size:18px;font-weight:700;color:var(--text-primary)"></div>
       </div>
-      <div class="actions" style="display:flex;gap:8px;justify-content:flex-end">
+      <div class="actions" style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
+        <button id="barcodeTorchBtn" class="btn-undo" type="button" style="display:none;margin-right:auto" aria-label="Turn flashlight on" aria-pressed="false">Flashlight: Off</button>
         <button id="barcodeCancelBtn" class="btn-undo">Cancel</button>
         <button id="barcodeUseBtn" class="save-btn" style="display:none">Use This Barcode</button>
       </div>
@@ -1383,6 +1382,7 @@
       <div class="row" style="margin-top:16px; display:flex; flex-direction:column; gap: 10px;">
         <button id="smartModalSellBtn" class="save-btn" style="width:100%;">Sell</button>
         <button id="smartModalRestockBtn" class="save-btn" style="width:100%; background: var(--brand);">Restock</button>
+        <button id="smartModalAddBtn" class="save-btn" style="width:100%;display:none;">Add product</button>
       </div>
       <div class="actions">
         <button id="smartModalCancel" class="btn-undo" style="margin-top:10px">Cancel</button>

@@ -2,6 +2,29 @@
 
 ## Current release and working state
 
+## 2026-12-10 — Barcode scanner decoding handoff and duplicate prevention (active PR)
+
+### Required invariants
+- A native `BarcodeDetector` read must enter the same guarded QuickShop result handler as ZXing; a diagnostic log alone is not a successful scan.
+- A single scan session must act on a barcode at most once. A late callback from a cancelled/replaced session must not fill a form or trigger Sell/Restock.
+- Ordinary Add Product scanning must check the vendor's current catalogue before populating `invBarcode`. If another product already owns the barcode, stop scanning, leave the field unchanged, and identify the existing product to the vendor.
+- Save-time duplicate validation remains in place as a second guard for manually typed/pasted barcodes. Editing a product may keep its own existing barcode.
+- Smart scan of a known barcode continues to offer Sell and Restock. Unknown barcode must not open Add Product automatically; show the barcode and an explicit Add product action. Only that action opens the workspace and prefills the barcode.
+- Native detection is used when retail formats are supported; ZXing `decodeFromStream()` on the same acquired stream remains the compatibility path where native detection is unavailable.
+- Camera stream is released on scan completion, cancel, pagehide, and app/tab background. The decorative scan line is removed; it is not a decoder or focus aid.
+- Flashlight visibility is based on the active video track's runtime `getCapabilities().torch === true` and the presence of `applyConstraints`; unsupported devices must not expose a non-functional control.
+- Flashlight ON/OFF applies advanced torch constraints to the same active track; it must not call `getUserMedia` again, restart the scanner, or interrupt native/ZXing decoding. UI state changes only after successful application; rejected constraints warn and leave scanning active.
+- Closing a supported scanner requests torch-off best-effort, stops all camera tracks, resets torch state, and clears capability state. Reopening must re-detect capability on the new stream. A late camera-permission response after cancellation must immediately stop its newly returned tracks and must not start decoding.
+
+### Scope / release gate
+- Isolated branch `fix/barcode-native-handoff-and-duplicate-guard-2026-12-10` starts at current main `0cfdafa27ce7864da30676c0f9c0edfda27770a6`; stale PR #27 is not merged or rebased into this branch.
+- No schema, Supabase, product data, stock/sale, offline queue, or service-worker changes.
+- Ten behavioural scanner tests cover native-to-form handoff, duplicate rejection, unknown smart-scan CTA, known product actions, ZXing fallback with torch support both present and absent, torch ON/OFF on one stream, unsupported capability, rejected constraints, cleanup/reopen capability reset, and permission-prompt cancellation.
+- Implementation/test commit `a0692809600b589b45453e82e23e7d4d78d17990`: Regression guards run #1396 passed (including full test execution and undefined-identifier check); Boot/navigation reliability run #134 passed. Vercel preview `dpl_8FWxF29UsPktWhz1Krq4WZ3nbc5t` READY and Netlify preview status successful for this exact SHA.
+- Owner physical testing remains outstanding: Infinix Android must verify flashlight illumination ON/OFF, scan with torch both off/on, and existing duplicate/new/known/unknown barcode paths. iPhone Safari/PWA should be checked if available; if torch is not exposed, the scanner must continue normally without the button.
+- Preview deployment readiness is not proof of physical camera or torch functionality. No merge or production deployment without explicit owner approval.
+
+
 - PR #29 application merge: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact application SHA. Post-merge Regression guards run #1325 passed. Subsequent `main` commits in this release only refresh handover/regression documentation.
 - PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Its migration was applied with owner approval before merge and verified using read-only role simulations.
 - The original exposure was a blanket `qs_listings_read_all` public SELECT policy. The live policy is now `qs_listings_read_eligible`, scoped to active founder/unexpired vendor profiles. Historical audit counts before applying the policy: 644 rows total (467 eligible, 169 inactive-vendor, 8 orphan, 0 expired-but-active).
