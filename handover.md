@@ -18,12 +18,12 @@
 - The canonical registration path does contain a direct authenticated owner update of `qs_vendor_listings.image_url` in `canonical.js`. Product sync also writes listing rows through the authenticated `qs_upsert_products_and_listings_v3` SECURITY DEFINER RPC. Product deletion RPCs remove the vendor's own rows.
 - Existing `qs_listings_write_own` is an ALL policy scoped by `auth.uid() = vendor_id`; it also provides an authenticated vendor's own-row access, including if their store becomes inactive. It must remain intact.
 
-### Proposed isolated change
+### Applied isolated change
 - Migration: `supabase/migrations/20261210065029_restrict_public_vendor_listing_reads.sql`.
 - Drops only `qs_listings_read_all` and replaces it with a SELECT policy for `anon, authenticated` requiring the matching vendor profile to be active and founder/unexpired.
 - Leaves table grants unchanged because the security-invoker marketplace views need underlying SELECT access. Leaves `qs_listings_write_own`, all RPCs, product/storefront views, vendor data, and client code unchanged.
 - Automated contract test: `tests/vendor-listings-rls-migration.test.js`.
-- Read-only live role-simulation script: `tests/vendor-listings-rls-live-verification.sql`. It checks anonymous filtering and authenticated owner access for a real inactive vendor, inside a read-only transaction rolled back at the end.
+- Read-only live role-simulation script: `tests/vendor-listings-rls-live-verification.sql`. It checks anonymous filtering, authenticated non-owner filtering, and authenticated owner access for a real inactive vendor, inside a read-only transaction rolled back at the end.
 - **Production migration applied with owner approval:** Supabase migration history records version `20261210065029` as `restrict_public_vendor_listing_reads`. The repository migration filename is aligned to that exact version to prevent a duplicate re-application on future deploys.
 - Rollback, if the migration is later applied: drop `qs_listings_read_eligible` and recreate `qs_listings_read_all` as `FOR SELECT TO public USING (true)`. Only do so if the owner requests rollback; this restores the original exposure.
 
