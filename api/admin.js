@@ -182,9 +182,57 @@ module.exports = async function handler(req, res) {
   const expected = ADMIN_PASSWORD_HASH.toLowerCase().trim();
 
   if (!token || !safeEqual(token, expected)) {
-    // Delay response to slow brute force even if client-side lockout is bypassed
+    // Durable, shared limiter: Vercel's trusted x-real-ip is HMACed so raw IPs
+    // are never stored. The database operation serializes concurrent attempts.
+    try {
+      const clientIp = String(req.headers['x-real-ip'] || '').trim();
+      // Vercel supplies x-real-ip. Refuse to fall back to caller-controlled
+      // forwarding headers if the trusted edge header is absent.
+      if (!clientIp || clientIp.length > 64 || /[,\\s]/.test(clientIp)) {
+        throw new Error('Trusted client IP unavailable');
+      }
+      const rateKey = crypto.createHmac('sha256', SUPABASE_SERVICE_KEY).update(clientIp).digest('hex');
+      const limitRes = await sbFetch('/rest/v1/rpc/admin_login_rate_limit', {
+        method: 'POST',
+        body: JSON.stringify({ p_key_hash: rateKey, p_success: false })
+      });
+      if (!limitRes.ok) throw new Error('Rate-limit storage returned ' + limitRes.status);
+      const limitRows = await limitRes.json();
+      const limit = Array.isArray(limitRows) ? limitRows[0] : limitRows;
+      if (!limit || typeof limit.blocked !== 'boolean') throw new Error('Invalid rate-limit response');
+      if (limit.blocked) {
+        const retryAfter = Math.max(1, Number(limit.retry_after_seconds) || 900);
+        res.setHeader('Retry-After', String(retryAfter));
+        res.status(429).json({ error: 'Too many failed admin login attempts. Try again after the lockout period.' });
+        return;
+      }
+    } catch (err) {
+      console.error('[QS Admin rate limit]', err);
+      res.status(503).json({ error: 'Admin login protection is temporarily unavailable. Please try again shortly.' });
+      return;
+    }
+    // Keep the existing delay as a secondary speed bump, not the security boundary.
     await new Promise(r => setTimeout(r, 600));
     res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  // A valid password resets the shared failure window. Fail closed if the
+  // reset cannot be confirmed, rather than allowing stale lockout state.
+  try {
+    const clientIp = String(req.headers['x-real-ip'] || '').trim();
+    if (!clientIp || clientIp.length > 64 || /[,\\s]/.test(clientIp)) {
+      throw new Error('Trusted client IP unavailable');
+    }
+    const rateKey = crypto.createHmac('sha256', SUPABASE_SERVICE_KEY).update(clientIp).digest('hex');
+    const resetRes = await sbFetch('/rest/v1/rpc/admin_login_rate_limit', {
+      method: 'POST',
+      body: JSON.stringify({ p_key_hash: rateKey, p_success: true })
+    });
+    if (!resetRes.ok) throw new Error('Rate-limit reset returned ' + resetRes.status);
+  } catch (err) {
+    console.error('[QS Admin rate-limit reset]', err);
+    res.status(503).json({ error: 'Admin login protection is temporarily unavailable. Please try again shortly.' });
     return;
   }
 
