@@ -77,6 +77,7 @@ function makeHarness({ products = [], native = true } = {}) {
     }
   };
   window.eval(inventorySource);
+  window.__QS_INVENTORY.initAll();
   return { dom, window, events, stream };
 }
 
