@@ -14,13 +14,15 @@ BEGIN
     INTO v_vendor_id
   FROM public.qs_vendor_listings AS vl
   LEFT JOIN public.profiles AS vendor ON vendor.id = vl.vendor_id
-  WHERE vendor.id IS NULL
-     OR vendor.is_active IS DISTINCT FROM TRUE
-     OR NOT (
-       vendor.is_founder IS TRUE
-       OR vendor.subscription_expires IS NULL
-       OR vendor.subscription_expires >= now()
-     )
+  WHERE vendor.id IS NOT NULL
+    AND (
+      vendor.is_active IS DISTINCT FROM TRUE
+      OR NOT (
+        vendor.is_founder IS TRUE
+        OR vendor.subscription_expires IS NULL
+        OR vendor.subscription_expires >= now()
+      )
+    )
   LIMIT 1;
 
   IF v_vendor_id IS NOT NULL THEN
