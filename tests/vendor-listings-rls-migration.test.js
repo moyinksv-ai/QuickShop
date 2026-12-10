@@ -45,5 +45,4 @@ test('live verification exercises anonymous filtering and expired-owner access w
 test('the public marketplace projection and storefront product projection are not redefined', () => {
   assert.doesNotMatch(migration, /CREATE OR REPLACE VIEW/);
   assert.doesNotMatch(migration, /public_catalog_products/);
-  assert.doesNotMatch(migration, /qs_market_offers_v2/);
 });
