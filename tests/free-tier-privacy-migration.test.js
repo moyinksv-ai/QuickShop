@@ -28,6 +28,8 @@ test('vendor phone is no longer directly selectable while write and RPC paths re
   assert.match(migration, /link\.token = p_token/);
   assert.match(migration, /link\.expires_at > pg_catalog\.now\(\)/);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.resolve_share_link\(text\) TO anon, authenticated/i);
+  assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*?public\.audit_logs[\s\S]*?public\.sales[\s\S]*?FROM anon/i);
+  assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*?public\.share_link_requests[\s\S]*?FROM anon, authenticated/i);
 });
 
 test('public image URL delivery is preserved while bucket-wide enumeration is removed', () => {
