@@ -48,7 +48,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.resolve_share_link(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.resolve_share_link(text) TO anon, authenticated;
 
-REVOKE SELECT
+REVOKE ALL PRIVILEGES
 ON TABLE public.share_links
 FROM anon;
 
