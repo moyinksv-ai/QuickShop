@@ -1363,9 +1363,7 @@
     if (!TOKEN) return null;
     try {
       var r = await client
-        .from('share_links')
-        .select('store_id, expires_at')
-        .eq('token', TOKEN)
+        .rpc('resolve_share_link', { p_token: TOKEN })
         .maybeSingle();
       if (r.error || !r.data) return null;
       if (r.data.expires_at && new Date(r.data.expires_at) < new Date()) {

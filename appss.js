@@ -1618,7 +1618,7 @@ function handleTouchEnd() {
         const passConfirm = (signupPassConfirm && signupPassConfirm.value) || '';
         if (!name) { toast('Please enter your full name', 'error'); if (signupName) signupName.classList.add('error'); return; }
         if (!validateEmail(email)) { toast('Please enter a valid email', 'error'); if (signupEmail) signupEmail.classList.add('error'); return; }
-        if (!pass || pass.length < 6) { toast('Password must be at least 6 characters', 'error'); if (signupPass) signupPass.classList.add('error'); return; }
+        if (!pass || pass.length < 8) { toast('Password must be at least 8 characters', 'error'); if (signupPass) signupPass.classList.add('error'); return; }
         if (pass !== passConfirm) { toast('Passwords do not match', 'error'); if (signupPassConfirm) signupPassConfirm.classList.add('error'); return; }
         // Only lock submission after synchronous validation passes; invalid input
         // must remain correctable without requiring a page reload.
@@ -1798,7 +1798,7 @@ function handleTouchEnd() {
         const email = _pendingResetEmail;
         if (!email) { toast('Session expired. Please start over.', 'error'); showResetForm(); return; }
         if (!code || code.length !== 6 || !/^\d{6}$/.test(code)) { toast('Enter the 6-digit code from your email', 'error'); if (codeEl) codeEl.classList.add('error'); return; }
-        if (!newPass || newPass.length < 6) { toast('Password must be at least 6 characters', 'error'); if (newPassEl) newPassEl.classList.add('error'); return; }
+        if (!newPass || newPass.length < 8) { toast('Password must be at least 8 characters', 'error'); if (newPassEl) newPassEl.classList.add('error'); return; }
         if (newPass !== newPassConfirm) { toast('Passwords do not match', 'error'); if (newPassConfirmEl) newPassConfirmEl.classList.add('error'); return; }
         try {
           showAuthLoading(); disableBtn(btnVerifyReset, true);
