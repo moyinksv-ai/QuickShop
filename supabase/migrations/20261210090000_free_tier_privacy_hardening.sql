@@ -26,6 +26,28 @@ ON storage.objects;
 DROP POLICY IF EXISTS share_links_anon_read
 ON public.share_links;
 
+-- Preserve the legacy opaque-token storefront route without exposing the
+-- underlying token table. The caller must possess the exact token; only the
+-- associated store UUID and expiry are returned, and expired links stay hidden.
+CREATE OR REPLACE FUNCTION public.resolve_share_link(p_token text)
+RETURNS TABLE(store_id uuid, expires_at timestamptz)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT link.store_id, link.expires_at
+  FROM public.share_links AS link
+  WHERE p_token IS NOT NULL
+    AND p_token <> ''
+    AND link.token = p_token
+    AND (link.expires_at IS NULL OR link.expires_at > pg_catalog.now())
+  LIMIT 1;
+$function$;
+
+REVOKE ALL ON FUNCTION public.resolve_share_link(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.resolve_share_link(text) TO anon, authenticated;
+
 REVOKE SELECT
 ON TABLE public.share_links
 FROM anon;
