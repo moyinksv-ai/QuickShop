@@ -19,6 +19,7 @@ CREATE OR REPLACE FUNCTION public.admin_login_rate_limit(
 )
 RETURNS TABLE(blocked boolean, retry_after_seconds integer, failure_count integer)
 LANGUAGE plpgsql
+SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
