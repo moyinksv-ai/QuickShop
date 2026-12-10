@@ -1,0 +1,83 @@
+-- Read-only behavioural checks for free-tier privacy hardening.
+-- Run after applying the migration. Every role simulation is read-only and
+-- rolled back; no customer, vendor, referral, or storage rows are modified.
+
+BEGIN READ ONLY;
+
+DO $$
+BEGIN
+  IF has_column_privilege('anon', 'public.profiles', 'phone_number', 'SELECT') THEN
+    RAISE EXCEPTION 'Anonymous role can SELECT profiles.phone_number';
+  END IF;
+
+  IF has_column_privilege('authenticated', 'public.profiles', 'phone_number', 'SELECT') THEN
+    RAISE EXCEPTION 'Authenticated role can SELECT profiles.phone_number directly';
+  END IF;
+
+  IF NOT has_column_privilege('authenticated', 'public.profiles', 'phone_number', 'UPDATE') THEN
+    RAISE EXCEPTION 'Vendor lost ability to update their own phone_number';
+  END IF;
+
+  IF NOT has_function_privilege('anon', 'public.get_vendor_phone(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Public storefront phone RPC execute grant was removed';
+  END IF;
+
+  IF NOT has_function_privilege('authenticated', 'public.get_my_profile()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Vendor own-profile RPC execute grant was removed';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'storage'
+      AND tablename = 'objects'
+      AND policyname = 'user_images_public_select'
+  ) THEN
+    RAISE EXCEPTION 'Bucket-wide public image enumeration policy still exists';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'storage'
+      AND tablename = 'objects'
+      AND policyname = 'Users can view own images'
+      AND cmd = 'SELECT'
+  ) THEN
+    RAISE EXCEPTION 'Owner-folder image metadata access policy was removed';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets
+    WHERE id = 'user_images' AND public IS TRUE
+  ) THEN
+    RAISE EXCEPTION 'user_images public bucket setting changed; public image URLs may break';
+  END IF;
+
+  IF to_regprocedure('public.resolve_referral_code(text)') IS NULL THEN
+    RAISE EXCEPTION 'Referral-code resolver is missing';
+  END IF;
+END
+$$;
+
+-- Role-level checks: phone must not be directly selectable by either API role.
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  IF has_column_privilege(current_user, 'public.profiles', 'phone_number', 'SELECT') THEN
+    RAISE EXCEPTION 'anon role retains direct phone column access';
+  END IF;
+END
+$$;
+
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF has_column_privilege(current_user, 'public.profiles', 'phone_number', 'SELECT') THEN
+    RAISE EXCEPTION 'authenticated role retains direct phone column access';
+  END IF;
+END
+$$;
+
+ROLLBACK;
