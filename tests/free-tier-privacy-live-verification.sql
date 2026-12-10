@@ -26,6 +26,20 @@ BEGIN
     RAISE EXCEPTION 'Vendor own-profile RPC execute grant was removed';
   END IF;
 
+  IF has_table_privilege('anon', 'public.share_links', 'SELECT') THEN
+    RAISE EXCEPTION 'Anonymous role can still enumerate legacy share_links tokens';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'share_links'
+      AND policyname = 'share_links_anon_read'
+  ) THEN
+    RAISE EXCEPTION 'Anonymous share_links read policy still exists';
+  END IF;
+
   IF EXISTS (
     SELECT 1
     FROM pg_policies
@@ -60,15 +74,19 @@ BEGIN
 END
 $$;
 
--- Role-level checks: phone must not be directly selectable by either API role.
+-- Role-level checks: phone must not be directly selectable by either API role,
+-- and legacy share tokens must not be visible to anonymous callers.
 SET LOCAL ROLE anon;
-DO $$
+DO $
 BEGIN
   IF has_column_privilege(current_user, 'public.profiles', 'phone_number', 'SELECT') THEN
     RAISE EXCEPTION 'anon role retains direct phone column access';
   END IF;
+  IF has_table_privilege(current_user, 'public.share_links', 'SELECT') THEN
+    RAISE EXCEPTION 'anon role retains legacy share token table access';
+  END IF;
 END
-$$;
+$;
 
 RESET ROLE;
 SET LOCAL ROLE authenticated;
