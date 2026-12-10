@@ -14,6 +14,7 @@ const verification = fs.readFileSync(
   path.join(root, 'tests/free-tier-privacy-live-verification.sql'),
   'utf8'
 );
+const catalog = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
 
 test('vendor phone is no longer directly selectable while write and RPC paths remain', () => {
   assert.match(migration, /REVOKE SELECT\s*\(phone_number\)[\s\S]*?FROM authenticated/i);
@@ -23,6 +24,10 @@ test('vendor phone is no longer directly selectable while write and RPC paths re
   assert.doesNotMatch(migration, /REVOKE UPDATE/i);
   assert.match(migration, /DROP POLICY IF EXISTS share_links_anon_read/i);
   assert.match(migration, /REVOKE SELECT\s+ON TABLE public\.share_links\s+FROM anon/i);
+  assert.match(migration, /CREATE OR REPLACE FUNCTION public\.resolve_share_link\(p_token text\)/i);
+  assert.match(migration, /link\.token = p_token/);
+  assert.match(migration, /link\.expires_at > pg_catalog\.now\(\)/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.resolve_share_link\(text\) TO anon, authenticated/i);
 });
 
 test('public image URL delivery is preserved while bucket-wide enumeration is removed', () => {
@@ -33,6 +38,9 @@ test('public image URL delivery is preserved while bucket-wide enumeration is re
   assert.match(verification, /Users can view own images/);
   assert.match(verification, /public\.share_links/);
   assert.match(verification, /legacy share token table access/);
+  assert.match(verification, /resolve_share_link/);
+  assert.match(catalog, /rpc\('resolve_share_link', \{ p_token: TOKEN \}\)/);
+  assert.doesNotMatch(catalog, /from\('share_links'\)/);
 });
 
 test('read-only verification checks API-role phone access and storefront compatibility', () => {
