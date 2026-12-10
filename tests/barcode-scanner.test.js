@@ -8,7 +8,7 @@ const { JSDOM } = require('jsdom');
 
 const inventorySource = fs.readFileSync(path.join(__dirname, '..', 'inventory.js'), 'utf8');
 
-function makeHarness({ products = [], native = true, torch = false, torchByStream = null, rejectTorch = false, detectBarcode = true } = {}) {
+function makeHarness({ products = [], native = true, torch = false, torchByStream = null, rejectTorch = false, detectBarcode = true, deferPermission = false } = {}) {
   const dom = new JSDOM(`<!doctype html><html><body>
     <div id="barcodeScannerModal" style="display:none"><div class="modal">
       <video id="barcodeVideo"></video><div id="barcodeResult"></div>
@@ -61,7 +61,11 @@ function makeHarness({ products = [], native = true, torch = false, torchByStrea
   }
   Object.defineProperty(window.navigator, 'mediaDevices', {
     configurable: true,
-    value: { getUserMedia: async () => { events.getUserMediaCount += 1; return createStream(); } }
+    value: { getUserMedia: () => {
+      events.getUserMediaCount += 1;
+      if (deferPermission) return new Promise(resolve => { events.resolvePermission = () => resolve(createStream()); });
+      return Promise.resolve(createStream());
+    } }
   });
   const video = window.document.getElementById('barcodeVideo');
   Object.defineProperty(video, 'readyState', { configurable: true, value: 4 });
@@ -163,14 +167,18 @@ test('smart scan of a saved barcode preserves Sell and Restock actions', async (
   h.dom.window.close();
 });
 
-test('browsers without native BarcodeDetector use ZXing on the acquired stream', async () => {
-  const h = makeHarness({ native: false, torch: true });
-  await h.window.__QS_INVENTORY.startScanner('form');
-  assert.equal(typeof h.events.zxingCallback, 'function');
-  h.events.zxingCallback({ getText: () => '6154000071165' }, null);
-  assert.equal(h.window.document.getElementById('invBarcode').value, '6154000071165');
-  assert.equal(h.events.stoppedTracks, 1);
-  h.dom.window.close();
+test('ZXing fallback continues to scan with torch capability both present and absent', async () => {
+  for (const torch of [true, false]) {
+    const h = makeHarness({ native: false, torch });
+    await h.window.__QS_INVENTORY.startScanner('form');
+    const button = h.window.document.getElementById('barcodeTorchBtn');
+    assert.equal(button.style.display === 'none', !torch);
+    assert.equal(typeof h.events.zxingCallback, 'function');
+    h.events.zxingCallback({ getText: () => '6154000071165' }, null);
+    assert.equal(h.window.document.getElementById('invBarcode').value, '6154000071165');
+    assert.equal(h.events.stoppedTracks, 1);
+    h.dom.window.close();
+  }
 });
 
 test('supported flashlight toggles on and off without replacing or stopping the active camera stream', async () => {
@@ -254,5 +262,20 @@ test('closing with flashlight on requests torch-off, stops the track, and reopen
   assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(h.events.stoppedTracks, 1);
   h.window.document.getElementById('barcodeCancelBtn').click();
+  h.dom.window.close();
+});
+
+test('cancelling while camera permission is pending stops a late stream and does not start decoding', async () => {
+  const h = makeHarness({ torch: true, detectBarcode: false, deferPermission: true });
+  const startup = h.window.__QS_INVENTORY.startScanner('form');
+  await tick(0);
+  assert.equal(h.events.getUserMediaCount, 1);
+  h.window.document.getElementById('barcodeCancelBtn').click();
+  h.events.resolvePermission();
+  await startup;
+  assert.equal(h.events.stoppedTracks, 1);
+  assert.equal(h.events.nativeDetectCount, 0);
+  assert.equal(h.window.document.getElementById('barcodeScannerModal').style.display, 'none');
+  assert.equal(h.window.document.getElementById('barcodeTorchBtn').style.display, 'none');
   h.dom.window.close();
 });
