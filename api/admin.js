@@ -188,7 +188,7 @@ module.exports = async function handler(req, res) {
       const clientIp = String(req.headers['x-real-ip'] || '').trim();
       // Vercel supplies x-real-ip. Refuse to fall back to caller-controlled
       // forwarding headers if the trusted edge header is absent.
-      if (!clientIp || clientIp.length > 64 || /[,\\s]/.test(clientIp)) {
+      if (!clientIp || clientIp.length > 64 || /[,\s]/.test(clientIp)) {
         throw new Error('Trusted client IP unavailable');
       }
       const rateKey = crypto.createHmac('sha256', SUPABASE_SERVICE_KEY).update(clientIp).digest('hex');
@@ -221,7 +221,7 @@ module.exports = async function handler(req, res) {
   // reset cannot be confirmed, rather than allowing stale lockout state.
   try {
     const clientIp = String(req.headers['x-real-ip'] || '').trim();
-    if (!clientIp || clientIp.length > 64 || /[,\\s]/.test(clientIp)) {
+    if (!clientIp || clientIp.length > 64 || /[,\s]/.test(clientIp)) {
       throw new Error('Trusted client IP unavailable');
     }
     const rateKey = crypto.createHmac('sha256', SUPABASE_SERVICE_KEY).update(clientIp).digest('hex');
