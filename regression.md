@@ -15,7 +15,7 @@
 - PR #31 merged to main as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner confirmed physical Android testing passed. Merge did not itself initiate production deployment.
 - Earlier PR-head test/preview details below are historical; do not treat scanner as an active PR or reopen absent a new reproducible failure.
 
-## 2026-12-10 — Premium marketplace-to-WhatsApp ordering experience (implementation in progress)
+## 2026-12-10 — Premium marketplace-to-WhatsApp ordering experience (implemented; owner visual QA pending)
 
 - Owner explicitly authorized Stages 1–3 together on isolated branch `design/premium-marketplace-ordering-flow-2026-12-10`, based on main `778389121510c5786f15ee3c8f9771c5863aca0e`.
 - Stage 1: marketplace product detail and seller offers in `search.html`; Stage 2: selected product in vendor catalog in `catalog.js`; Stage 3: cart and WhatsApp checkout visual continuity in `catalog.js`.
@@ -23,7 +23,9 @@
 - The marketplace seller CTA now describes its actual next step (“View product & order”); it must not bypass the vendor catalog or cart checkout.
 - Styling aims to improve hierarchy, imagery, offer cards, purchase controls, cart clarity, small-screen spacing, keyboard focus and reduced-motion behavior without changing business logic.
 - No DB/schema/migration, Supabase/RPC, product/stock data, offline queue, service worker, share-token, or cache/egress changes are intended.
-- CI, preview, diff review and mobile/browser visual QA remain pending until recorded against the exact final branch head. Do not merge or deploy without explicit owner approval.
+- Regression guards run #1415 passed on exact application head `898b777ab47143ca5d4bba29a3999353cefec845`: 229/229 tests and undefined-identifier lint passed. Run #1411 caught the marketplace router CSP hash change; the exact hash was added and the subsequent run passed.
+- Vercel preview `dpl_d7DTHUJxXCHdzTXJuyF1aDayjcWs` READY and Netlify deploy preview #32 succeeded for exact head `898b777ab47143ca5d4bba29a3999353cefec845`. Build readiness is not visual QA.
+- Real Android/iPhone Safari visual QA remains pending. Do not merge or deploy without explicit owner approval.
 
 - PR #29 application merge: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact application SHA. Post-merge Regression guards run #1325 passed. Subsequent `main` commits in this release only refresh handover/regression documentation.
 - PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Its migration was applied with owner approval before merge and verified using read-only role simulations.
