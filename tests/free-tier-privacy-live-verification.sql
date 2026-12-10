@@ -40,6 +40,21 @@ BEGIN
     RAISE EXCEPTION 'Anonymous share_links read policy still exists';
   END IF;
 
+  IF NOT has_function_privilege('anon', 'public.resolve_share_link(text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Anonymous catalog token resolver execute grant is missing';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_proc
+    WHERE oid = 'public.resolve_share_link(text)'::regprocedure
+      AND prosecdef IS TRUE
+      AND prosrc LIKE '%link.token = p_token%'
+      AND prosrc LIKE '%link.expires_at > pg_catalog.now()%'
+  ) THEN
+    RAISE EXCEPTION 'Catalog token resolver no longer enforces exact token and expiry checks';
+  END IF;
+
   IF EXISTS (
     SELECT 1
     FROM pg_policies
