@@ -1502,3 +1502,15 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Live verification after application: marketplace offers 356; offers without either image 0; canonical marketplace products 352; marketplace category memberships 225; invalid/image-less category memberships 0. Storefront public catalogue still returns 364 in-stock rows, including 1 without an image. This confirms the marketplace-only rule and unchanged storefront behavior.
 - The offer count changed from 357 to 356, so existing marketplace freshness reconciliation detects the eligibility change and rebuilds the authoritative first page; no new client fetch loop or broad catalogue reload was introduced.
 - Regression CI passed for the exact branch head. Android auth journey was confirmed by the owner earlier; this image eligibility update is database-view-only plus migration/test files. Verify a marketplace refresh on Android if convenient.
+
+
+## Completed release — free-tier privacy and GraphQL hardening (2026-12-10)
+
+- PR #30 `security/free-tier-hardening-2026-12-10` was squash-merged with owner approval as `d0aaf18ae100bb53fb56eed7854b699a046949dd`. The exact main migration file is `supabase/migrations/20261210090000_free_tier_privacy_hardening.sql`.
+- Supabase production project `wicpvvypqpaljuexmczi`: migration `20261210081905_free_tier_privacy_hardening` applied successfully and appears exactly once in migration history.
+- Immediately ran `tests/free-tier-privacy-live-verification.sql` through the read-only SQL executor. It completed without exception and returned no rows; the script uses `BEGIN READ ONLY`, role simulations for anon/authenticated, and `ROLLBACK`.
+- Verified by the script: authenticated cannot directly SELECT `profiles.phone_number` but retains UPDATE; public `get_vendor_phone(uuid)` and authenticated `get_my_profile()` remain executable; anon cannot directly access `share_links`; the legacy catalog token path has the exact-token/expiry `resolve_share_link(text)` RPC; private vendor tables have no anon grants; `share_link_requests` is inaccessible to anon/authenticated while service_role retains SELECT/INSERT; owner image metadata policy and public `user_images` bucket remain; private referral-code backing table and constrained resolver remain intact.
+- Client signup and password-reset checks now require 8 characters; existing sign-in remains compatible with 6-character legacy passwords. Owner confirmed the Supabase Auth server-side minimum has also been set to 8. Leaked-password protection remains unavailable on the Free plan; it was not enabled.
+- The authenticated INSERT policy on `qs_canonical_products` was deliberately preserved pending a separate evidence-based decision. Do not silently revoke it.
+- GitHub commit status for merge SHA reports Vercel deployment completed successfully. A fresh physical Android storefront/share-link/vendor-profile smoke test was not performed in this release; do not claim device verification.
+- No customer/vendor rows were modified by the migration or verification. No paid Supabase features or branches were used.
