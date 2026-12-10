@@ -37,6 +37,35 @@ BEGIN
     RAISE EXCEPTION 'Authenticated owner read grant for legacy share_links was removed';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM (VALUES
+      ('audit_logs'),
+      ('categories'),
+      ('notes'),
+      ('payout_requests'),
+      ('profile'),
+      ('referrals'),
+      ('sales')
+    ) AS private_table(table_name)
+    WHERE has_table_privilege('anon', format('public.%I', table_name), 'SELECT')
+       OR has_table_privilege('anon', format('public.%I', table_name), 'INSERT')
+       OR has_table_privilege('anon', format('public.%I', table_name), 'UPDATE')
+       OR has_table_privilege('anon', format('public.%I', table_name), 'DELETE')
+  ) THEN
+    RAISE EXCEPTION 'Anonymous role retains grants on vendor-private GraphQL tables';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.share_link_requests', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.share_link_requests', 'SELECT') THEN
+    RAISE EXCEPTION 'Share-link rate-limit records remain directly visible to API roles';
+  END IF;
+
+  IF NOT has_table_privilege('service_role', 'public.share_link_requests', 'INSERT')
+     OR NOT has_table_privilege('service_role', 'public.share_link_requests', 'SELECT') THEN
+    RAISE EXCEPTION 'share-products Edge Function lost service_role rate-limit access';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname = 'public'
