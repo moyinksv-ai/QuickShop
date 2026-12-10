@@ -332,6 +332,7 @@ async function invokeGetVendors(claimsResponse) {
     { id: 'vendor-without-claim', business_name: 'No Claim Store', name: 'No Claim Owner', is_active: false, is_founder: false, created_at: '2026-10-02T10:00:00Z' }
   ];
   global.fetch = async url => {
+    if (url.includes('/rest/v1/rpc/admin_login_rate_limit')) return fakeResponse(200, [{ blocked: false, retry_after_seconds: 0, failure_count: 0 }]);
     if (url.includes('/rest/v1/rpc/admin_get_vendors')) return fakeResponse(200, profiles);
     if (url.includes('/auth/v1/admin/users')) return fakeResponse(200, { users: [] });
     if (url.includes('/rest/v1/payment_claims')) return claimsResponse;
@@ -350,7 +351,7 @@ async function invokeGetVendors(claimsResponse) {
   try {
     await adminHandler({
       method: 'POST',
-      headers: { origin: 'https://quickshop.test', 'x-admin-token': process.env.ADMIN_PASSWORD_HASH },
+      headers: { origin: 'https://quickshop.test', 'x-real-ip': '203.0.113.9', 'x-admin-token': process.env.ADMIN_PASSWORD_HASH },
       body: { action: 'get_vendors' }
     }, response);
     return response;
