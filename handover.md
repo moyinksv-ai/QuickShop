@@ -1,13 +1,41 @@
 # QuickShop Engineering Handover
-**Updated:** 2026-12-08  
+**Updated:** 2026-12-10  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Active working branch:** fix/csv-import-durable-queue-2026-12-08 (CSV bulk-import reliability; not merged). Branch base: main at 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2; latest application-code head: 19e23f7d5201e51d9de12aa20e016db7e8ad920b.  
-**Production code deployed:** PR #25 merge commit 6c693fa3cbdb5396ffb5f3312b4b8e4a191d7ed2. Vercel production deployment dpl_8cPfgkMskMgaGpeSd2dGcEuHi1WC is READY for this exact SHA (https://quickshopper-nuqaugvc2-moyinks-projects-5a3815db.vercel.app). Owner confirmed PR #25 Android preview worked before merge.  
-**Release rule:** PR #25 was explicitly accepted by the owner after Android preview testing. All future merges/deployments, schema changes, and destructive data operations still require explicit user approval.
+**Current `main`:** `1e55a23788e42036b41eb823d0cbdafb5410bcc6` (PR #28, server-side admin login rate limiting). Production Vercel deployment `dpl_57qMLh9Z99oE1S9myj4UoS9tEW8x` is READY for this exact SHA. Owner confirmed the production admin login test worked as expected.  
+**Current working branch:** `security/vendor-listings-rls-2026-12-10`, based directly on the above main SHA. It contains a proposed RLS policy migration and verification tests; it is not merged and has not been applied to Supabase production.  
+**Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval. This security task is deliberately limited to the vendor-listing RLS boundary.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
+## Current work — vendor listing public-read RLS hardening (2026-12-10)
+
+### Confirmed live issue
+- Production Supabase project: `wicpvvypqpaljuexmczi`.
+- `public.qs_vendor_listings` has RLS enabled, but its `qs_listings_read_all` policy is `FOR SELECT TO public USING (true)`. This makes every listing row visible to anonymous and authenticated API roles.
+- Read-only production count: 644 listing rows: 467 currently eligible vendor rows, 169 rows belonging to inactive vendors, 8 orphan rows with no matching profile, and 0 expired-but-active rows. Thus 177 rows are outside the current active-vendor marketplace entitlement boundary.
+- `qs_market_eligible_vendors_v2` defines eligibility as `is_active = true` and (founder OR no expiry OR expiry >= now()). The proposed RLS predicate mirrors that exact rule.
+- `qs_market_offers_v2` and `qs_market_product_category_membership_v2` are security-invoker projections. Public and authenticated clients read these curated views; the browser does not query `qs_vendor_listings` directly for marketplace browsing.
+- The canonical registration path does contain a direct authenticated owner update of `qs_vendor_listings.image_url` in `canonical.js`. Product sync also writes listing rows through the authenticated `qs_upsert_products_and_listings_v3` SECURITY DEFINER RPC. Product deletion RPCs remove the vendor's own rows.
+- Existing `qs_listings_write_own` is an ALL policy scoped by `auth.uid() = vendor_id`; it also provides an authenticated vendor's own-row access, including if their store becomes inactive. It must remain intact.
+
+### Proposed isolated change
+- Migration: `supabase/migrations/20261210120000_restrict_public_vendor_listing_reads.sql`.
+- Drops only `qs_listings_read_all` and replaces it with a SELECT policy for `anon, authenticated` requiring the matching vendor profile to be active and founder/unexpired.
+- Leaves table grants unchanged because the security-invoker marketplace views need underlying SELECT access. Leaves `qs_listings_write_own`, all RPCs, product/storefront views, vendor data, and client code unchanged.
+- Automated contract test: `tests/vendor-listings-rls-migration.test.js`.
+- Read-only live role-simulation script: `tests/vendor-listings-rls-live-verification.sql`. It checks anonymous filtering and authenticated owner access for a real inactive vendor, inside a read-only transaction rolled back at the end.
+- No Supabase production migration has been applied. Do not apply it until the owner approves after PR review and test evidence.
+- Rollback, if the migration is later applied: drop `qs_listings_read_eligible` and recreate `qs_listings_read_all` as `FOR SELECT TO public USING (true)`. Only do so if the owner requests rollback; this restores the original exposure.
+
+### Scope and regression invariants
+- Public marketplace browsing must continue to work through the existing invoker views for active eligible vendors.
+- Anonymous and non-owner authenticated callers must not see listing rows for inactive, expired, or orphan vendors.
+- An authenticated vendor must still see/update their own listing row through the existing owner policy, even if the vendor is inactive.
+- Do not alter marketplace offer/category projections, storefront stock/image eligibility, egress/cache behaviour, product sync RPCs, or product/sales mutation semantics.
+- Do not revoke table grants in this change; that would break security-invoker views and/or owner operations.
+
 ---
+
 
 ## Add Product draft lifecycle hotfix — 2026-11-07
 
