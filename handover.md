@@ -24,7 +24,7 @@
 - Leaves table grants unchanged because the security-invoker marketplace views need underlying SELECT access. Leaves `qs_listings_write_own`, all RPCs, product/storefront views, vendor data, and client code unchanged.
 - Automated contract test: `tests/vendor-listings-rls-migration.test.js`.
 - Read-only live role-simulation script: `tests/vendor-listings-rls-live-verification.sql`. It checks anonymous filtering and authenticated owner access for a real inactive vendor, inside a read-only transaction rolled back at the end.
-- No Supabase production migration has been applied. Do not apply it until the owner approves after PR review and test evidence.
+- **Production migration applied with owner approval:** Supabase migration history records version `20261210065029` as `restrict_public_vendor_listing_reads`. The repository migration filename is aligned to that exact version to prevent a duplicate re-application on future deploys.
 - Rollback, if the migration is later applied: drop `qs_listings_read_eligible` and recreate `qs_listings_read_all` as `FOR SELECT TO public USING (true)`. Only do so if the owner requests rollback; this restores the original exposure.
 
 ### Scope and regression invariants
