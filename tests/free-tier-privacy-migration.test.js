@@ -39,7 +39,7 @@ test('public image URL delivery is preserved while bucket-wide enumeration is re
   assert.match(verification, /user_images.*public/i);
   assert.match(verification, /Users can view own images/);
   assert.match(verification, /public\.share_links/);
-  assert.match(verification, /legacy share token table access/);
+  assert.match(verification, /legacy share_links table privileges/);
   assert.match(verification, /resolve_share_link/);
   assert.match(catalog, /rpc\('resolve_share_link', \{ p_token: TOKEN \}\)/);
   assert.doesNotMatch(catalog, /from\('share_links'\)/);
