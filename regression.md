@@ -8,7 +8,7 @@
 - The application marketplace uses `qs_market_offers_v2` and related security-invoker views, not direct table reads. `canonical.js` does directly update an owner's listing image; the existing `qs_listings_write_own` ALL policy must be preserved. Product sync uses authenticated SECURITY DEFINER RPCs.
 - Proposed migration replaces only the blanket read policy with active/founder/unexpired vendor eligibility. It does not revoke grants or change views, RPCs, client code, products, storefronts, or vendor data.
 - Tests added: `tests/vendor-listings-rls-migration.test.js` (automated migration contract) and `tests/vendor-listings-rls-live-verification.sql` (read-only role-simulation checks for anonymous filtering, public eligible reads, and inactive owner access). The SQL verification runs in `BEGIN READ ONLY` and ends with `ROLLBACK`.
-- Production migration status: NOT APPLIED. No merge/deployment authorized or performed. After PR CI/preview and review, request explicit approval before applying to production.
+- Production migration status: APPLIED and verified read-only with owner approval (version `20261210065029`). PR #29 remains open/draft and unmerged; application deployment is not required because only database RLS changed. Do not merge or close the PR until its final CI and review are complete.
 
 ## 2026-12-10 — Vendor listing public-read RLS hardening (pending)
 
