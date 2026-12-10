@@ -90,6 +90,33 @@ $$;
 -- own listings even if the vendor is inactive/expired.
 RESET ROLE;
 SET LOCAL ROLE authenticated;
+
+-- A signed-in non-owner must not bypass the public eligibility boundary.
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000000', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"authenticated","sub":"00000000-0000-0000-0000-000000000000"}',
+  true
+);
+
+DO $
+DECLARE
+  v_vendor_id text := current_setting('qs_test.ineligible_vendor_id', true);
+  v_visible bigint;
+BEGIN
+  IF v_vendor_id IS NOT NULL AND v_vendor_id <> '' THEN
+    SELECT count(*) INTO v_visible
+    FROM public.qs_vendor_listings
+    WHERE vendor_id = v_vendor_id::uuid;
+
+    IF v_visible <> 0 THEN
+      RAISE EXCEPTION 'Authenticated non-owner read exposed % ineligible listing rows', v_visible;
+    END IF;
+  END IF;
+END
+$;
+
+-- The actual owner must still be able to read their own inactive/expired rows.
 SELECT set_config(
   'request.jwt.claim.sub',
   coalesce(current_setting('qs_test.ineligible_vendor_id', true), ''),
