@@ -36,6 +36,8 @@ test('live verification exercises anonymous filtering and expired-owner access w
   assert.match(verification, /BEGIN READ ONLY/);
   assert.match(verification, /SET LOCAL ROLE anon/);
   assert.match(verification, /SET LOCAL ROLE authenticated/);
+  assert.match(verification, /Authenticated non-owner read exposed/);
+  assert.match(verification, /Authenticated vendor lost access to their own/);
   assert.match(verification, /qs_vendor_listings/);
   assert.match(verification, /qs_test\.ineligible_vendor_id/);
   assert.match(verification, /ROLLBACK/);
