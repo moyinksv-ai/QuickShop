@@ -117,14 +117,14 @@ QuickShop is an active vendor/buyer marketplace PWA built with GitHub, Vercel pr
 >
 > The older branch/preview observations and “must re-verify” status below are historical investigation records. They must not override this current-main status. Reopen any delivered behaviour only if new reproducible evidence shows a regression.
 
-### Last known implementation state (must re-verify)
+### Historical implementation checkpoint (superseded; retained for audit trail)
 - Branch: `design/quickshop-ui-refinement`
 - Last previously reported commit: `e616e21b2f55377f6c57cf1658051b2a8db3d52b` (re-fetch current branch HEAD; do not assume this is still HEAD).
 - Previously reported Vercel preview: https://quickshopper-bst883j2s-moyinks-projects-5a3815db.vercel.app (verify it still corresponds to the current branch commit).
 - Previous report: Vercel READY; 34/34 regression tests passed; real mobile/browser QA still pending.
 - The latest repository comparison observed during this handover: branch is 9 commits ahead of `main`, 0 behind. Changed files included `appss.js`, `document.md`, `index.html`, `inventory.js`, `styless.css`, and `tests/regression-guards.test.js`. Re-run comparison before any write.
 
-### User's new direct preview observations (treat as acceptance criteria)
+### Historical preview observations (resolved by later work; retained for audit trail)
 The user manually opened the WP10 preview and confirmed:
 1. Add Product screen is now full-screen. **This is good and should be preserved.**
 2. Entered values do not appear after a page refresh. The user expects draft progress to be saved/resumable, so determine whether this is a real persistence defect or a draft not being restored/rendered.
@@ -135,7 +135,7 @@ The user manually opened the WP10 preview and confirmed:
 7. Browser/device Back must not be used to control form-field progression. The earlier agreed direction was explicit in-form navigation (e.g. arrows/next controls) for field progression; page navigation/back is separate.
 8. User asks whether progress can be saved and resumed; this is approved in principle, but implementation must be robust and maintainable. Avoid complex persistence unless its lifecycle and isolation are proven.
 
-### Required investigation before any WP10 fix
+### Historical investigation checklist (use only if a delivered behaviour regresses)
 - Trace Add Product route entry, refresh/deep-link handling, history state, app shell routing and Back button handler.
 - Trace draft creation, debounce/autosave, storage key, user/vendor scoping, hydration order, validation, image/file handling, successful save cleanup and explicit discard.
 - Determine why refresh falls back to Home and why the Back control is inert. Do not paper over by adding another navigation handler without identifying competing handlers.
@@ -154,7 +154,7 @@ The user is exploring a simpler bulk-friendly flow:
 - Do not assume WhatsApp-style caption should replace the product name. Determine the cleanest mapping and ask the user if a product decision materially affects data or UX.
 - Any new path must feed the existing canonical product creation/save pipeline, not fork business logic.
 
-### Previously reported WP10 work
+### Historical scope notes
 - WP10-B: Add Product workspace and add-only autosave; shared product form moved into workspace while preserving existing save logic.
 - Existing scanner, validation, image fields and offline sync queue reportedly preserved.
 - Drafts reportedly isolated by user, resumable/discardable and cleared after successful creation. The user's latest test indicates this behaviour is not working end-to-end; verify source and actual preview rather than trusting prior claims.
