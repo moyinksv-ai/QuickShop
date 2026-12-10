@@ -1,7 +1,7 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-10  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Current `main`:** `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (PR #29 squash merge). Production Vercel deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact SHA. Post-merge GitHub Regression guards workflow run #1325 passed.  
+**PR #29 application merge:** `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (squash merge). Production Vercel deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact application SHA. Post-merge GitHub Regression guards workflow run #1325 passed. The release documentation was subsequently refreshed on `main` in documentation-only commits.  
 **Latest release:** PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Supabase migration `20261210065029` is applied exactly once and the live RLS policy is active.  
 **Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval. This security task is deliberately limited to the vendor-listing RLS boundary.
 
@@ -13,7 +13,7 @@
 - Production Supabase project: `wicpvvypqpaljuexmczi`.
 - Before the release, `public.qs_vendor_listings` had a blanket `qs_listings_read_all` policy (`FOR SELECT TO public USING (true)`), exposing every listing row to anonymous and authenticated API roles. PR #29 replaced it with the eligibility-scoped `qs_listings_read_eligible` policy.
 - Read-only production count: 644 listing rows: 467 currently eligible vendor rows, 169 rows belonging to inactive vendors, 8 orphan rows with no matching profile, and 0 expired-but-active rows. Thus 177 rows are outside the current active-vendor marketplace entitlement boundary.
-- `qs_market_eligible_vendors_v2` defines eligibility as `is_active = true` and (founder OR no expiry OR expiry >= now()). The proposed RLS predicate mirrors that exact rule.
+- `qs_market_eligible_vendors_v2` defines eligibility as `is_active = true` and (founder OR no expiry OR expiry >= now()). The applied RLS predicate mirrors that exact rule.
 - `qs_market_offers_v2` and `qs_market_product_category_membership_v2` are security-invoker projections. Public and authenticated clients read these curated views; the browser does not query `qs_vendor_listings` directly for marketplace browsing.
 - The canonical registration path does contain a direct authenticated owner update of `qs_vendor_listings.image_url` in `canonical.js`. Product sync also writes listing rows through the authenticated `qs_upsert_products_and_listings_v3` SECURITY DEFINER RPC. Product deletion RPCs remove the vendor's own rows.
 - Existing `qs_listings_write_own` is an ALL policy scoped by `auth.uid() = vendor_id`; it also provides an authenticated vendor's own-row access, including if their store becomes inactive. It must remain intact.
