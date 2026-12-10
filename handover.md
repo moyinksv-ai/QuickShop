@@ -7,7 +7,7 @@
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
-## Active implementation — barcode scanner result routing and duplicate prevention (2026-12-10)
+## Active implementation — barcode scanner result routing, duplicate prevention and flashlight (2026-12-10)
 
 - New isolated branch: `fix/barcode-native-handoff-and-duplicate-guard-2026-12-10`, created from verified `main` SHA `0cfdafa27ce7864da30676c0f9c0edfda27770a6`. This does not reuse or merge the stale PR #27 branch (based on `6c693fa`); PR #27 remains parked pending separate owner direction.
 - Root cause from the owner's physical diagnostic: Chrome's native `BarcodeDetector` repeatedly decoded the Infinix barcode, but PR #27 treated native reads as diagnostic-only; only ZXing callbacks entered QuickShop's workflow. The prior scanner therefore logged successful reads without using them.
@@ -15,8 +15,11 @@
 - Form scan now checks the vendor's current product catalogue before filling the barcode. If it already exists, scanning stops and the vendor is told which product owns that barcode; the field is not populated. The existing save-time `validateProduct()` duplicate check remains as a second guard, including manual barcode entry. Editing a product may retain its own existing barcode.
 - Smart scan: known barcode retains Sell/Restock; unknown barcode opens a not-found message showing the scanned value and an explicit Add product button. The Add Product workspace opens and receives the barcode only after that button is tapped.
 - Removed the decorative scan-line element and animation. Video preview is inline-compatible, muted, and uses `object-fit: contain` so barcode edges are not cropped.
-- No database/schema, Supabase, stock, sales, sync queue, service-worker, or production changes. Physical Android and iPhone QA and exact-head CI remain release gates. Do not merge or deploy without owner approval.
-- Behavioural tests added in `tests/barcode-scanner.test.js` for native read handoff, duplicate rejection, explicit unknown-product CTA, existing-product Sell/Restock, and ZXing compatibility fallback.
+- Camera flashlight/torch control uses the already-acquired active video track. After camera startup, QuickShop checks `track.getCapabilities().torch === true` and `track.applyConstraints`; the button is shown only when both support and capability are present. ON/OFF uses `applyConstraints({ advanced: [{ torch: true|false }] })` without reacquiring or restarting the stream. Rejected constraints produce a warning while scanning continues; UI state changes only after a successful constraint application.
+- Torch cleanup is part of `stopScanner()`: request torch-off on the supported active track, then stop/release the camera track regardless of the optional constraint result. Every new scan session resets the torch UI and detects capabilities on its newly acquired track. Unsupported cameras (including Safari/device combinations that do not expose the API) have no active flashlight control; no universal iPhone torch support is claimed.
+- Exact implementation/test commit: `a0692809600b589b45453e82e23e7d4d78d17990`. GitHub Regression guards run #1396 and Boot/navigation reliability run #134 both completed successfully for this exact SHA. Vercel preview `dpl_8FWxF29UsPktWhz1Krq4WZ3nbc5t` is READY for the same SHA; Netlify preview check also succeeded. Preview URL: https://quickshopper-gm3suhqki-moyinks-projects-5a3815db.vercel.app.
+- No database/schema, Supabase, stock, sales, sync queue, service-worker, or production changes. Physical Infinix Android torch/scan QA and iPhone Safari/PWA QA remain pending; do not claim physical functionality until owner confirmation. Do not merge or deploy to production without owner approval.
+- Ten scanner behavioural tests in `tests/barcode-scanner.test.js` cover native read handoff, duplicate rejection, explicit unknown-product CTA, known-product Sell/Restock, ZXing fallback with torch present/absent, flashlight ON/OFF without stream replacement, unsupported capability, rejected constraints, torch cleanup/reopen capability reset, and cancellation while camera permission is pending.
 
 
 ## Completed release — vendor listing public-read RLS hardening (2026-12-10)
