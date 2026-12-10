@@ -71,6 +71,23 @@ BEGIN
   IF to_regprocedure('public.resolve_referral_code(text)') IS NULL THEN
     RAISE EXCEPTION 'Referral-code resolver is missing';
   END IF;
+
+  IF has_table_privilege('anon', 'private.referral_codes', 'SELECT')
+     OR has_table_privilege('authenticated', 'private.referral_codes', 'SELECT') THEN
+    RAISE EXCEPTION 'Referral-code backing table is directly readable by an API role';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_proc
+    WHERE oid = 'public.resolve_referral_code(text)'::regprocedure
+      AND prosecdef IS TRUE
+      AND prorettype = 'uuid'::regtype
+      AND prosrc LIKE '%^[0-9a-fA-F]{16}$%'
+      AND prosrc LIKE '%limit 1%'
+  ) THEN
+    RAISE EXCEPTION 'Referral resolver no longer has its constrained UUID-only lookup contract';
+  END IF;
 END
 $$;
 
