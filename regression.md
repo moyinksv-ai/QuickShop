@@ -1270,3 +1270,10 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - Owner confirmed Supabase Auth minimum password length is set to 8. Leaked-password protection remains a Free-tier limitation and is not enabled.
 - No vendor/customer data rows were changed. No physical Android smoke test was performed after this migration; retain that as a manual acceptance check if the owner wants one.
 - Preserve the `qs_canonical_products` authenticated INSERT policy pending a separate review; it was intentionally not changed.
+
+## 2026-12-10 — Post-PR #30 smoke test and PR #31 scanner acceptance
+
+- **PR #30 production smoke test: owner-confirmed complete.** The owner confirmed all four Android checks passed after the production release: (1) edit/save vendor WhatsApp phone number and confirm storefront contact, (2) public storefront product images load, (3) product/catalog share links resolve including an older token-based link, and (4) vendor can access their own uploaded images while editing products.
+- This owner confirmation supersedes the earlier release-time note that no physical Android smoke test had yet been performed. That earlier statement remains as historical chronology only; it is not a current outstanding acceptance item.
+- **PR #31 barcode scanner: merged and owner-tested.** Merge SHA: `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`. The owner reported physical Android testing passed. The merge itself did not initiate a production deployment; do not infer production deployment status from the merge.
+- **Next planned workstream: storefront experience.** Start read-only. Audit the current customer-facing product/WhatsApp ordering page, Browse visibility on initial viewport, and loading/navigation transitions. Preserve public storefront first-paint isolation, storefront-owned loading skeleton, direct and legacy token share routes, marketplace image eligibility versus storefront stock-only eligibility, and existing cache/egress safeguards. No redesign or implementation is authorized merely by this workstream being next; first establish current behaviour, affected files, dependencies, and a narrowly scoped proposal.
