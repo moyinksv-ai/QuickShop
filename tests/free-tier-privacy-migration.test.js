@@ -22,7 +22,7 @@ test('vendor phone is no longer directly selectable while write and RPC paths re
   assert.doesNotMatch(migration, /DROP FUNCTION|REVOKE EXECUTE/i);
   assert.doesNotMatch(migration, /REVOKE UPDATE/i);
   assert.match(migration, /DROP POLICY IF EXISTS share_links_anon_read/i);
-  assert.match(migration, /REVOKE SELECT\\s+ON TABLE public\\.share_links\\s+FROM anon/i);
+  assert.match(migration, /REVOKE SELECT\s+ON TABLE public\.share_links\s+FROM anon/i);
 });
 
 test('public image URL delivery is preserved while bucket-wide enumeration is removed', () => {
@@ -31,7 +31,7 @@ test('public image URL delivery is preserved while bucket-wide enumeration is re
   assert.doesNotMatch(migration, /ALTER BUCKET|UPDATE storage\.buckets|SET public\s*=\s*false/i);
   assert.match(verification, /user_images.*public/i);
   assert.match(verification, /Users can view own images/);
-  assert.match(verification, /public\\.share_links/);
+  assert.match(verification, /public\.share_links/);
   assert.match(verification, /legacy share token table access/);
 });
 
