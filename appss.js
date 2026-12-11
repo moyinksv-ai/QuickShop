@@ -7461,6 +7461,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const phoneRaw    = phoneInput ? phoneInput.value.trim() : '';
         const parsedPhone = normalizeQuickShopWhatsAppPhone(phoneRaw);
         const newPhone    = parsedPhone.valid ? parsedPhone.digits : '';
+        const existingPhoneDigits = String(loadedStoreProfile && loadedStoreProfile.phone_number || '').replace(/\D/g, '');
+        const enteredPhoneDigits = phoneRaw.replace(/\D/g, '');
+        const phoneUnchanged = !!existingPhoneDigits && enteredPhoneDigits === existingPhoneDigits;
         const u  = getUser();
         const sb = getClient();
         if (!u || !sb) { toast('Not logged in', 'error'); return; }
@@ -7473,7 +7476,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           if (businessInput) businessInput.focus();
           return;
         }
-        if (phoneRaw && !parsedPhone.valid) {
+        if (phoneRaw && !parsedPhone.valid && !phoneUnchanged) {
           toast(parsedPhone.reason === 'country-code'
             ? 'Use the international number with country code, e.g. 2348012345678 — not 08012345678.'
             : 'Enter 7–15 digits with the international country code.', 'error');
@@ -7513,7 +7516,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
               throw new Error('QuickShop could not create your store link. Please try again.');
             }
             const storeUrl = window.location.origin + '/' + encodeURIComponent(publicSlug);
-            const hasPhone = !!newPhone || !!(loadedStoreProfile && loadedStoreProfile.phone_number);
+            const existingPhoneStatus = normalizeQuickShopWhatsAppPhone(loadedStoreProfile && loadedStoreProfile.phone_number);
+            const hasPhone = !!newPhone || existingPhoneStatus.valid;
             storeUpgradeFlow = false;
             toast('Your QuickShop store link is ready ✓');
             renderSettingsPanel();
