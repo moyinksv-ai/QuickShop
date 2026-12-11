@@ -763,23 +763,27 @@
       var sb = window.__QS_SUPABASE && window.__QS_SUPABASE.client;
       if (!sb) { notify('Not connected — please try again.', 'error'); return; }
 
-      var profile = await sb.from('profiles').select('business_name,slug').eq('id', userId).maybeSingle();
-      var businessName = (profile.data && profile.data.business_name) || '';
-      var existingSlug  = (profile.data && profile.data.slug) || null;
-      // Pass the already-fetched slug and business_name into getOrCreateSlug
-      // so it can skip its own redundant DB fetch when the data is already known.
-      var slug = await getOrCreateSlug(sb, userId, businessName, existingSlug);
+      // Allocate the permanent public identity in one authenticated database
+      // transaction. The allocator owns collision handling and never changes
+      // the legacy slug used by links customers already have.
+      var slugResult = await sb.rpc('qs_get_or_create_public_slug');
+      if (!slugResult || slugResult.error || typeof slugResult.data !== 'string' ||
+          !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slugResult.data)) {
+        throw new Error((slugResult && slugResult.error && slugResult.error.message) ||
+          'Could not create your public store link. Please try again.');
+      }
+      var publicSlug = slugResult.data;
 
       // Persist phone — validate at write site as defence-in-depth before
       // touching the DB (getSellerPhone already validates, this is a second check).
       var _phoneForDb = phone ? phone.replace(/\D/g, '').slice(0, 15) : '';
       if (isValidPhone(_phoneForDb)) {
-        await sb.from('profiles').update({ phone_number: _phoneForDb }).eq('id', userId);
+        var phoneWrite = await sb.from('profiles').update({ phone_number: _phoneForDb }).eq('id', userId);
+        if (phoneWrite && phoneWrite.error) throw phoneWrite.error;
       }
 
-      var catalogUrl = BASE_URL
-        + '/?store=' + encodeURIComponent(slug)
-        + '&phone=' + encodeURIComponent(phone);
+      // New shares contain only the clean public identity — never a phone number.
+      var catalogUrl = BASE_URL + '/' + encodeURIComponent(publicSlug);
 
       var message = '🛒 Check out my product catalog:\n' + catalogUrl;
       openShareSheet(message);
@@ -895,32 +899,5 @@
     btn.addEventListener('click', handleShareClick);
   };
 
-
-  // ── Slug helpers (kept inside IIFE — no global scope pollution) ──
-
-  function slugify(text) {
-    return String(text || '').toLowerCase().trim()
-      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'store';
-  }
-
-  async function getOrCreateSlug(sb, userId, businessName, existingSlug) {
-    // If the caller already fetched the slug, use it directly — skip the DB round-trip.
-    if (existingSlug) return existingSlug;
-    var ex = await sb.from('profiles').select('slug,business_name').eq('id', userId).maybeSingle();
-    if (ex.data && ex.data.slug) return ex.data.slug;
-    var base = slugify(businessName || (ex.data && ex.data.business_name) || 'store');
-    var slug = base;
-    // First collision check — append last 4 chars of userId
-    var clash = await sb.from('profiles').select('id').eq('slug', slug).neq('id', userId).maybeSingle();
-    if (clash.data) {
-      slug = base + '-' + userId.replace(/-/g,'').slice(-4);
-      // Second collision check — extremely unlikely but guarded.
-      // Append a 6-char timestamp suffix to guarantee uniqueness.
-      var clash2 = await sb.from('profiles').select('id').eq('slug', slug).neq('id', userId).maybeSingle();
-      if (clash2.data) slug = base + '-' + Date.now().toString(36).slice(-6);
-    }
-    await sb.from('profiles').update({ slug: slug }).eq('id', userId);
-    return slug;
-  }
 
 })();
