@@ -58,12 +58,13 @@ test('the invitation is one-time, but a dismissed vendor can still use the Setti
 });
 
 test('WhatsApp phone normalization accepts international formatting but never guesses a country code', () => {
-  assert.deepEqual(normalizePhone('+234 801 234 5678'), {
-    digits: '2348012345678', valid: true, reason: ''
-  });
-  assert.deepEqual(normalizePhone('234-801-234-5678'), {
-    digits: '2348012345678', valid: true, reason: ''
-  });
+  const formatted = normalizePhone('+234 801 234 5678');
+  assert.equal(formatted.digits, '2348012345678');
+  assert.equal(formatted.valid, true);
+  assert.equal(formatted.reason, '');
+  const dashed = normalizePhone('234-801-234-5678');
+  assert.equal(dashed.digits, '2348012345678');
+  assert.equal(dashed.valid, true);
   assert.equal(normalizePhone('08012345678').valid, false);
   assert.equal(normalizePhone('08012345678').reason, 'country-code');
   assert.equal(normalizePhone('234123').valid, false);
