@@ -6809,10 +6809,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         upgradeRow.style.display = 'flex';
         const rowTitle = upgradeRow.querySelector('[data-upgrade-title]');
         const rowSub = upgradeRow.querySelector('[data-upgrade-sub]');
-        if (rowTitle) rowTitle.textContent = profile.public_slug ? 'Your QuickShop Store Link' : 'QuickShop Store Upgrade';
+        if (rowTitle) rowTitle.textContent = profile.public_slug ? 'Your QuickShop Store Link' : 'Create Your New Store Link';
         if (rowSub) rowSub.textContent = profile.public_slug
           ? 'Copy your permanent store link'
-          : 'Create a clean link using your business name';
+          : 'Use your business name to create a clean link';
         upgradeRow.addEventListener('click', function () {
           if (profile.public_slug) {
             const url = window.location.origin + '/' + encodeURIComponent(profile.public_slug);
@@ -6837,13 +6837,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           invitation.style.cssText = 'margin:14px 14px 18px;padding:18px;border:1px solid var(--border-glass);border-radius:18px;background:linear-gradient(145deg,rgba(16,185,129,.12),var(--settings-row-icon-bg));';
           const brand = document.createElement('div');
           brand.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--brand-text);margin-bottom:8px;';
-          brand.textContent = 'QuickShop Store Upgrade';
+          brand.textContent = 'QuickShop Store Link';
           const title = document.createElement('div');
           title.style.cssText = 'font-size:19px;line-height:1.25;font-weight:850;color:var(--text-primary);margin-bottom:8px;';
-          title.textContent = 'Give your store a cleaner identity.';
+          title.textContent = 'Give your store a cleaner link.';
           const copy = document.createElement('div');
           copy.style.cssText = 'font-size:13px;line-height:1.65;color:var(--text-secondary);margin-bottom:14px;';
-          copy.textContent = 'Create a memorable QuickShop link based on the business name customers know. Review your store name and WhatsApp contact first. Your existing customer links will keep working.';
+          copy.textContent = 'Create a memorable QuickShop link based on the business name customers know. Review your store name and WhatsApp contact first. This is included with your active QuickShop account — no extra payment is needed, and your existing customer links will keep working.';
           const review = document.createElement('button');
           review.type = 'button';
           review.className = 'qs-save-btn';
