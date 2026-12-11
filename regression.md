@@ -1406,3 +1406,10 @@ Before release, verify these invariants on the exact PR head:
 - The notice must not block navigation or selling, must not allocate a slug, and must not write profile/phone data. Only the existing explicit save action may call authenticated qs_get_or_create_public_slug().
 - Behavioral tests now cover attention marker creation and clearing with a DOM test double; notice lifecycle assertions cover non-blocking presentation, Settings navigation and persisted dismissal. Existing eligibility tests continue to cover new accounts, inactive/expired vendors, existing slug and dismissal.
 - Exact-head regression and boot/navigation workflows must pass after these changes. Authenticated visual acceptance still requires a fresh Vercel preview for the exact head; the previous READY deployment is stale and Netlify is not connected to Supabase. Do not treat either as authenticated acceptance. No merge/deployment is authorized without explicit approval.
+
+
+## 2026-12-11 — Login discovery follow-up verification (PR #34)
+
+- Application/test head 782a78518e8364db74f7cb93628c20c454695a4c passed Regression guards run #1637: 259/259 tests, zero failures, and undefined-identifier lint passed. Boot/navigation reliability run #208 passed. Public-store PostgreSQL migration validation run #139 passed in an isolated disposable database; it made no production changes.
+- The additional login profile lookup must run only when immutable Auth created_at is before the existing-vendor cutoff and the vendor has not dismissed the invitation. New vendors and dismissed vendors must not incur the extra read. It is non-blocking, once per user per page lifetime, and must not start catalogue/storefront sync.
+- Authenticated visual QA remains outstanding. Netlify is a frontend/build-only preview without Supabase connectivity; the READY Vercel deployment is an older code head and a fresh preview is blocked by the team's daily deployment limit. Do not claim authenticated vendor acceptance from either preview.
