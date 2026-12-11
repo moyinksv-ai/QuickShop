@@ -104,6 +104,120 @@ BEGIN
     v_base := 'store';
   END IF;
 
+  IF v_base ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+    'api', 'market', 'search', 'admin', 'r', 'store', 'login', 'signup',
+    'account', 'settings', 'dashboard', 'referral', 'activate', 'auth',
+    'terms', 'privacy', 'support', 'help', 'about', 'contact', 'pricing',
+    'verify', 'reset', 'forgot-password'
+  ]) THEN
+    v_base := v_base || '-shop';
+  END IF;
+
+  -- A single allocator lock also prevents cross-base collisions such as
+  -- "shop" + suffix 2 colliding with a vendor whose base is already "shop2".
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('quickshop-public-slug-allocator', 0)
+  );
+
+  v_candidate := v_base;
+  WHILE EXISTS (
+    SELECT 1
+    FROM public.profiles AS p
+    WHERE p.public_slug = v_candidate
+  ) LOOP
+    v_candidate :=
+      pg_catalog.left(v_base, 60 - pg_catalog.char_length(v_suffix::text))
+      || v_suffix::text;
+    v_suffix := v_suffix + 1;
+  END LOOP;
+
+  PERFORM pg_catalog.set_config('qs.public_slug_write', v_user_id::text, true);
+
+  UPDATE public.profiles
+  SET public_slug = v_candidate
+  WHERE id = v_user_id
+    AND public_slug IS NULL;
+
+  SELECT p.public_slug
+    INTO v_existing
+  FROM public.profiles AS p
+  WHERE p.id = v_user_id;
+
+  IF v_existing IS NULL THEN
+    RAISE EXCEPTION 'Could not allocate public store URL';
+  END IF;
+
+  RETURN v_existing;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.qs_get_or_create_public_slug() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.qs_get_or_create_public_slug() TO authenticated;
+
+-- Append the new public identity without changing the existing view's column
+-- order or its security_invoker boundary.
+CREATE OR REPLACE VIEW public.public_catalog_profiles
+WITH (security_invoker = true)
+AS
+SELECT
+  id,
+  business_name,
+  name,
+  tagline,
+  is_active,
+  avatar_url,
+  slug,
+  location,
+  delivery_available,
+  store_sector,
+  is_founder,
+  subscription_expires,
+  public_slug
+FROM public.profiles;
+
+-- Keep qs_get_store unchanged for UUID and legacy slug URLs. Clean public
+-- paths use a separate resolver so a public_slug can never shadow an older
+-- vendor's legacy slug, even if the two strings happen to be equal.
+CREATE OR REPLACE FUNCTION public.qs_get_public_store(p_public_slug text)
+RETURNS TABLE(
+  id uuid,
+  business_name text,
+  name text,
+  tagline text,
+  is_active boolean,
+  location text,
+  delivery_available boolean,
+  avatar_url text,
+  slug text,
+  products jsonb
+)
+LANGUAGE sql
+STABLE
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT
+    store.id,
+    store.business_name,
+    store.name,
+    store.tagline,
+    store.is_active,
+    store.location,
+    store.delivery_available,
+    store.avatar_url,
+    store.slug,
+    store.products
+  FROM public.public_catalog_profiles AS pcp
+  CROSS JOIN LATERAL public.qs_get_store(pcp.id::text) AS store
+  WHERE pcp.public_slug = p_public_slug
+  LIMIT 1;
+$function$;
+
+REVOKE ALL ON FUNCTION public.qs_get_public_store(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.qs_get_public_store(text) TO anon, authenticated;
+ THEN
+    v_base := 'store';
+  END IF;
+
   IF v_base = ANY (ARRAY[
     'api', 'market', 'search', 'admin', 'r', 'store', 'login', 'signup',
     'account', 'settings', 'dashboard', 'referral', 'activate', 'auth',
