@@ -10,6 +10,7 @@
                'sha256-kn/kVYYtg/c1U23MEIQsmYhTBhU5kbIVCSjY3ef0C94='
                'sha256-Tb2hdvsqVnFjA7+YxfPUmdPKW+zV/lOn9Q2KOsyeQRw='
                'sha256-oBNEvLkx3PtmYnfK/1PMj59AEAy6Fr3GupTz/Z0NktQ='
+               'sha256-M+be2RQr49y2g0K1qZoX00PMHZNkc9krFoSPVqq9hNw='
                https://cdn.jsdelivr.net;
     connect-src 'self'
                 https://*.supabase.co
@@ -199,6 +200,8 @@
       display: flex; align-items: stretch; gap: 0;
       padding: 0 var(--px);
       border-bottom: 1px solid var(--border);
+      position: sticky; top: 60px; z-index: 150;
+      background: var(--bg);
     }
     @media (min-width: 900px) { #main-tab-bar { padding: 0; } }
 
@@ -593,6 +596,32 @@
     @media (min-width: 900px) { .qs-footer { grid-column: 1 / -1; } }
     .qs-footer p { font-size: 12px; color: var(--dim); line-height: 1.9; }
     .qs-footer a { color: var(--green); text-decoration: none; font-weight: 600; }
+  
+    /* ── Premium marketplace product detail ─────────────────────────────── */
+    #state-detail { max-width: 760px; margin: 0 auto; padding-bottom: 18px; }
+    #state-detail .detail-back { margin:6px 0 10px;min-height:40px;padding:7px 13px 7px 11px;border-radius:12px;color:var(--text);background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.10);font-weight:650; }
+    #state-detail .detail-image-wrap { aspect-ratio:16/10;max-height:260px;margin-bottom:14px;border-radius:16px;background:radial-gradient(ellipse at center,#20202a 0%,#111118 72%);border-color:rgba(255,255,255,.10); }
+    #state-detail .detail-image-wrap img { object-fit:contain;padding:10px; }
+    #state-detail .detail-name { font-size:clamp(24px,5vw,36px);line-height:1.08;letter-spacing:-.045em;max-width:22ch;margin-bottom:7px; }
+    #state-detail .detail-meta { display:inline-flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 13px;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.045);border:1px solid var(--border);font-size:13px; }
+    #state-detail .detail-section-label { margin:0 0 8px;color:var(--muted);letter-spacing:1.25px; }
+    #state-detail .vendor-list { gap:10px; }
+    #state-detail .vendor-card { padding:14px;gap:12px;border-radius:15px;background:linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.018));border-color:rgba(255,255,255,.09);box-shadow:0 8px 24px rgba(0,0,0,.12);transition:border-color .18s,transform .18s,background .18s; }
+    #state-detail .vendor-card.best-price { border-color:rgba(34,197,94,.42);background:linear-gradient(145deg,rgba(34,197,94,.075),rgba(255,255,255,.018)); }
+    #state-detail .vc-avatar { width:48px;height:48px;border-radius:13px; }
+    #state-detail .vc-store { font-size:15px;letter-spacing:-.2px; }
+    #state-detail .vc-price { font-size:19px;letter-spacing:-.45px; }
+    #state-detail .vc-best-badge { display:inline-flex;width:fit-content;padding:4px 8px;margin-top:6px;border-radius:100px;background:var(--green-bg);letter-spacing:.7px; }
+    #state-detail .vc-cta { min-height:46px;border:1px solid var(--green);border-radius:11px;background:var(--green);color:#062b16;font-size:14px;font-weight:800;box-shadow:0 5px 16px rgba(34,197,94,.15);transition:transform .14s,background .14s,box-shadow .14s; }
+    #state-detail .vc-cta span { font-size:17px;line-height:1; }
+    #state-detail .vc-cta:hover { background:var(--green-d);border-color:var(--green-d);box-shadow:0 7px 20px rgba(34,197,94,.22); }
+    #state-detail .vc-cta:active { transform:scale(.985); }
+    #state-detail .vc-cta:focus-visible,#state-detail .detail-back:focus-visible { outline:2px solid var(--green-d);outline-offset:3px; }
+    #state-detail:not([hidden]) ~ .qs-footer { margin-top:18px;padding-top:18px;padding-bottom:20px; }
+    @media(min-width:900px){#state-detail{padding:0 0 20px;}#state-detail .detail-image-wrap{max-height:300px;}}
+    @media(max-width:380px){#state-detail .detail-image-wrap{aspect-ratio:16/10;max-height:220px;}#state-detail .vendor-card{padding:12px;}#state-detail .vc-row{gap:10px;}#state-detail .vc-price{font-size:17px;}}
+    @media(prefers-reduced-motion:reduce){#state-detail .vendor-card,#state-detail .vc-cta,#state-detail .detail-back{transition:none;}}
+
   </style>
   <script src="referral-capture.js" defer></script>
 </head>
@@ -1079,7 +1108,7 @@
 
     card.innerHTML =
       '<div class="vc-row"></div>' +
-      '<a class="vc-cta" href="' + storeUrl + '">Order on WhatsApp →</a>';
+      '<a class="vc-cta" href="' + storeUrl + '">View product &amp; order <span aria-hidden="true">→</span></a>';
 
     var row = card.querySelector('.vc-row');
     row.appendChild(avatarEl);

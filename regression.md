@@ -2,28 +2,30 @@
 
 ## Current release and working state
 
-## 2026-12-10 — Barcode scanner decoding handoff and duplicate prevention (active PR)
+## 2026-12-10 — Barcode scanner decoding handoff and duplicate prevention (merged and owner-tested)
 
 ### Required invariants
-- A native `BarcodeDetector` read must enter the same guarded QuickShop result handler as ZXing; a diagnostic log alone is not a successful scan.
-- A single scan session must act on a barcode at most once. A late callback from a cancelled/replaced session must not fill a form or trigger Sell/Restock.
-- Ordinary Add Product scanning must check the vendor's current catalogue before populating `invBarcode`. If another product already owns the barcode, stop scanning, leave the field unchanged, and identify the existing product to the vendor.
-- Save-time duplicate validation remains in place as a second guard for manually typed/pasted barcodes. Editing a product may keep its own existing barcode.
-- Smart scan of a known barcode continues to offer Sell and Restock. Unknown barcode must not open Add Product automatically; show the barcode and an explicit Add product action. Only that action opens the workspace and prefills the barcode.
-- Native detection is used when retail formats are supported; ZXing `decodeFromStream()` on the same acquired stream remains the compatibility path where native detection is unavailable.
-- Camera stream is released on scan completion, cancel, pagehide, and app/tab background. The decorative scan line is removed; it is not a decoder or focus aid.
-- Flashlight visibility is based on the active video track's runtime `getCapabilities().torch === true` and the presence of `applyConstraints`; unsupported devices must not expose a non-functional control.
-- Flashlight ON/OFF applies advanced torch constraints to the same active track; it must not call `getUserMedia` again, restart the scanner, or interrupt native/ZXing decoding. UI state changes only after successful application; rejected constraints warn and leave scanning active.
-- Closing a supported scanner requests torch-off best-effort, stops all camera tracks, resets torch state, and clears capability state. Reopening must re-detect capability on the new stream. A late camera-permission response after cancellation must immediately stop its newly returned tracks and must not start decoding.
+- Native BarcodeDetector reads enter the same guarded QuickShop result handler as ZXing; a diagnostic log alone is not a successful scan.
+- A single scan session acts on a barcode at most once. Late callbacks from cancelled/replaced sessions cannot fill a form or trigger Sell/Restock.
+- Ordinary Add Product scanning checks the vendor's current catalogue before populating the barcode. Duplicate validation remains at save time; editing a product may retain its own barcode.
+- Smart scan of a known barcode offers Sell and Restock. Unknown barcode shows the scanned value and an explicit Add product action.
+- Native detection is used where supported; ZXing on the same acquired stream remains the compatibility path.
+- Camera stream is released on completion, cancel, pagehide and app/tab background. The decorative scan line remains removed.
+- Flashlight is capability-gated and uses the active track without restarting the stream. Unsupported devices do not expose a non-functional control.
+- PR #31 merged to main as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner confirmed physical Android testing passed. Merge did not itself initiate production deployment.
+- Earlier PR-head test/preview details below are historical; do not treat scanner as an active PR or reopen absent a new reproducible failure.
 
-### Scope / release gate
-- Isolated branch `fix/barcode-native-handoff-and-duplicate-guard-2026-12-10` starts at current main `0cfdafa27ce7864da30676c0f9c0edfda27770a6`; stale PR #27 is not merged or rebased into this branch.
-- No schema, Supabase, product data, stock/sale, offline queue, or service-worker changes.
-- Ten behavioural scanner tests cover native-to-form handoff, duplicate rejection, unknown smart-scan CTA, known product actions, ZXing fallback with torch support both present and absent, torch ON/OFF on one stream, unsupported capability, rejected constraints, cleanup/reopen capability reset, and permission-prompt cancellation.
-- Implementation/test commit `a0692809600b589b45453e82e23e7d4d78d17990`: Regression guards run #1396 passed (including full test execution and undefined-identifier check); Boot/navigation reliability run #134 passed. Vercel preview `dpl_8FWxF29UsPktWhz1Krq4WZ3nbc5t` READY and Netlify preview status successful for this exact SHA.
-- Owner physical testing remains outstanding: Infinix Android must verify flashlight illumination ON/OFF, scan with torch both off/on, and existing duplicate/new/known/unknown barcode paths. iPhone Safari/PWA should be checked if available; if torch is not exposed, the scanner must continue normally without the button.
-- Preview deployment readiness is not proof of physical camera or torch functionality. No merge or production deployment without explicit owner approval.
+## 2026-12-10 — Premium marketplace-to-WhatsApp ordering experience (implemented; owner visual QA pending)
 
+- Owner explicitly authorized Stages 1–3 together on isolated branch `design/premium-marketplace-ordering-flow-2026-12-10`, based on main `778389121510c5786f15ee3c8f9771c5863aca0e`.
+- Stage 1: marketplace product detail and seller offers in `search.html`; Stage 2: selected product in vendor catalog in `catalog.js`; Stage 3: cart and WhatsApp checkout visual continuity in `catalog.js`.
+- Preserve the existing marketplace-to-catalog handoff, seeded store-scoped cart, product detail/quantity/stock semantics, cart totals/removal, same-store Keep shopping, WhatsApp number/message construction, route/history behavior and loading ownership.
+- The marketplace seller CTA now describes its actual next step (“View product & order”); it must not bypass the vendor catalog or cart checkout.
+- Styling aims to improve hierarchy, imagery, offer cards, purchase controls, cart clarity, small-screen spacing, keyboard focus and reduced-motion behavior without changing business logic.
+- No DB/schema/migration, Supabase/RPC, product/stock data, offline queue, service worker, share-token, or cache/egress changes are intended.
+- Regression guards run #1415 passed on exact application head `898b777ab47143ca5d4bba29a3999353cefec845`: 229/229 tests and undefined-identifier lint passed. Run #1411 caught the marketplace router CSP hash change; the exact hash was added and the subsequent run passed.
+- Vercel preview `dpl_d7DTHUJxXCHdzTXJuyF1aDayjcWs` READY and Netlify deploy preview #32 succeeded for exact head `898b777ab47143ca5d4bba29a3999353cefec845`. Build readiness is not visual QA.
+- Real Android/iPhone Safari visual QA remains pending. Do not merge or deploy without explicit owner approval.
 
 - PR #29 application merge: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact application SHA. Post-merge Regression guards run #1325 passed. Subsequent `main` commits in this release only refresh handover/regression documentation.
 - PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Its migration was applied with owner approval before merge and verified using read-only role simulations.
@@ -1276,4 +1278,28 @@ Owner confirmed email confirmation is enabled. Do not treat it as an unknown.
 - **PR #30 production smoke test: owner-confirmed complete.** The owner confirmed all four Android checks passed after the production release: (1) edit/save vendor WhatsApp phone number and confirm storefront contact, (2) public storefront product images load, (3) product/catalog share links resolve including an older token-based link, and (4) vendor can access their own uploaded images while editing products.
 - This owner confirmation supersedes the earlier release-time note that no physical Android smoke test had yet been performed. That earlier statement remains as historical chronology only; it is not a current outstanding acceptance item.
 - **PR #31 barcode scanner: merged and owner-tested.** Merge SHA: `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`. The owner reported physical Android testing passed. The merge itself did not initiate a production deployment; do not infer production deployment status from the merge.
-- **Next planned workstream: storefront experience.** Start read-only. Audit the current customer-facing product/WhatsApp ordering page, Browse visibility on initial viewport, and loading/navigation transitions. Preserve public storefront first-paint isolation, storefront-owned loading skeleton, direct and legacy token share routes, marketplace image eligibility versus storefront stock-only eligibility, and existing cache/egress safeguards. No redesign or implementation is authorized merely by this workstream being next; first establish current behaviour, affected files, dependencies, and a narrowly scoped proposal.
+- **Current workstream: premium marketplace-to-WhatsApp ordering experience.** Stages 1–3 are being implemented on the isolated feature branch documented above; the draft PR remains validation-only, not approved for merge/deployment.
+
+## Premium ordering experience — regression checklist
+
+Before release, verify these invariants on the exact PR head:
+
+1. Marketplace product detail opens optimistically from the selected card; vendor offers still load through the existing scoped offer lookup and stale responses cannot repaint after Back.
+2. Marketplace Back returns to the correct search/category/browse context and restores the prior scroll position.
+3. Seller CTA retains the exact vendor store ID and local product ID in the existing URL contract; the selected product opens directly in that vendor catalog without a grid flash.
+4. Marketplace handoff seeds the selected item into the correct store-scoped cart exactly once. A different vendor never inherits the prior store's cart.
+5. Product detail image swipe/lightbox, quantity selection, stock cap, out-of-stock disabled state, Checkout, Keep shopping and native/browser Back remain functional.
+6. Cart quantity increment/decrement, item removal, stock cap, item subtotals and grand total remain consistent after every action.
+7. Continue shopping returns to the same vendor catalog; WhatsApp checkout still uses the existing seller phone resolution and exact cart lines/total, with no direct marketplace-to-WhatsApp shortcut.
+8. Product image sizing must not crop important product content; no image gallery is fabricated when only one image exists.
+9. At 360–390px widths there is no horizontal overflow, clipped store identity, or inaccessible control. At desktop widths detail/cart surfaces remain bounded and aligned.
+10. Reduced-motion preference disables the newly introduced visual transitions without changing navigation or purchase behavior.
+11. Public storefront first-paint isolation, skeleton ownership, direct/legacy share tokens, marketplace image eligibility, storefront stock eligibility and cache/egress safeguards remain unchanged.
+
+
+
+## 2026-12-11 — Marketplace sticky tabs and compact product detail
+
+- Guard that marketplace Products / Active Stores tabs remain sticky at 60px below the sticky header with opaque background and elevated stacking order; category/search controls remain outside the sticky tab bar.
+- Guard that product detail image height and vertical gaps are reduced while vendor list remains naturally scrollable with no fixed-height/overflow clipping, including products with multiple sellers.
+- Exact test run #1422 on application/test head `72e13874765e29478d20abb6250f932dcc0a7e03`: 231 passed, 0 failed; undefined-identifier lint passed. Vercel preview for the exact head is READY. Manual visual confirmation remains with the owner.
