@@ -1579,3 +1579,19 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - No Supabase development branch exists. No production schema/data/config change has been made. No merge or production deployment is authorized by this workstream.
 - Vercel SSO protection is enabled with `all_except_custom_domains`; the project currently lists only Vercel-managed domains. Public social crawlers may therefore be blocked on the production URL. Do not weaken protection without explicit owner approval; a public custom domain or an owner-approved protection change is required before social-preview acceptance.
 - The first Vercel branch preview observed during implementation was for an earlier branch SHA, not the final head. Recheck the exact final preview before visual or crawler acceptance.
+
+
+## 2026-12-11 — Clean public store URL implementation and isolated SQL validation
+
+- Draft PR #33 is open: `Add clean public store URLs and social previews`. It remains unmerged and is not approved for production release.
+- Exact current feature head: `d0c8fa30ed9df39c57d55aee27fe50547b941b45`.
+- GitHub Regression guards run #1512 passed: 248/248 tests, zero failures; undefined-identifier lint passed.
+- New isolated PostgreSQL 16 migration-validation workflow run #14 passed. It applied the migration to a disposable test database and verified phone-like digit stripping, UUID/reserved-name fallback, numeric duplicate suffixes, idempotence, name-change stability, immutable public identity, anon-only public_slug column access, phone-column privacy, clean-vs-legacy resolver isolation when the same slug text is used, and concurrent first-share allocation.
+- Boot/navigation reliability run #155 passed on the preceding browser-code head `2d94dc721de96047451bef60bcc7af454b07f48b`; no browser runtime code changed after that head, only the SQL migration and SQL test/workflow files.
+- Exact-head Vercel preview `dpl_DUBvgTidYyfr75cdp7j4VbWGUy2Z` is READY. The clean route returned HTTP 200 with the early storefront class and versioned bootstrap script. Prior route smoke checks also confirmed `/market`, `/search`, `/admin`, and `/r/:code` retain their route owners.
+- The metadata handler's crawler path is covered by mocked WhatsApp/Facebook crawler tests; the Vercel preview fetcher does not allow setting a crawler User-Agent, and preview responses carry Vercel's `noindex` header. Do not claim live crawler acceptance from the browser preview check.
+- The production deployment remains PR #32 SHA `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`, deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY`. No feature-branch production deployment occurred.
+- Read-only production Supabase check confirms `profiles.public_slug`, `qs_get_or_create_public_slug()` and `qs_get_public_store(text)` are all absent. The migration has not been applied; no production schema or data changed.
+- SQL was validated on isolated PostgreSQL 16, but the Supabase CLI was unavailable in the authoring environment, so the migration file was manually named using the repository timestamp convention rather than created by `supabase migration new`. CLI/local-Supabase validation remains an outstanding process check; do not misrepresent it as completed.
+- Production Vercel SSO protection remains `all_except_custom_domains`. The project has only `quickshopper.vercel.app` and its `quickshoppify.vercel.app` redirect; no custom domain exists. Public social crawlers will need a public custom domain or an owner-approved protection change. Do not alter protection without approval.
+- No physical Android or iPhone Safari acceptance has been performed. No merge, production migration, production deployment or protection change is authorized.
