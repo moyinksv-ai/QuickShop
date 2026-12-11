@@ -113,19 +113,90 @@ test('Settings attention badge is created and returns to normal when Settings is
   assert.equal(attributes['aria-label'], 'Settings');
 });
 
-test('login invitation is non-blocking, opens Settings for review, and persists Not now as a UI preference', () => {
-  const noticeStart = appSource.indexOf('function showExistingVendorStoreUpgradeLoginNotice');
-  assert.ok(noticeStart >= 0);
-  const noticeEnd = appSource.indexOf('\n  }', noticeStart);
-  assert.ok(noticeEnd > noticeStart);
-  const noticeSource = appSource.slice(noticeStart, noticeEnd);
-  assert.match(noticeSource, /position:fixed/);
-  assert.match(noticeSource, /role', 'region'/);
-  assert.match(noticeSource, /nav\.click\(\)/);
-  assert.match(noticeSource, /qs_store_upgrade_dismissed_at/);
-  assert.match(noticeSource, /setStoreUpgradeSettingsAttention\(false\)/);
-  assert.match(appSource, /getUserProfile\(user\.id\)\.then\(function \(profile\)/);
-  assert.match(appSource, /_storeUpgradeNoticeCheckedUserId !== user\.id/);
+function makeNoticeDom() {
+  let notice = null;
+  function element(tag) {
+    return {
+      tagName: tag,
+      style: {},
+      attributes: {},
+      children: [],
+      listeners: {},
+      setAttribute(name, value) { this.attributes[name] = value; },
+      appendChild(child) { this.children.push(child); },
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+      remove() { if (this === notice) notice = null; },
+      click() { if (this.listeners.click) return this.listeners.click(); }
+    };
+  }
+  const document = {
+    body: { appendChild(node) { notice = node; } },
+    getElementById(id) { return notice && notice.id === id ? notice : null; },
+    createElement: element
+  };
+  return { document, getNotice: () => notice };
+}
+
+test('login invitation is a non-blocking region and Review opens Settings', () => {
+  const dom = makeNoticeDom();
+  let settingsClicked = false;
+  const nav = { click() { settingsClicked = true; } };
+  const attention = [];
+  const showNotice = extractFunction('showExistingVendorStoreUpgradeLoginNotice', {
+    $: id => id === 'navSettings' ? nav : { classList: { contains: () => false } },
+    document: dom.document,
+    shouldShowExistingVendorStoreUpgrade: () => true,
+    setStoreUpgradeSettingsAttention: value => attention.push(value)
+  });
+  showNotice(existingUser, activeProfile);
+
+  const notice = dom.getNotice();
+  assert.ok(notice);
+  assert.equal(notice.attributes.role, 'region');
+  assert.equal(notice.attributes['aria-live'], 'polite');
+  assert.match(notice.style.cssText, /position:fixed/);
+  const actions = notice.children[3];
+  const review = actions.children.find(child => child.textContent === 'Review store details');
+  assert.ok(review);
+  review.click();
+  assert.equal(settingsClicked, true);
+  assert.equal(dom.getNotice(), null);
+  assert.deepEqual(attention, [true]);
+});
+
+test('login invitation Not now persists dismissal and restores the normal Settings button', async () => {
+  const dom = makeNoticeDom();
+  const user = { id: 'vendor-1', email: 'vendor@example.test', user_metadata: {} };
+  let savedMetadata = null;
+  const attention = [];
+  const toasts = [];
+  const nav = { click() {} };
+  const showNotice = extractFunction('showExistingVendorStoreUpgradeLoginNotice', {
+    $: id => id === 'navSettings' ? nav : { classList: { contains: () => false } },
+    document: dom.document,
+    shouldShowExistingVendorStoreUpgrade: () => true,
+    setStoreUpgradeSettingsAttention: value => attention.push(value),
+    getClient: () => ({ auth: { updateUser: async ({ data }) => {
+      savedMetadata = data;
+      return { data: { user: { ...user, user_metadata: data } } };
+    } } }),
+    getUser: () => user,
+    currentUser: user,
+    setSupabaseUser() {},
+    localStorage: { setItem() {} },
+    toast: message => toasts.push(message),
+    errlog() {}
+  });
+  showNotice(user, activeProfile);
+  const notice = dom.getNotice();
+  const dismiss = notice.children[3].children.find(child => child.textContent === 'Not now');
+  assert.ok(dismiss);
+  await dismiss.click();
+
+  assert.ok(savedMetadata.qs_store_upgrade_dismissed_at);
+  assert.equal(dom.getNotice(), null);
+  assert.deepEqual(attention, [true, false]);
+  assert.ok(toasts.some(message => message.includes('find your store link option in Settings')));
 });
 
 test('WhatsApp phone normalization accepts international formatting but never guesses a country code', () => {
