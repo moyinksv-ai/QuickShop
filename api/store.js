@@ -168,9 +168,9 @@ module.exports = async function publicStoreHandler(req, res) {
     return;
   }
 
-  const rawSlug = Array.isArray(req.query && req.query.slug)
-    ? req.query.slug[0]
-    : req.query && req.query.slug;
+  const rawSlug = Array.isArray(req.query && req.query.qs_store_slug)
+    ? req.query.qs_store_slug[0]
+    : req.query && req.query.qs_store_slug;
   const slug = typeof rawSlug === 'string' ? rawSlug : '';
 
   if (!isValidSlug(slug)) {
