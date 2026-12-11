@@ -937,7 +937,7 @@ function handleTouchEnd() {
   function normalizeQuickShopWhatsAppPhone(value) {
     const digits = String(value || '').replace(/\D/g, '');
     if (!digits) return { digits: '', valid: false, reason: 'empty' };
-    if (digits.charAt(0) === '0') return { digits: digits, valid: false, reason: 'country-code' };
+    if (digits.charAt(0) === '0' || digits.indexOf('2340') === 0) return { digits: digits, valid: false, reason: 'country-code' };
     if (!/^[1-9]\d{6,14}$/.test(digits)) return { digits: digits, valid: false, reason: 'length' };
     return { digits: digits, valid: true, reason: '' };
   }
@@ -6990,7 +6990,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
                       <div style="margin-top:9px;padding:12px;border-radius:12px;background:var(--settings-row-icon-bg);border:1px solid var(--border-glass);font-size:12px;line-height:1.65;color:var(--text-secondary);">
                         <strong style="color:var(--text-primary);display:block;margin-bottom:4px;">Why this matters</strong>
                         Customers use this number to contact you and place orders from your QuickShop store. If it is missing, incorrect, or not connected to an active WhatsApp account, customers may not be able to reach you and you could miss enquiries or orders.
-                        <div style="margin-top:7px;">QuickShop removes non-digit characters (including spaces, + signs and punctuation), but it does not add a missing country code or correct a wrong number. A local number such as 08012345678 is not the same as the international format 2348012345678.</div>
+                        <div style="margin-top:7px;">QuickShop removes non-digit characters (including spaces, + signs and punctuation), but it does not add a missing country code or correct a wrong number. A local number such as 08012345678 is not the same as the international format 2348012345678. When adding +234, remove the local leading 0; do not enter 23408012345678.</div>
                         <div style="margin-top:7px;">Leave the field blank or unchanged to keep your saved number. To change it, replace it with the correct international number.</div>
                       </div>
                       <button id="qs-test-whatsapp" type="button" class="qs-ghost-btn" style="margin-top:10px;width:100%;">Open WhatsApp to check this number</button>
@@ -7082,7 +7082,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
               </div>
 
               <!-- Existing active vendors receive the clean-link upgrade here. -->
-              <button id="qs-store-upgrade-row" class="qs-action-btn" type="button" hidden>
+              <button id="qs-store-upgrade-row" class="qs-action-btn" type="button" hidden style="display:none;">
                 <div class="qs-row-icon">🔗</div>
                 <div class="qs-action-label">
                   <div data-upgrade-title>QuickShop Store Upgrade</div>
@@ -7481,7 +7481,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         }
         if (phoneRaw && !parsedPhone.valid && !phoneUnchanged) {
           toast(parsedPhone.reason === 'country-code'
-            ? 'Use the international number with country code, e.g. 2348012345678 — not 08012345678.'
+            ? 'For Nigerian numbers, use 2348012345678 — not 08012345678 or 23408012345678.'
             : 'Enter 7–15 digits with the international country code.', 'error');
           if (phoneInput) phoneInput.focus();
           return;
