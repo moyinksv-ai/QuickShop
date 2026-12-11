@@ -1609,3 +1609,12 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Vercel project production SSO protection was changed with owner approval to `ssoProtection.deploymentType = preview`: production protection off, preview protection on, password protection off. This is reversible by restoring `all_except_custom_domains`, but doing so would block public access on Vercel-managed production domains again.
 - No physical Android/iPhone Safari acceptance or real crawler-UA HTTP test has been performed. Do not claim those checks.
 - For a full application rollback after clean links have been shared, retain the clean-route compatibility layer (`vercel.json` rewrite, `api/store.js`, route bootstrap and clean catalog resolver) until an equivalent redirect/compatibility release is in place. Reverting all route code to a pre-feature build would make newly shared clean paths unavailable, even though the database migration itself remains safe and old links continue working.
+
+
+## 2026-12-11 — PR #33 merged and production deployment verified
+
+- PR #33 merged by squash: `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`.
+- Production Vercel deployment `dpl_2vPZk87FUkMV26ZoPJnc2LnNmc2k` reached READY and aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. Production source SHA matches the merge commit.
+- Production environment contains `SUPABASE_URL` and `SUPABASE_ANON_KEY` for the crawler metadata handler; values were not retrieved or exposed.
+- No Vercel runtime error/fatal logs were present for the new production deployment in the first 10-minute lookback after it became READY.
+- HTTP-level production route/crawler smoke was not completed because the available web fetch could not access the Vercel host. Do not describe the live store route or actual social crawler response as manually verified. The production deployment is READY; automated preview/unit and SQL checks passed.
