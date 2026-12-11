@@ -165,6 +165,10 @@ REVOKE ALL ON FUNCTION public.qs_get_or_create_public_slug()
 GRANT EXECUTE ON FUNCTION public.qs_get_or_create_public_slug()
   TO authenticated;
 
+-- The view is security_invoker, so grant only the new public identity
+-- column on profiles; do not widen SELECT to phone, email or vendor-private data.
+GRANT SELECT (public_slug) ON TABLE public.profiles TO anon, authenticated;
+
 -- Append public_slug while preserving the existing security_invoker boundary
 -- and all pre-existing columns/grants on the public profile projection.
 CREATE OR REPLACE VIEW public.public_catalog_profiles
