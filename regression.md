@@ -1311,3 +1311,19 @@ Before release, verify these invariants on the exact PR head:
 - Vercel production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` is READY and records the exact merge SHA as its source.
 - Earlier draft-only PR #32 notes are historical validation context and must not be interpreted as the current state.
 - New workstream: clean public vendor URLs, public slug allocation, legacy-route compatibility, phone privacy and crawler-readable social metadata. No production migration or deployment is authorized by this workstream approval alone.
+
+
+## 2026-12-11 — Clean public store URL regression scope (in progress)
+
+- Verify the public slug allocator is authenticated, idempotent, serialized under concurrent first-share calls, and assigns numeric suffixes without collisions. Phone-like digit runs, reserved application paths and UUID-shaped names must not become public route identities.
+- Direct profile updates cannot change an allocated public slug. Editing the business name must not clear the public slug or the legacy slug.
+- New share output is exactly one clean path segment and contains no phone number or query string. The saved phone remains server-authoritative through `get_vendor_phone`; tampering with legacy `phone=` must not redirect WhatsApp checkout.
+- Clean path routing must win over appended `store=` / `token=` query parameters. Reserved paths, static assets, referral routes, UUID links, legacy slug links and opaque token links must retain their existing route owners.
+- Clean paths resolve only through `public_slug`; legacy query links resolve only through the existing legacy resolver. Cache namespaces must remain separate even when the same slug text exists in both systems.
+- Social crawler HTML must contain escaped store-specific title, description, canonical URL, OG/Twitter tags and a safe absolute preview image. Ineligible/expired vendors return no store metadata. Phone numbers, emails and other private profile fields must never appear.
+- Normal browser navigation must not perform the crawler metadata profile/product lookup. The existing storefront bootstrap remains responsible for profile, products, eligibility, phone and catalogue freshness.
+- Service-worker tests must prove clean-route offline fallback uses only the exact cached URL and never the root landing shell. Query-versioned bootstrap/catalogue scripts must bypass an older installed worker's stale pre-feature cache on first clean-link open.
+- Verify Vercel route precedence for `/market`, `/search`, `/admin`, `/r/:code`, `/api/*` and static files. Confirm `api/store.js` has the HTML template bundled.
+- SQL migration review and CLI validation remain outstanding. Do not apply the migration to production until it has been reviewed and tested in a suitable development database.
+- Release acceptance additionally requires anonymous access to the production clean URL for social crawlers. Current Vercel SSO protection (`all_except_custom_domains`) may block crawlers; do not change this setting without explicit approval.
+- Required checks on the exact final PR head: full `node --test tests/*.test.js`, undefined-identifier lint, Vercel preview build, raw HTML metadata inspection with a crawler user agent, browser routing/refresh, old-link compatibility, and manual Android + iPhone Safari checks.
