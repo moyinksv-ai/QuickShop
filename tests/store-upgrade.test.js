@@ -67,6 +67,8 @@ test('WhatsApp phone normalization accepts international formatting but never gu
   assert.equal(dashed.valid, true);
   assert.equal(normalizePhone('08012345678').valid, false);
   assert.equal(normalizePhone('08012345678').reason, 'country-code');
+  assert.equal(normalizePhone('+234 080 123 45678').valid, false);
+  assert.equal(normalizePhone('23408012345678').reason, 'country-code');
   assert.equal(normalizePhone('234123').valid, false);
   assert.equal(normalizePhone('234123456789012345').valid, false);
 });
@@ -84,5 +86,5 @@ test('the share-catalog phone prompt explains the international format and rejec
   assert.match(shareSource, /QuickShop removes non-digit characters/);
   assert.match(shareSource, /cannot add a missing country code/);
   assert.match(shareSource, /\^\[1-9\]\\d\{6,14\}\$/);
-  assert.match(shareSource, /not 08012345678/);
+  assert.match(shareSource, /not 08012345678 or 23408012345678/);
 });
