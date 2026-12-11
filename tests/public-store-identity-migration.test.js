@@ -20,6 +20,12 @@ test('public store identity is nullable, unique and constrained to safe lowercas
   assert.match(migration, /subscription_expires,[\s\S]*?public_slug[\s\S]*?FROM public\.profiles/i);
 });
 
+test('established legacy slug aliases cannot be cleared by stale clients', () => {
+  assert.match(migration, /FUNCTION public\\.qs_guard_legacy_slug_alias\\(\\)/i);
+  assert.match(migration, /OLD\\.slug IS NOT NULL AND NEW\\.slug IS DISTINCT FROM OLD\\.slug/i);
+  assert.match(migration, /profiles_guard_legacy_slug_alias/i);
+});
+
 test('public slug allocation is authenticated, atomic, stable and uses numeric collision suffixes', () => {
   assert.match(migration, /FUNCTION public\.qs_get_or_create_public_slug\(\)/i);
   assert.match(migration, /v_user_id uuid := auth\.uid\(\)/i);
