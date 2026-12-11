@@ -6814,7 +6814,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         upgradeRow.addEventListener('click', function () {
           if (profile.public_slug) {
             const url = window.location.origin + '/' + encodeURIComponent(profile.public_slug);
-            showStoreUpgradeLinkCard(url, !!profile.phone_number);
+            showStoreUpgradeLinkCard(url, normalizeQuickShopWhatsAppPhone(profile.phone_number).valid);
             return;
           }
           storeUpgradeFlow = true;
