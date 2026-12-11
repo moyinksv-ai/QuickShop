@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    catalog.js — QuickShop Public Catalog  (STANDALONE)
 
-   Loaded ONLY when URL contains ?store= or ?token= parameters.
+   Loaded for legacy ?store= / ?token= links and clean one-segment public store paths.
    Zero dependency on appss.js, inventory.js, or share-catalog.js.
    Requires only: supabase-config.js  (sets window.__QS_SUPABASE synchronously)
 
@@ -16,7 +16,8 @@
    · Memory-efficient: single event delegation on grid & cart, not per-card
    · Accessible: ARIA roles, labels, focus management, keyboard nav
    · Handles both URL patterns:
-       ?store=<UUID>           — direct (preferred)
+       /<public-slug>          — clean permanent public store identity
+       ?store=<UUID-or-slug>   — legacy direct links
        ?token=<opaque-token>   — legacy, resolved via share_links table
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -3186,7 +3187,9 @@
     var profile;
     var _productsPayload;
     var _rpcDone = false;
-    var _catalogCacheInput = STORE_ID || TOKEN;
+    // Keep public_slug and legacy slug snapshots in separate namespaces: the
+    // same text can legitimately exist in both identity systems.
+    var _catalogCacheInput = (IS_PUBLIC_SLUG ? 'public:' : '') + (STORE_ID || TOKEN);
     var _cachedCatalog = readCatalogCache(_catalogCacheInput);
     var _catalogBootstrap = !_cachedCatalog;
     var _profileCheckedAt = _cachedCatalog
