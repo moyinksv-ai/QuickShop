@@ -6994,6 +6994,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
                         <div style="margin-top:7px;">Leave the field blank or unchanged to keep your saved number. To change it, replace it with the correct international number.</div>
                       </div>
                       <button id="qs-test-whatsapp" type="button" class="qs-ghost-btn" style="margin-top:10px;width:100%;">Open WhatsApp to check this number</button>
+                      <div style="margin-top:6px;font-size:11px;line-height:1.5;color:var(--text-muted);">This opens WhatsApp only. QuickShop does not send a message or automatically verify that the number has an active WhatsApp account.</div>
                     </div>
                     <button id="qs-account-save" class="qs-save-btn">Save Changes</button>
                   </div>
