@@ -60,7 +60,7 @@
   // ── Validation helpers ──────────────────────────────────────────────────────
 
   function isValidPhone(phone) {
-    return typeof phone === 'string' && /^[1-9]\\d{6,14}$/.test(phone) && !phone.startsWith('2340');
+    return typeof phone === 'string' && /^[1-9]\d{6,14}$/.test(phone) && !phone.startsWith('2340');
   }
 
   function validateServerUrl(url) {
