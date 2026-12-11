@@ -1364,7 +1364,7 @@ Before release, verify these invariants on the exact PR head:
 - Reuse the existing Edit Account business-name and WhatsApp fields; do not create a second profile editor.
 - Allocate only after explicit vendor confirmation using authenticated `qs_get_or_create_public_slug()`. Do not write `public_slug` directly.
 - Preserve legacy `slug`, UUID links and opaque token links. Do not alter public-store route, crawler metadata, cache/egress, service-worker or product/storefront logic.
-- A blank phone field must not erase an existing number. Check the database update result before reporting success or updating local storage.
+- A blank phone field must not erase an existing number. If the DB number is absent but a valid device-only number exists, prefill and backfill it on save. Avoid redundant DB writes when the saved DB number is unchanged. Check the database update result before reporting success or updating local storage.
 - The public URL must never contain a phone number. Customer WhatsApp destination continues to use `get_vendor_phone`.
 
 ### WhatsApp number guidance
@@ -1378,8 +1378,8 @@ Before release, verify these invariants on the exact PR head:
 - Behaviourally test phone normalization for international formatted numbers, leading-zero local numbers, too-short and overlong numbers.
 - Guard that slug allocation uses the existing authenticated RPC, phone save errors are surfaced, and blank input does not clear a saved number.
 - No database migration or production data mutation is intended. No merge or production deployment without explicit owner approval.
-- Latest application-code head `10e602c61a136e64b12ccba641fb3972f36385b4`: PR regression workflow #1601 passed 255/255 tests and no-undefined-identifier lint; boot/navigation workflow #191 passed 125/125; isolated public-store PostgreSQL validation workflow #103 passed.
-- Vercel preview `dpl_7qEiDKjfZqsFBe7QpjXZ1HxJZAhH` is READY for earlier code head `3d5e246f0d82955a9c5dd4611d665e48bd7c38df`; read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`. The final Vercel build was blocked by the team's build-rate limit, not a source error; no paid upgrade was made. Netlify deploy preview #34 succeeded for the latest application-code head.
+- Latest branch head `71bacd8bb42281d01604de36c1ba4448e42940fd`: PR regression workflow #1614 passed 256/256 tests and no-undefined-identifier lint; boot/navigation workflow #197 passed 125/125; isolated public-store PostgreSQL validation workflow #116 passed.
+- Vercel preview `dpl_7qEiDKjfZqsFBe7QpjXZ1HxJZAhH` is READY for earlier code head `3d5e246f0d82955a9c5dd4611d665e48bd7c38df`; read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`. The final Vercel build was blocked by the team's build-rate limit, not a source error; no paid upgrade was made. Netlify deploy preview #34 succeeded for the latest branch head.
 - Production read-only cohort snapshot: 19 existing active eligible vendors, 8 with saved phone numbers, 0 with a clean public slug. No production rows changed.
 - Authenticated vendor Settings visual/interaction acceptance is still pending. Latest preview: `https://deploy-preview-34--quickshopperapp.netlify.app`. The preview uses production Supabase; do not dismiss the invitation or save profile details during inspection unless intended production writes are approved.
 
@@ -1391,7 +1391,8 @@ Before release, verify these invariants on the exact PR head:
 5. Confirming a new business name creates exactly one permanent clean URL through the allocator; changing the business name later does not change that URL.
 6. Existing valid phone remains unchanged if the field is left blank. A supplied number saves only when the database confirms it.
 7. `+234 801 234 5678` normalizes to `2348012345678`; `08012345678` and `23408012345678` are rejected with a country-code explanation.
-8. WhatsApp test opens the entered destination only after a direct tap and does not send a message automatically.
-9. Missing phone shows a clear warning on the generated-link card; product browsing still works, but no working WhatsApp contact is claimed.
-10. Marketplace, vendor storefront, catalog sharing, phone privacy, old UUID/slug/token links, service-worker navigation, and egress/freshness behavior remain unchanged.
+8. A device-only saved number is prefilled when the DB field is empty and backfilled on save; an unchanged DB number is not redundantly rewritten.
+9. WhatsApp test opens the entered destination only after a direct tap and does not send a message automatically.
+10. Missing phone shows a clear warning on the generated-link card; product browsing still works, but no working WhatsApp contact is claimed.
+11. Marketplace, vendor storefront, catalog sharing, phone privacy, old UUID/slug/token links, service-worker navigation, and egress/freshness behavior remain unchanged.
 
