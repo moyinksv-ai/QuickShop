@@ -1,0 +1,87 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const appSource = fs.readFileSync(path.join(__dirname, '..', 'appss.js'), 'utf8');
+
+function extractFunction(name) {
+  const lines = appSource.split('\n');
+  const start = lines.findIndex(line => line.includes('function ' + name + '('));
+  assert.ok(start >= 0, name + ' must exist in appss.js');
+  const end = lines.findIndex((line, index) => index > start && line === '  }');
+  assert.ok(end > start, name + ' must have a complete function body');
+  return vm.runInNewContext('(' + lines.slice(start, end + 1).join('\n').trim() + ')');
+}
+
+const isExistingActiveVendor = extractFunction('isExistingActiveVendorForStoreUpgrade');
+const shouldShowInvitation = extractFunction('shouldShowExistingVendorStoreUpgrade');
+const normalizePhone = extractFunction('normalizeQuickShopWhatsAppPhone');
+
+const cutoff = Date.parse('2026-12-11T16:33:33Z');
+const existingUser = {
+  created_at: '2026-12-01T10:00:00Z',
+  user_metadata: {}
+};
+const activeProfile = {
+  is_active: true,
+  is_founder: false,
+  subscription_expires: '2027-01-01T00:00:00Z',
+  public_slug: null
+};
+
+test('store upgrade cohort uses immutable Auth creation time, not mutable profile.created_at', () => {
+  const profile = { ...activeProfile, created_at: '2027-01-01T00:00:00Z' };
+  assert.equal(isExistingActiveVendor(existingUser, profile, cutoff), true);
+  assert.equal(isExistingActiveVendor({ ...existingUser, created_at: '2026-12-11T16:33:33Z' }, profile, cutoff), false);
+  assert.equal(isExistingActiveVendor({ ...existingUser, created_at: '2026-12-12T00:00:00Z' }, profile, cutoff), false);
+  assert.equal(isExistingActiveVendor({ ...existingUser, created_at: null }, profile, cutoff), false);
+});
+
+test('only currently active and entitled existing vendors qualify', () => {
+  assert.equal(isExistingActiveVendor(existingUser, activeProfile, cutoff), true);
+  assert.equal(isExistingActiveVendor(existingUser, { ...activeProfile, is_active: false }, cutoff), false);
+  assert.equal(isExistingActiveVendor(existingUser, { ...activeProfile, subscription_expires: '2026-12-10T00:00:00Z' }, cutoff), false);
+  assert.equal(isExistingActiveVendor(existingUser, { ...activeProfile, subscription_expires: 'not-a-date' }, cutoff), false);
+  assert.equal(isExistingActiveVendor(existingUser, { ...activeProfile, is_founder: true, subscription_expires: '2020-01-01T00:00:00Z' }, cutoff), true);
+  assert.equal(isExistingActiveVendor(existingUser, { ...activeProfile, subscription_expires: null }, cutoff), true);
+});
+
+test('the invitation is one-time, but a dismissed vendor can still use the Settings upgrade entry', () => {
+  assert.equal(shouldShowInvitation(existingUser, activeProfile, cutoff), true);
+  assert.equal(shouldShowInvitation(existingUser, { ...activeProfile, public_slug: 'moys-fashion' }, cutoff), false);
+  assert.equal(shouldShowInvitation({ ...existingUser, user_metadata: { qs_store_upgrade_dismissed_at: '2026-12-11T18:00:00Z' } }, activeProfile, cutoff), false);
+  assert.equal(isExistingActiveVendor(existingUser, activeProfile, cutoff), true);
+});
+
+test('WhatsApp phone normalization accepts international formatting but never guesses a country code', () => {
+  assert.deepEqual(normalizePhone('+234 801 234 5678'), {
+    digits: '2348012345678', valid: true, reason: ''
+  });
+  assert.deepEqual(normalizePhone('234-801-234-5678'), {
+    digits: '2348012345678', valid: true, reason: ''
+  });
+  assert.equal(normalizePhone('08012345678').valid, false);
+  assert.equal(normalizePhone('08012345678').reason, 'country-code');
+  assert.equal(normalizePhone('234123').valid, false);
+  assert.equal(normalizePhone('234123456789012345').valid, false);
+});
+
+test('store upgrade allocates only through the authenticated allocator and preserves blank phone fields', () => {
+  assert.match(appSource, /sb\.rpc\('qs_get_or_create_public_slug'\)/);
+  assert.match(appSource, /if \(phoneRaw && !parsedPhone\.valid && !phoneUnchanged\)/);
+  assert.match(appSource, /if \(phoneError\) throw phoneError/);
+  assert.match(appSource, /if \(storeUpgradeFlow && !newBusiness\)/);
+  assert.doesNotMatch(appSource, /update\(\{\s*public_slug\s*:/);
+});
+
+test('the share-catalog phone prompt explains the international format and rejects national-prefix input', () => {
+  const shareSource = fs.readFileSync(path.join(__dirname, '..', 'share-catalog.js'), 'utf8');
+  assert.match(shareSource, /QuickShop removes spaces, \+ signs and punctuation/);
+  assert.match(shareSource, /cannot add a missing country code/);
+  assert.match(shareSource, /\^\[1-9\]\\d\{6,14\}\$/);
+  assert.match(shareSource, /not 08012345678/);
+});
