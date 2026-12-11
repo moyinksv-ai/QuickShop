@@ -44,7 +44,7 @@ BEGIN
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', '550e8400-e29b-41d4-a716-446655440000', true);
-  IF public.qs_get_or_create_public_slug() <> 'store' THEN
+  IF public.qs_get_or_create_public_slug() <> 'store-shop' THEN
     RAISE EXCEPTION 'UUID-shaped business name was not replaced with a safe slug';
   END IF;
 
