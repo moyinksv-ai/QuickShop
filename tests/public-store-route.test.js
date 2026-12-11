@@ -36,3 +36,25 @@ test('reserved check is exact and does not block ordinary vendor names', () => {
   assert.equal(route.isReserved('market'), true);
   assert.equal(route.isReserved('market-hub'), false);
 });
+
+ 
+test('the route helper loads before the bootstrap and clean path identity is selected before query aliases', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '..');
+  const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const init = fs.readFileSync(path.join(root, 'qs-init.js'), 'utf8');
+  const catalog = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
+  const share = fs.readFileSync(path.join(root, 'share-catalog.js'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
+
+  assert.ok(index.indexOf('public-store-route.js') < index.indexOf('qs-init.js'));
+  assert.match(init, /QSPublicStoreRoute\.parsePath\(window\.location\.pathname\)/);
+  assert.match(init, /window\.__QS_PUBLIC_STORE_SLUG = cleanPublicSlug/);
+  assert.match(catalog, /var IS_PUBLIC_SLUG = !!_cleanPublicSlug/);
+  assert.match(catalog, /var STORE_ID = \(IS_PUBLIC_SLUG \? _cleanPublicSlug/);
+  assert.match(share, /rpc\('qs_get_or_create_public_slug'\)/);
+  assert.match(share, /BASE_URL \+ '\/' \+ encodeURIComponent\(publicSlug\)/);
+  assert.doesNotMatch(share, /&phone=/);
+  assert.doesNotMatch(app, /update\(\{ slug: null \}\)/);
+});
