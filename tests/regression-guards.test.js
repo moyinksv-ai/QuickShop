@@ -146,6 +146,30 @@ test('landing Back restoration clears the fade class and keeps its CSP hash vali
     'CSP must allow the exact updated marketplace transition script hash');
 });
 
+test('marketplace browse tabs stay pinned below the header while the category/search rail scrolls away', () => {
+  const bar = marketHtml.match(/#main-tab-bar\s*\{([^}]+)\}/);
+  assert.ok(bar, 'marketplace Products / Active Stores tab bar must remain present');
+  assert.match(bar[1], /position:\s*sticky/);
+  assert.match(bar[1], /top:\s*60px/);
+  assert.match(bar[1], /z-index:\s*150/);
+  assert.match(bar[1], /background:\s*var\(--bg\)/);
+});
+
+test('marketplace product detail keeps its image and vendor choices compact without clipping a multi-vendor list', () => {
+  const detail = marketHtml.match(/#state-detail\s*\{([^}]+)\}/);
+  const image = marketHtml.match(/#state-detail \.detail-image-wrap\s*\{([^}]+)\}/);
+  const meta = marketHtml.match(/#state-detail \.detail-meta\s*\{([^}]+)\}/);
+  const list = marketHtml.match(/#state-detail \.vendor-list\s*\{([^}]+)\}/);
+  const footer = marketHtml.match(/#state-detail:not\(\[hidden\]\) ~ \.qs-footer\s*\{([^}]+)\}/);
+  assert.ok(detail && image && meta && list && footer, 'compact detail layout rules must exist');
+  assert.match(image[1], /aspect-ratio:\s*16\/10/);
+  assert.match(image[1], /max-height:\s*260px/);
+  assert.match(meta[1], /margin:\s*0 0 13px/);
+  assert.match(list[1], /gap:\s*10px/);
+  assert.match(footer[1], /margin-top:\s*18px/);
+  assert.doesNotMatch(marketHtml, /#vendor-list\s*\{[^}]*max-height|#vendor-list\s*\{[^}]*overflow:\s*hidden/);
+});
+
 test('marketplace product handoff seeds a store-scoped cart and exposes review, checkout, and continue-shopping actions', () => {
   assert.ok(catalogSource.includes("CART_KEY = 'qs_cart_v2:' + String(storeId"),
     'cart storage must remain scoped to one vendor/store');
