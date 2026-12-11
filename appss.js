@@ -6699,6 +6699,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     settingsPanel.__qsSettingsRenderToken = settingsRenderToken;
     let storeUpgradeFlow = false;
     let loadedStoreProfile = null;
+    let initialPhoneValue = '';
 
     function showStoreUpgradeLinkCard(url, hasPhone) {
       const body = settingsPanel.querySelector('.qs-settings-body');
@@ -6798,20 +6799,15 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       // Prefer the database profile as the source of truth for editable details.
       const businessInput = settingsPanel.querySelector('#qs-account-business');
       if (businessInput && profile.business_name) businessInput.value = profile.business_name;
-      // Prefer the owner-only DB value. If an older client saved the number
-      // only on this device, reuse a valid international-format local value so
-      // the vendor does not have to type it again; the next save backfills DB.
+      // Prefer the owner-only DB value. Older clients may have saved the
+      // number only on this device; reuse that value too, then backfill DB on
+      // save. Invalid legacy values remain visible so the vendor can correct them.
       const phoneInput = settingsPanel.querySelector('#qs-account-phone');
-      if (phoneInput) {
-        let savedPhone = profile.phone_number || '';
-        if (!savedPhone) {
-          try {
-            const cachedPhone = localStorage.getItem('qs_seller_phone') || '';
-            if (normalizeQuickShopWhatsAppPhone(cachedPhone).valid) savedPhone = cachedPhone;
-          } catch (_) {}
-        }
-        if (savedPhone) phoneInput.value = savedPhone;
+      initialPhoneValue = String(profile.phone_number || '').trim();
+      if (!initialPhoneValue) {
+        try { initialPhoneValue = String(localStorage.getItem('qs_seller_phone') || '').trim(); } catch (_) {}
       }
+      if (phoneInput && initialPhoneValue) phoneInput.value = initialPhoneValue;
       // Existing-vendor upgrade is limited to accounts created before the clean-URL release
       // and vendors who currently satisfy the marketplace active/entitlement rule.
       const upgradeRow = settingsPanel.querySelector('#qs-store-upgrade-row');
@@ -7483,11 +7479,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const newName     = (nameInput     ? nameInput.value     : '').trim().slice(0, 80);
         const newBusiness = (businessInput ? businessInput.value : '').trim().slice(0, 80);
         const phoneRaw    = phoneInput ? phoneInput.value.trim() : '';
-        const parsedPhone = normalizeQuickShopWhatsAppPhone(phoneRaw);
+        const phoneForSave = phoneRaw || initialPhoneValue;
+        const parsedPhone = normalizeQuickShopWhatsAppPhone(phoneForSave);
         const newPhone    = parsedPhone.valid ? parsedPhone.digits : '';
-        const existingPhoneDigits = String(loadedStoreProfile && loadedStoreProfile.phone_number || '').replace(/\D/g, '');
-        const enteredPhoneDigits = phoneRaw.replace(/\D/g, '');
-        const phoneUnchanged = !!existingPhoneDigits && enteredPhoneDigits === existingPhoneDigits;
+        const initialPhoneDigits = String(initialPhoneValue || '').replace(/\D/g, '');
+        const enteredPhoneDigits = String(phoneForSave || '').replace(/\D/g, '');
+        const phoneUnchanged = !!initialPhoneDigits && enteredPhoneDigits === initialPhoneDigits;
         const u  = getUser();
         const sb = getClient();
         if (!u || !sb) { toast('Not logged in', 'error'); return; }
