@@ -33,7 +33,7 @@ test('ordinary browser navigation gets the storefront shell without an extra Sup
 
   const res = await invoke({
     method: 'GET',
-    query: { slug: 'shopwithsuccie' },
+    query: { qs_store_slug: 'shopwithsuccie' },
     headers: { 'user-agent': 'Mozilla/5.0 Android' }
   });
 
@@ -76,7 +76,7 @@ test('social crawler receives escaped store metadata and an absolute image URL',
 
   const res = await invoke({
     method: 'GET',
-    query: { slug: 'shop-succie' },
+    query: { qs_store_slug: 'shop-succie' },
     headers: { 'user-agent': 'WhatsApp/2.0' }
   });
 
@@ -119,7 +119,7 @@ test('ineligible vendors do not receive public social metadata or product image 
 
   const res = await invoke({
     method: 'GET',
-    query: { slug: 'expired-shop' },
+    query: { qs_store_slug: 'expired-shop' },
     headers: { 'user-agent': 'facebookexternalhit/1.1' }
   });
 
@@ -138,7 +138,7 @@ test('reserved and malformed paths are rejected before metadata lookup', async (
   for (const slug of ['api', 'market', 'search', 'admin', 'bad/name', 'A-uppercase']) {
     const res = await invoke({
       method: 'GET',
-      query: { slug },
+      query: { qs_store_slug: slug },
       headers: { 'user-agent': 'Twitterbot' }
     });
     assert.equal(res.statusCode, 404, slug);
