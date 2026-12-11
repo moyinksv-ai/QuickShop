@@ -1658,3 +1658,11 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - No automatic slug allocation, profile write, phone write, database migration, production data change, catalogue fetch, service-worker/cache change or production configuration change is introduced by this follow-up.
 - Added behavioral coverage for Settings attention marker creation/clear using a DOM test double, plus login-notice lifecycle and eligibility guards. Exact-head CI is required before visual/release acceptance; no preview or physical-device acceptance is implied by the code commit.
 - Vercel's daily deployment limit previously blocked a fresh preview for PR #34. The existing READY Vercel deployment is for an older code head; Netlify preview is not connected to Supabase and cannot validate authenticated backend behavior. Recheck the exact latest PR head on Vercel when the deployment allowance resets. Do not merge or deploy without explicit owner approval.
+
+
+## 2026-12-11 — Login discovery follow-up verification (PR #34)
+
+- Final application/test head for the login discovery addition: 782a78518e8364db74f7cb93628c20c454695a4c.
+- Regression guards run #1637 passed 259/259 tests and undefined-identifier lint; Boot/navigation reliability run #208 passed; isolated PostgreSQL public-store migration validation run #139 passed. The PostgreSQL workflow is validation-only and did not touch production.
+- The login-time profile lookup is now gated by immutable Auth created_at before the existing-vendor cutoff and absence of the persisted dismissal preference. New vendors and vendors who already dismissed the invitation do not incur this additional profile read. Eligible candidates are checked once per user per page lifetime; the lookup is non-blocking and independent of catalogue/storefront sync.
+- Authenticated visual/interaction QA remains outstanding. The Netlify deploy preview is frontend/build-only and disconnected from Supabase. The available READY Vercel preview is for an older code head; a fresh Vercel preview remains blocked by the team's daily deployment limit. No merge, production deployment, migration application or production data/config change was made for this follow-up.
