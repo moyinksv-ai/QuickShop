@@ -1,6 +1,12 @@
-# QuickShop Regression Check — current status (2026-12-10)
+# QuickShop Regression Check — current status (2026-12-11)
 
 ## Current release and working state
+
+- **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production Supabase migration applied; final production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY. No slug backfill; allocation remains lazy.
+- **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
+- **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
+- **Current workstream:** existing active-vendor QuickShop Store Upgrade on `feat/existing-vendor-store-upgrade-2026-12-11`, based on `579a39180f02392319a5d39ca8d874efe3c0a09a`. No migration, production data write, merge or production deployment is part of this branch.
+- Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
 
 ## 2026-12-10 — Barcode scanner decoding handoff and duplicate prevention (merged and owner-tested)
 
@@ -15,25 +21,12 @@
 - PR #31 merged to main as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner confirmed physical Android testing passed. Merge did not itself initiate production deployment.
 - Earlier PR-head test/preview details below are historical; do not treat scanner as an active PR or reopen absent a new reproducible failure.
 
-## 2026-12-10 — Premium marketplace-to-WhatsApp ordering experience (implemented; owner visual QA pending)
+## 2026-12-10 — Premium marketplace-to-WhatsApp ordering experience (PR #32 merged and production-deployed)
 
-- Owner explicitly authorized Stages 1–3 together on isolated branch `design/premium-marketplace-ordering-flow-2026-12-10`, based on main `778389121510c5786f15ee3c8f9771c5863aca0e`.
-- Stage 1: marketplace product detail and seller offers in `search.html`; Stage 2: selected product in vendor catalog in `catalog.js`; Stage 3: cart and WhatsApp checkout visual continuity in `catalog.js`.
-- Preserve the existing marketplace-to-catalog handoff, seeded store-scoped cart, product detail/quantity/stock semantics, cart totals/removal, same-store Keep shopping, WhatsApp number/message construction, route/history behavior and loading ownership.
-- The marketplace seller CTA now describes its actual next step (“View product & order”); it must not bypass the vendor catalog or cart checkout.
-- Styling aims to improve hierarchy, imagery, offer cards, purchase controls, cart clarity, small-screen spacing, keyboard focus and reduced-motion behavior without changing business logic.
-- No DB/schema/migration, Supabase/RPC, product/stock data, offline queue, service worker, share-token, or cache/egress changes are intended.
-- Regression guards run #1415 passed on exact application head `898b777ab47143ca5d4bba29a3999353cefec845`: 229/229 tests and undefined-identifier lint passed. Run #1411 caught the marketplace router CSP hash change; the exact hash was added and the subsequent run passed.
-- Vercel preview `dpl_d7DTHUJxXCHdzTXJuyF1aDayjcWs` READY and Netlify deploy preview #32 succeeded for exact head `898b777ab47143ca5d4bba29a3999353cefec845`. Build readiness is not visual QA.
-- Real Android/iPhone Safari visual QA remains pending. Do not merge or deploy without explicit owner approval.
-
-- PR #29 application merge: `8c84c0933d881ee41edfb0fbe880f6aa62fe09e2` (squash merge). Production deployment `dpl_7ScsXWtAyzQaYH3mL5gB15sPDMzq` is READY for this exact application SHA. Post-merge Regression guards run #1325 passed. Subsequent `main` commits in this release only refresh handover/regression documentation.
-- PR #29 (`security/vendor-listings-rls-2026-12-10`) is merged and production-released. Its migration was applied with owner approval before merge and verified using read-only role simulations.
-- The original exposure was a blanket `qs_listings_read_all` public SELECT policy. The live policy is now `qs_listings_read_eligible`, scoped to active founder/unexpired vendor profiles. Historical audit counts before applying the policy: 644 rows total (467 eligible, 169 inactive-vendor, 8 orphan, 0 expired-but-active).
-- The application marketplace continues to use `qs_market_offers_v2` and related security-invoker views. `canonical.js` directly updates an owner's listing image; the existing `qs_listings_write_own` ALL policy is preserved. Product sync uses authenticated SECURITY DEFINER RPCs.
-- The migration does not revoke grants or change views, RPCs, client code, products, storefronts, or vendor data.
-- Tests: `tests/vendor-listings-rls-migration.test.js` (migration contract) and `tests/vendor-listings-rls-live-verification.sql` (read-only role simulation). The live verification ran inside `BEGIN READ ONLY` and ended with `ROLLBACK`.
-- Repository migration file and live Supabase history both contain version `20261210065029` exactly once. The live `qs_listings_read_eligible` and preserved `qs_listings_write_own` policies were confirmed read-only after release.
+- PR #32 squash merge: `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`. Production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` reached READY for the exact merge SHA.
+- The release includes marketplace product detail and seller offers, selected product in vendor catalog, and cart/WhatsApp checkout visual continuity.
+- Preserve marketplace-to-catalog handoff, seeded store-scoped cart, product detail/quantity/stock semantics, cart totals/removal, same-store Keep shopping, WhatsApp phone/message construction, route/history behavior and loading ownership.
+- The previous draft/visual-QA note is historical and superseded by the merge. Do not treat PR #32 as pending.
 
 ## 2026-12-10 — Vendor listing public-read RLS hardening (merged and production-released)
 
@@ -1356,3 +1349,45 @@ Before release, verify these invariants on the exact PR head:
 - Supabase migration was applied and its live privilege/view/trigger checks passed. No backfill occurred.
 - Automated regression, boot/navigation and isolated PostgreSQL migration tests passed on application head `083df3e`; later changes before merge were documentation-only.
 - HTTP-level production URL/crawler smoke and physical Android/iPhone Safari acceptance remain unverified; do not claim them.
+
+
+## 2026-12-11 — Existing active-vendor QuickShop Store Upgrade (PR pending)
+
+### Eligibility and invitation
+- Only vendors whose immutable Supabase Auth `created_at` is before `2026-12-11T16:33:33Z` and whose profile is currently active and entitled receive the upgrade. Entitlement is founder OR no expiry OR expiry at/after now.
+- Do not use `profiles.created_at` for cohort membership; the existing `upsert_my_profile` path can rewrite it on profile edits.
+- New accounts, inactive vendors and expired non-founder vendors must not see the invitation or persistent Settings upgrade row.
+- The one-time invitation is dismissible. Dismissal is stored in Auth user metadata as a UI preference only. The permanent Settings entry remains available to eligible existing vendors.
+- Vendors who already have `public_slug` see their existing permanent URL; never allocate another slug or change the existing URL after a business-name edit.
+
+### Profile and URL invariants
+- Reuse the existing Edit Account business-name and WhatsApp fields; do not create a second profile editor.
+- Allocate only after explicit vendor confirmation using authenticated `qs_get_or_create_public_slug()`. Do not write `public_slug` directly.
+- Preserve legacy `slug`, UUID links and opaque token links. Do not alter public-store route, crawler metadata, cache/egress, service-worker or product/storefront logic.
+- A blank phone field must not erase an existing number. Check the database update result before reporting success or updating local storage.
+- The public URL must never contain a phone number. Customer WhatsApp destination continues to use `get_vendor_phone`.
+
+### WhatsApp number guidance
+- QuickShop strips non-digit characters and validates digit length; it does not infer or add a country code.
+- Require an international number, e.g. `2348012345678` or `+234 801 234 5678`. Reject local-prefix input such as `08012345678`.
+- Explain that a missing, incorrect or non-WhatsApp number can prevent customers reaching the vendor. A syntactically valid number is not proof that a WhatsApp account is active.
+- The optional test action opens the supplied number in WhatsApp; it must not claim to verify account ownership or active status.
+
+### Automated regression requirements
+- Behaviourally test Auth creation cutoff, immutable Auth date vs mutable profile date, active/inactive status, expiry, founder exception, existing slug, dismissal and new-vendor exclusion.
+- Behaviourally test phone normalization for international formatted numbers, leading-zero local numbers, too-short and overlong numbers.
+- Guard that slug allocation uses the existing authenticated RPC, phone save errors are surfaced, and blank input does not clear a saved number.
+- No database migration or production data mutation is intended. No merge or production deployment without explicit owner approval.
+
+### Manual preview acceptance
+1. Existing active vendor created before the cutoff sees one QuickShop-branded invitation in Settings.
+2. New vendor, inactive vendor and expired non-founder vendor do not see the invitation or upgrade Settings row.
+3. Dismissing the invitation persists across reload and a second device/session; the Settings upgrade entry remains available.
+4. Review page pre-fills the current business name and owner-only saved WhatsApp number. Existing legacy links continue working.
+5. Confirming a new business name creates exactly one permanent clean URL through the allocator; changing the business name later does not change that URL.
+6. Existing valid phone remains unchanged if the field is left blank. A supplied number saves only when the database confirms it.
+7. `+234 801 234 5678` normalizes to `2348012345678`; `08012345678` is rejected with a country-code explanation.
+8. WhatsApp test opens the entered destination only after a direct tap and does not send a message automatically.
+9. Missing phone shows a clear warning on the generated-link card; product browsing still works, but no working WhatsApp contact is claimed.
+10. Marketplace, vendor storefront, catalog sharing, phone privacy, old UUID/slug/token links, service-worker navigation, and egress/freshness behavior remain unchanged.
+
