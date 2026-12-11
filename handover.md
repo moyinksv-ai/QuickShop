@@ -1554,3 +1554,12 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Added regression guards for sticky tab positioning and compact-but-scrollable multi-vendor detail layout. No script, routing, CSP hash, data, Supabase, cart, stock, WhatsApp, service-worker, or cache/egress behavior changed.
 - Exact application/test head before this documentation refresh: `72e13874765e29478d20abb6250f932dcc0a7e03`. GitHub Regression guards run #1422 passed: 231/231 tests, 0 failures; undefined-identifier lint passed. Vercel preview `dpl_HZGeMiMBCmvrPQ6JWu5JYoddGMtd` is READY for that exact head. Owner should recheck sticky tabs and multi-vendor detail on the preview before merge.
 - PR #32 remains open and draft. No merge or production deployment is authorized by this correction.
+
+
+## 2026-12-11 — PR #32 merge and production deployment confirmation
+
+- PR #32 `Premium marketplace-to-WhatsApp ordering experience` was squash-merged into `main` as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`.
+- Vercel production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` reached READY and its recorded GitHub source SHA exactly matches the merge commit.
+- The historical implementation-in-progress and draft-PR notes above describe the state before merge; retain them as chronology, not as current release status.
+- The next agreed workstream is clean public vendor URLs, stable public store identity and crawler-readable social previews. No implementation or production schema changes have been made for that workstream yet.
+- Preserve legacy `?store=`, `?token=` and UUID links; keep vendor phone numbers out of newly generated URLs and metadata; do not change production schema or deployment without explicit owner approval.
