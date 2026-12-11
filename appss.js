@@ -6874,6 +6874,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
               if (result.error) throw result.error;
               if (!result.data || !result.data.user) throw new Error('QuickShop could not confirm your choice was saved.');
               currentUser = result.data.user;
+              storeUpgradeFlow = false;
+              const saveBtn = settingsPanel.querySelector('#qs-account-save');
+              if (saveBtn) saveBtn.textContent = 'Save Changes';
               invitation.remove();
               toast('No problem. You can upgrade later from Settings.');
             } catch (error) {
@@ -7317,6 +7320,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     const editAccountBtn = settingsPanel.querySelector('#qs-btn-edit-account');
     if (editAccountBtn) {
       editAccountBtn.addEventListener('click', function () {
+        const drawer = settingsPanel.querySelector('#qs-drawer-account');
+        if (drawer && drawer.classList.contains('open') && storeUpgradeFlow) {
+          storeUpgradeFlow = false;
+          const saveBtn = settingsPanel.querySelector('#qs-account-save');
+          if (saveBtn) saveBtn.textContent = 'Save Changes';
+        }
         toggleDrawer('qs-drawer-account', 'qs-btn-edit-account');
       });
     }
