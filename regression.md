@@ -1338,3 +1338,12 @@ Before release, verify these invariants on the exact PR head:
 - Crawler-specific metadata is covered by unit tests using mocked WhatsApp/Facebook User-Agents. Actual crawler User-Agent testing on Vercel preview remains unverified because the available preview fetch action cannot set request headers and Vercel preview emits `noindex`.
 - Production database read-only check: `public_slug` column and both new RPCs are absent. No production migration has been applied.
 - Remaining release gates: Supabase CLI/local-Supabase process validation; suitable Supabase integration verification after migration in a non-production environment; owner decision on public crawler access/custom domain; Android and iPhone Safari physical checks; independent review; explicit approval before production migration, merge or deployment.
+
+
+## 2026-12-11 — Production migration and rollback-compatibility verification
+
+- Production migration `20261211161000_clean_public_store_identity.sql` applied successfully; Supabase migration history version: `20261211163153`.
+- Read-only live checks passed: security-invoker view retained; anon public_slug SELECT allowed; anon phone_number SELECT denied; allocator EXECUTE denied to anon and granted to authenticated; clean resolver EXECUTE allowed to anon; both profile triggers enabled; no malformed or preallocated public slugs.
+- PostgreSQL 16 migration workflow run #47 passed with a behavioural stale-client test: old-client profile update with `slug = NULL` succeeds while the trigger restores the previous legacy alias. This is the rollback-safe behavior; do not change it back to raising an exception.
+- App rollback policy: retain the additive database schema and functions. Do not drop public_slug or resolver objects as part of app rollback. Preserve clean-route handler/rewrites while any clean URLs may have been shared; a full pre-feature route rollback would break those new URLs.
+- Final head `083df3e5817eecccc0b76bc71dc4fab9f2e74623`: regression guards, boot/navigation reliability and PostgreSQL migration validation passed. No physical mobile-device or actual crawler-UA acceptance is claimed.
