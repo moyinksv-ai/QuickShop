@@ -18,9 +18,17 @@ function escapeHtml(value) {
 }
 
 function isValidSlug(value) {
+  const reserved = [
+    'api', 'market', 'search', 'admin', 'r', 'store', 'login', 'signup',
+    'account', 'settings', 'dashboard', 'referral', 'activate', 'auth',
+    'terms', 'privacy', 'support', 'help', 'about', 'contact', 'pricing',
+    'verify', 'reset', 'forgot-password'
+  ];
   return typeof value === 'string' &&
     value.length >= 1 &&
     value.length <= 60 &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) &&
+    reserved.indexOf(value) === -1 &&
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 }
 
