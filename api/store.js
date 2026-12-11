@@ -3,8 +3,14 @@
 const fs = require('fs');
 const path = require('path');
 
-const SITE_ORIGIN = (process.env.PUBLIC_SITE_URL || 'https://quickshopper.vercel.app')
-  .replace(/\/+$/, '');
+const SITE_ORIGIN = (function () {
+  try {
+    const parsed = new URL(process.env.PUBLIC_SITE_URL || 'https://quickshopper.vercel.app');
+    return parsed.protocol === 'https:' ? parsed.origin : 'https://quickshopper.vercel.app';
+  } catch (_) {
+    return 'https://quickshopper.vercel.app';
+  }
+})();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 
@@ -132,10 +138,13 @@ async function getPublicStore(slug) {
       user_id: 'eq.' + profile.id,
       qty: 'gt.0',
       or: '(image_url.not.is.null,image_url2.not.is.null)',
-      limit: '1'
+      limit: '5'
     });
-    if (Array.isArray(products) && products.length) {
-      image = safeImageUrl(products[0].image_url) || safeImageUrl(products[0].image_url2);
+    if (Array.isArray(products)) {
+      for (const product of products) {
+        image = safeImageUrl(product.image_url) || safeImageUrl(product.image_url2);
+        if (image) break;
+      }
     }
   }
 
