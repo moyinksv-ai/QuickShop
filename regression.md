@@ -1296,3 +1296,10 @@ Before release, verify these invariants on the exact PR head:
 10. Reduced-motion preference disables the newly introduced visual transitions without changing navigation or purchase behavior.
 11. Public storefront first-paint isolation, skeleton ownership, direct/legacy share tokens, marketplace image eligibility, storefront stock eligibility and cache/egress safeguards remain unchanged.
 
+
+
+## 2026-12-11 — Marketplace sticky tabs and compact product detail
+
+- Guard that marketplace Products / Active Stores tabs remain sticky at 60px below the sticky header with opaque background and elevated stacking order; category/search controls remain outside the sticky tab bar.
+- Guard that product detail image height and vertical gaps are reduced while vendor list remains naturally scrollable with no fixed-height/overflow clipping, including products with multiple sellers.
+- Exact test run #1422 on application/test head `72e13874765e29478d20abb6250f932dcc0a7e03`: 231 passed, 0 failed; undefined-identifier lint passed. Vercel preview for the exact head is READY. Manual visual confirmation remains with the owner.
