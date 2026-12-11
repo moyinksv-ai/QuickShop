@@ -25,12 +25,18 @@
 
   /* ── 0. EARLY GUARD ───────────────────────────────────────────────────── */
 
-  var _p     = new URLSearchParams(window.location.search);
-  var STORE_ID     = (_p.get('store') || '').replace(/[^a-zA-Z0-9\-]/g, '').slice(0, 64);
-  var TOKEN        = (_p.get('token') || '').replace(/[^a-zA-Z0-9\-_]/g, '').slice(0, 128);
-  var _rawPhone    = (_p.get('phone') || '').replace(/\D/g, '').slice(0, 15);
-  // Enforce minimum 7 digits — shorter strings produce broken wa.me links
-  var SELLER_PHONE = (_rawPhone.length >= 7) ? _rawPhone : '';
+  var _p = new URLSearchParams(window.location.search);
+  var _cleanPublicSlug = window.__QS_PUBLIC_STORE_SLUG ||
+    (window.QSPublicStoreRoute && typeof window.QSPublicStoreRoute.parsePath === 'function'
+      ? window.QSPublicStoreRoute.parsePath(window.location.pathname)
+      : null);
+  var IS_PUBLIC_SLUG = !_p.has('store') && !_p.has('token') && !!_cleanPublicSlug;
+  var STORE_ID = (_p.get('store') || (IS_PUBLIC_SLUG ? _cleanPublicSlug : ''))
+    .replace(/[^a-zA-Z0-9\-]/g, '').slice(0, 64);
+  var TOKEN = (_p.get('token') || '').replace(/[^a-zA-Z0-9\-_]/g, '').slice(0, 128);
+  // Phone query parameters are legacy input only and are never trusted as a
+  // WhatsApp recipient. The vendor's saved number is resolved by get_vendor_phone.
+  var SELLER_PHONE = '';
 
   // Marketplace-origin context is deliberately constrained. We accept only a
   // boolean origin marker and a sanitized canonical slug, never an arbitrary
@@ -73,6 +79,7 @@
   );
 
   if (!STORE_ID && !TOKEN) return; // not a catalog URL — do nothing
+  var CATALOG_IDENTITY_COLUMN = IS_PUBLIC_SLUG ? 'public_slug' : 'slug';
 
   /* ── 0b. REFERRAL CAPTURE ──────────────────────────────────────────────── */
   // Keep referral intent through catalog navigation, refreshes and PWA restarts.
@@ -1381,7 +1388,7 @@
         var sr = await client
           .from('public_catalog_profiles')
           .select('*')
-          .eq('slug', STORE_ID)
+          .eq(CATALOG_IDENTITY_COLUMN, STORE_ID)
           .maybeSingle();
 
         if (!sr.error && sr.data && sr.data.id) {
@@ -1389,19 +1396,21 @@
           return sr.data.id;
         }
 
-        // View failed or returned nothing — try profiles table directly
-        // This works if anon SELECT policy exists on profiles
-        var sr2 = await client
-          .from('profiles')
-          .select('id')
-          .eq('slug', STORE_ID)
-          .maybeSingle();
+        // The clean public identity exists only in the public projection.
+        // Do not fall back to legacy profiles.slug: equal text must never
+        // redirect a clean public URL to a different vendor.
+        var sr2 = null;
+        if (!IS_PUBLIC_SLUG) {
+          sr2 = await client
+            .from('profiles')
+            .select('id')
+            .eq('slug', STORE_ID)
+            .maybeSingle();
+          if (!sr2.error && sr2.data && sr2.data.id) return sr2.data.id;
+        }
 
-        if (!sr2.error && sr2.data && sr2.data.id) return sr2.data.id;
-
-        // Log actual errors for debugging
-        if (sr.error)  console.error('[Catalog] View slug lookup:', sr.error.message);
-        if (sr2.error) console.error('[Catalog] Table slug lookup:', sr2.error.message);
+        if (sr.error) console.error('[Catalog] View slug lookup:', sr.error.message);
+        if (sr2 && sr2.error) console.error('[Catalog] Table slug lookup:', sr2.error.message);
 
         showError('Store not found. Please ask the seller for a new link.');
         return null;
@@ -1526,13 +1535,13 @@
   // Resolve a slug to its current canonical owner without downloading product rows.
   // This protects slug-keyed browser caches when a vendor renames their store and
   // the old, now-free slug is later claimed by another vendor.
-  async function fetchCatalogSlugProfile(client, slug, timeoutMs) {
+  async function fetchCatalogSlugProfile(client, slug, timeoutMs, identityColumn) {
     var Controller = typeof AbortController === 'function' ? AbortController : null;
     var controller = Controller ? new Controller() : null;
     var builder = client
       .from('public_catalog_profiles')
-      .select('id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug')
-      .eq('slug', slug);
+      .select('id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug, public_slug')
+      .eq(identityColumn === 'public_slug' ? 'public_slug' : 'slug', slug);
     if (controller && typeof builder.abortSignal === 'function') {
       builder.abortSignal(controller.signal);
     }
@@ -1568,7 +1577,7 @@
   async function fetchCatalogProfile(client, storeId) {
     return client
       .from('public_catalog_profiles')
-      .select('id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug')
+      .select('id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug, public_slug')
       .eq('id', storeId)
       .maybeSingle();
   }
@@ -3202,7 +3211,7 @@
         // One bounded lookup proves current slug ownership and refreshes the
         // complete public profile/entitlement state. This replaces the old
         // owner-ID request followed by a second stale-profile request.
-        var _slugProfileLookup = await fetchCatalogSlugProfile(client, STORE_ID, 5000);
+        var _slugProfileLookup = await fetchCatalogSlugProfile(client, STORE_ID, 5000, CATALOG_IDENTITY_COLUMN);
         if (seq !== _navSeq) return;
         var _slugOwnerState = classifyCachedCatalogSlugOwner(_cachedCatalog.storeId, _slugProfileLookup);
         // Only a positive identity result can permanently invalidate this
@@ -3274,7 +3283,9 @@
 
     if (!_rpcDone && STORE_ID && _validStoreId) {
       try {
-        var _rpc = await client.rpc('qs_get_store', { p_slug_or_id: STORE_ID });
+        var _rpc = IS_PUBLIC_SLUG
+          ? await client.rpc('qs_get_public_store', { p_public_slug: STORE_ID })
+          : await client.rpc('qs_get_store', { p_slug_or_id: STORE_ID });
         if (seq !== _navSeq) return;
         if (!_rpc.error && _rpc.data) {
           if (_rpc.data.length === 0) {
