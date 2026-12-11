@@ -1347,3 +1347,12 @@ Before release, verify these invariants on the exact PR head:
 - PostgreSQL 16 migration workflow run #47 passed with a behavioural stale-client test: old-client profile update with `slug = NULL` succeeds while the trigger restores the previous legacy alias. This is the rollback-safe behavior; do not change it back to raising an exception.
 - App rollback policy: retain the additive database schema and functions. Do not drop public_slug or resolver objects as part of app rollback. Preserve clean-route handler/rewrites while any clean URLs may have been shared; a full pre-feature route rollback would break those new URLs.
 - Final head `083df3e5817eecccc0b76bc71dc4fab9f2e74623`: regression guards, boot/navigation reliability and PostgreSQL migration validation passed. No physical mobile-device or actual crawler-UA acceptance is claimed.
+
+
+## 2026-12-11 — PR #33 production release
+
+- PR #33 merged: `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`.
+- Production Vercel deployment `dpl_2vPZk87FUkMV26ZoPJnc2LnNmc2k` reached READY with the merge SHA and production aliases attached.
+- Supabase migration was applied and its live privilege/view/trigger checks passed. No backfill occurred.
+- Automated regression, boot/navigation and isolated PostgreSQL migration tests passed on application head `083df3e`; later changes before merge were documentation-only.
+- HTTP-level production URL/crawler smoke and physical Android/iPhone Safari acceptance remain unverified; do not claim them.
