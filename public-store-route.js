@@ -24,6 +24,7 @@
     var slug;
     try { slug = decodeURIComponent(segments[0]); } catch (_) { return null; }
     if (slug.length < 1 || slug.length > 60) return null;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)) return null;
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
     if (RESERVED_LOOKUP[slug]) return null;
     return slug;
