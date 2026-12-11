@@ -1647,3 +1647,14 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Production environment contains `SUPABASE_URL` and `SUPABASE_ANON_KEY` for the crawler metadata handler; values were not retrieved or exposed.
 - No Vercel runtime error/fatal logs were present for the new production deployment in the first 10-minute lookback after it became READY.
 - HTTP-level production route/crawler smoke was not completed because the available web fetch could not access the Vercel host. Do not describe the live store route or actual social crawler response as manually verified. The production deployment is READY; automated preview/unit and SQL checks passed.
+
+
+## 2026-12-11 — Existing-vendor store-upgrade login discovery (PR #34 follow-up)
+
+- Added a non-blocking QuickShop Store Link invitation after verified login for the same existing-vendor cohort already defined by immutable Auth created_at, active status and entitlement. The invitation uses one scoped getUserProfile(user.id) read per user per page lifetime; it is non-blocking and does not initiate or wait for another catalogue/storefront fetch.
+- The invitation's Review action opens the existing Settings panel; the existing Settings invitation/Edit Account flow remains the only profile editor and explicit slug-allocation path.
+- Added an attention marker to the Settings navigation label while the eligible vendor has not dismissed the invitation. Opening Settings clears the marker for the current app session; selecting Not now persists the existing qs_store_upgrade_dismissed_at Auth metadata preference, removes the login invitation and clears the marker. The persistent Settings store-link row remains available to eligible vendors.
+- Vendors with an existing public_slug, new vendors, inactive vendors and expired non-founder vendors do not receive the login invitation or attention marker.
+- No automatic slug allocation, profile write, phone write, database migration, production data change, catalogue fetch, service-worker/cache change or production configuration change is introduced by this follow-up.
+- Added behavioral coverage for Settings attention marker creation/clear using a DOM test double, plus login-notice lifecycle and eligibility guards. Exact-head CI is required before visual/release acceptance; no preview or physical-device acceptance is implied by the code commit.
+- Vercel's daily deployment limit previously blocked a fresh preview for PR #34. The existing READY Vercel deployment is for an older code head; Netlify preview is not connected to Supabase and cannot validate authenticated backend behavior. Recheck the exact latest PR head on Vercel when the deployment allowance resets. Do not merge or deploy without explicit owner approval.
