@@ -179,10 +179,54 @@ test('navigation service worker uses bounded fallback and a versioned app-shell 
   assert.match(swSource, /importScripts\('boot-recovery\.js'\)/);
   assert.match(swSource, /fetchNavigationResponse\(request/);
   assert.match(swSource, /timeoutMs: 15000/);
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.14'/);
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.15'/);
 });
 
 test('reduced-motion marketplace navigation bypasses the fade delay', () => {
   assert.match(initSource, /prefers-reduced-motion: reduce/);
   assert.match(initSource, /event\.stopImmediatePropagation\(\)/);
+});
+
+
+test('clean public store navigation uses only its exact cached document offline', async () => {
+  const exact = new Response('<body class="qs-cat-early">store shell</body>', { status: 200 });
+  const calls = [];
+  const caches = {
+    match: async key => {
+      calls.push(typeof key === 'string' ? key : key.url);
+      const url = typeof key === 'string' ? key : key.url;
+      return url.endsWith('/shopwithsuccie') ? exact.clone() : null;
+    },
+    open: async () => ({ put: async () => {} })
+  };
+  const response = await boot.fetchNavigationResponse('https://quickshopper.vercel.app/shopwithsuccie', {
+    fetch: () => Promise.reject(new Error('offline')),
+    caches,
+    cacheName: 'qs-test',
+    timeoutMs: 5,
+    AbortController,
+    Response
+  });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /qs-cat-early/);
+  assert.deepEqual(calls, ['https://quickshopper.vercel.app/shopwithsuccie']);
+});
+
+test('clean public store navigation never substitutes the root landing cache', async () => {
+  const root = new Response('<h1>vendor landing</h1>', { status: 200 });
+  const response = await boot.fetchNavigationResponse('https://quickshopper.vercel.app/shopwithsuccie', {
+    fetch: () => Promise.reject(new Error('offline')),
+    caches: {
+      match: async key => {
+        const url = typeof key === 'string' ? key : key.url;
+        return url.endsWith('/index.html') || url.endsWith('/') ? root.clone() : null;
+      }
+    },
+    cacheName: 'qs-test',
+    timeoutMs: 5,
+    AbortController,
+    Response
+  });
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /vendor landing/);
 });
