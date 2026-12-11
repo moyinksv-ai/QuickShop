@@ -942,6 +942,23 @@ function handleTouchEnd() {
     return { digits: digits, valid: true, reason: '' };
   }
 
+  function resolveQuickShopPhoneSaveState(inputValue, initialValue, profileValue) {
+    const input = String(inputValue || '').trim();
+    const initial = String(initialValue || '').trim();
+    const candidate = input || initial;
+    const parsed = normalizeQuickShopWhatsAppPhone(candidate);
+    const candidateDigits = String(candidate || '').replace(/\D/g, '');
+    const initialDigits = String(initial || '').replace(/\D/g, '');
+    const profileDigits = String(profileValue || '').replace(/\D/g, '');
+    return {
+      digits: parsed.valid ? parsed.digits : '',
+      valid: parsed.valid,
+      reason: parsed.reason,
+      unchanged: !!initialDigits && candidateDigits === initialDigits,
+      shouldSave: parsed.valid && (!profileDigits || parsed.digits !== profileDigits)
+    };
+  }
+
   // Email confirmation is enabled: signUp deliberately has no authenticated
   // session, so profile writes must wait until a verified auth event. Recover
   // the signup metadata after verification (including on another device),
@@ -7479,14 +7496,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const newName     = (nameInput     ? nameInput.value     : '').trim().slice(0, 80);
         const newBusiness = (businessInput ? businessInput.value : '').trim().slice(0, 80);
         const phoneRaw    = phoneInput ? phoneInput.value.trim() : '';
-        const phoneForSave = phoneRaw || initialPhoneValue;
-        const parsedPhone = normalizeQuickShopWhatsAppPhone(phoneForSave);
-        const newPhone    = parsedPhone.valid ? parsedPhone.digits : '';
-        const initialPhoneDigits = String(initialPhoneValue || '').replace(/\D/g, '');
-        const enteredPhoneDigits = String(phoneForSave || '').replace(/\D/g, '');
-        const profilePhoneDigits = String(loadedStoreProfile && loadedStoreProfile.phone_number || '').replace(/\D/g, '');
-        const phoneUnchanged = !!initialPhoneDigits && enteredPhoneDigits === initialPhoneDigits;
-        const shouldSavePhone = !!newPhone && (!profilePhoneDigits || newPhone !== profilePhoneDigits);
+        const phoneState  = resolveQuickShopPhoneSaveState(
+          phoneRaw, initialPhoneValue, loadedStoreProfile && loadedStoreProfile.phone_number
+        );
+        const parsedPhone = { valid: phoneState.valid, reason: phoneState.reason };
+        const newPhone    = phoneState.digits;
+        const phoneUnchanged = phoneState.unchanged;
+        const shouldSavePhone = phoneState.shouldSave;
         const u  = getUser();
         const sb = getClient();
         if (!u || !sb) { toast('Not logged in', 'error'); return; }
