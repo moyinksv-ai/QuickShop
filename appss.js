@@ -934,6 +934,121 @@ function handleTouchEnd() {
       !(user.user_metadata && user.user_metadata.qs_store_upgrade_dismissed_at);
   }
 
+  // One profile lookup per authenticated user per page lifetime. This is a
+  // scoped profile read only; it does not trigger a catalogue/storefront pull.
+  let _storeUpgradeNoticeCheckedUserId = null;
+
+  function setStoreUpgradeSettingsAttention(visible) {
+    const nav = $('navSettings');
+    if (!nav) return;
+    const label = nav.querySelector('div');
+    if (!label) return;
+
+    let badge = label.querySelector('.qs-store-upgrade-nav-badge');
+    if (visible) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'qs-store-upgrade-nav-badge';
+        badge.textContent = '!';
+        badge.setAttribute('aria-label', 'Store link needs your attention');
+        badge.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:5px;border-radius:50%;background:#d97706;color:#fff;font-size:10px;font-weight:900;line-height:1;vertical-align:middle;';
+        label.appendChild(badge);
+      }
+      nav.setAttribute('aria-label', 'Settings — store link needs your attention');
+    } else {
+      if (badge) badge.remove();
+      nav.setAttribute('aria-label', 'Settings');
+    }
+
+    if (!nav.__qsStoreUpgradeAttentionBound) {
+      nav.addEventListener('click', function () {
+        setStoreUpgradeSettingsAttention(false);
+      });
+      nav.__qsStoreUpgradeAttentionBound = true;
+    }
+  }
+
+  function showExistingVendorStoreUpgradeLoginNotice(user, profile) {
+    if (!shouldShowExistingVendorStoreUpgrade(user, profile, Date.now())) return;
+
+    const settingsPanel = $('settingsPanel');
+    const settingsAlreadyOpen = settingsPanel && settingsPanel.classList.contains('active');
+    setStoreUpgradeSettingsAttention(!settingsAlreadyOpen);
+    if (settingsAlreadyOpen || document.getElementById('qs-store-upgrade-login-notice')) return;
+
+    const notice = document.createElement('aside');
+    notice.id = 'qs-store-upgrade-login-notice';
+    notice.setAttribute('role', 'region');
+    notice.setAttribute('aria-label', 'QuickShop store link upgrade');
+    notice.setAttribute('aria-live', 'polite');
+    notice.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;right:12px;z-index:1200;width:auto;max-width:520px;margin:0 auto;padding:16px;border:1px solid var(--border-glass);border-radius:18px;background:var(--card-glass, var(--bg-glass));box-shadow:0 12px 36px rgba(0,0,0,.22);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);';
+
+    const brand = document.createElement('div');
+    brand.textContent = 'QUICKSHOP STORE LINK';
+    brand.style.cssText = 'font-size:10px;font-weight:850;letter-spacing:.9px;color:var(--brand-text);margin-bottom:6px;';
+    const title = document.createElement('div');
+    title.textContent = 'Give your store a cleaner link.';
+    title.style.cssText = 'font-size:17px;line-height:1.3;font-weight:850;color:var(--text-primary);margin-bottom:6px;';
+    const copy = document.createElement('div');
+    copy.textContent = 'Your store can now have a memorable link based on your business name. Review your business name and WhatsApp contact to get started. No extra payment is needed, and your existing customer links will keep working.';
+    copy.style.cssText = 'font-size:12.5px;line-height:1.55;color:var(--text-secondary);margin-bottom:12px;';
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+    const review = document.createElement('button');
+    review.type = 'button';
+    review.className = 'qs-save-btn';
+    review.textContent = 'Review store details';
+    review.addEventListener('click', function () {
+      notice.remove();
+      const nav = $('navSettings');
+      if (nav) nav.click();
+    });
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'qs-ghost-btn';
+    dismiss.textContent = 'Not now';
+    dismiss.addEventListener('click', async function () {
+      const sb = getClient();
+      const activeUser = getUser() || currentUser || user;
+      if (!sb || !activeUser) {
+        toast('Please reconnect and try again.', 'error');
+        return;
+      }
+      dismiss.disabled = true;
+      try {
+        const metadata = Object.assign({}, activeUser.user_metadata || {}, {
+          qs_store_upgrade_dismissed_at: new Date().toISOString()
+        });
+        const result = await sb.auth.updateUser({ data: metadata });
+        if (result.error) throw result.error;
+        if (!result.data || !result.data.user) throw new Error('QuickShop could not confirm your choice was saved.');
+        currentUser = result.data.user;
+        setSupabaseUser(currentUser);
+        try {
+          localStorage.setItem('qs_user_cache', JSON.stringify({
+            id: currentUser.id,
+            email: currentUser.email || '',
+            user_metadata: currentUser.user_metadata || {}
+          }));
+        } catch (_) {}
+        setStoreUpgradeSettingsAttention(false);
+        notice.remove();
+        toast('No problem. You can find your store link option in Settings.');
+      } catch (error) {
+        errlog('store upgrade login notice dismissal', error);
+        toast('Could not save your choice. Please try again.', 'error');
+        dismiss.disabled = false;
+      }
+    });
+    actions.appendChild(review);
+    actions.appendChild(dismiss);
+    notice.appendChild(brand);
+    notice.appendChild(title);
+    notice.appendChild(copy);
+    notice.appendChild(actions);
+    document.body.appendChild(notice);
+  }
+
   function normalizeQuickShopWhatsAppPhone(value) {
     const digits = String(value || '').replace(/\D/g, '');
     if (!digits) return { digits: '', valid: false, reason: 'empty' };
@@ -2144,6 +2259,20 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       userDisplayNameEl.textContent = displayName ? `Name: ${displayName}` : '';
     }
     loadLocalData(user.id);
+
+    // Show the existing-vendor invitation as soon as the authenticated app
+    // shell is available. The profile read is non-blocking and scoped; it does
+    // not wait for or initiate another catalogue/storefront fetch.
+    if (_storeUpgradeNoticeCheckedUserId !== user.id) {
+      _storeUpgradeNoticeCheckedUserId = user.id;
+      getUserProfile(user.id).then(function (profile) {
+        if (!profile || !currentUser || currentUser.id !== user.id) return;
+        showExistingVendorStoreUpgradeLoginNotice(user, profile);
+      }).catch(function (error) {
+        errlog('store upgrade login notice profile lookup', error);
+      });
+    }
+
     const initialSyncResult = await syncCloudData(user, { force: true });
 
     // ── Durable referral attribution ─────────────────────────────────────
