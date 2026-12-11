@@ -75,6 +75,7 @@ test('Settings attention badge is created and returns to normal when Settings is
     }
   };
   const fakeDocument = {
+    getElementById() { return null; },
     createElement(tag) {
       assert.equal(tag, 'span');
       return {
