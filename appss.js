@@ -7484,7 +7484,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const newPhone    = parsedPhone.valid ? parsedPhone.digits : '';
         const initialPhoneDigits = String(initialPhoneValue || '').replace(/\D/g, '');
         const enteredPhoneDigits = String(phoneForSave || '').replace(/\D/g, '');
+        const profilePhoneDigits = String(loadedStoreProfile && loadedStoreProfile.phone_number || '').replace(/\D/g, '');
         const phoneUnchanged = !!initialPhoneDigits && enteredPhoneDigits === initialPhoneDigits;
+        const shouldSavePhone = !!newPhone && (!profilePhoneDigits || newPhone !== profilePhoneDigits);
         const u  = getUser();
         const sb = getClient();
         if (!u || !sb) { toast('Not logged in', 'error'); return; }
@@ -7507,7 +7509,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         accountSaveBtn.disabled = true;
         accountSaveBtn.textContent = storeUpgradeFlow ? 'Saving store details…' : 'Saving…';
         let profileWriteSucceeded = false;
-        let phoneWriteSucceeded = !newPhone;
+        let phoneWriteSucceeded = !shouldSavePhone;
         let slugCreated = false;
         try {
           const { data: authData, error: authErr } = await sb.auth.updateUser({
@@ -7526,7 +7528,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           profileWriteSucceeded = true;
           // A blank phone field never erases a saved number. A supplied number
           // must be accepted by the DB before local storage is updated.
-          if (newPhone) {
+          if (shouldSavePhone) {
             const { data: phoneSaved, error: phoneError } = await sb.from('profiles')
               .update({ phone_number: newPhone })
               .eq('id', u.id)
@@ -7535,6 +7537,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             if (phoneError) throw phoneError;
             if (!phoneSaved) throw new Error('WhatsApp number was not saved. Please try again.');
             phoneWriteSucceeded = true;
+          }
+          if (newPhone) {
             try { localStorage.setItem('qs_seller_phone', newPhone); } catch (_) {}
           }
           if (storeUpgradeFlow) {
