@@ -91,7 +91,11 @@
 - Allocate a clean URL only after the vendor confirms their business name through the existing authenticated `qs_get_or_create_public_slug()` RPC. Never write `public_slug` directly. The generated slug is permanent; later business-name edits do not change it. Preserve the old `slug`, UUID and token links.
 - Phone handling must be explicit: current QuickShop normalization strips non-digits and checks length; it does not infer/insert a country code. Require international format (for Nigeria, e.g. `2348012345678` or `+234 801 234 5678`), reject local-prefix `080...` input, explain that a valid-looking number is not proof of an active WhatsApp account, and provide a user-initiated WhatsApp test link. A blank phone field must not erase a previously saved number.
 - Customer WhatsApp resolution remains through the existing server-authoritative `get_vendor_phone` RPC. Do not put phone numbers in public URLs or crawler metadata.
-- Automated tests must behaviourally cover cohort cutoff, active/expired/founder entitlement, dismissal/completion, and phone normalization. No merge or production deployment without explicit approval.
+- Automated tests behaviourally cover cohort cutoff, active/expired/founder entitlement, dismissal/completion, and phone normalization. PR #34 regression workflow #1570 passed **255/255** tests and no-undefined-identifier lint; boot/navigation workflow #177 passed **125/125** tests; public-store migration validation workflow #72 passed.
+- Vercel preview deployment `dpl_A9FbLwdvkzrm9DNgQ9exLmk3yWcJ` is READY for the feature branch head at the time of the run; Netlify deploy preview #34 also succeeded. Read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`; the served scripts contain the new invitation and phone guidance.
+- Production read-only aggregate joined `auth.users.created_at` to `profiles`: 19 eligible existing active vendors, 8 with a saved phone number, 0 with `public_slug`. No production rows were changed.
+- Authenticated vendor Settings visual/interaction acceptance remains owner-pending. The preview is connected to production Supabase; do not dismiss the prompt or save account details during preview inspection unless the owner explicitly intends those production profile/auth-metadata writes.
+- No merge or production deployment without explicit approval.
 
 ## 1. Product, workflow and non-negotiable engineering rules
 
