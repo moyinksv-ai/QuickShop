@@ -94,7 +94,7 @@
 - Automated tests behaviourally cover cohort cutoff, active/expired/founder entitlement, dismissal/completion, and phone normalization. PR #34 regression workflow #1570 passed **255/255** tests and no-undefined-identifier lint; boot/navigation workflow #177 passed **125/125** tests; public-store migration validation workflow #72 passed.
 - Vercel preview deployment `dpl_A9FbLwdvkzrm9DNgQ9exLmk3yWcJ` is READY for the feature branch head at the time of the run; Netlify deploy preview #34 also succeeded. Read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`; the served scripts contain the new invitation and phone guidance.
 - Production read-only aggregate joined `auth.users.created_at` to `profiles`: 19 eligible existing active vendors, 8 with a saved phone number, 0 with `public_slug`. No production rows were changed.
-- Authenticated vendor Settings visual/interaction acceptance remains owner-pending. The preview is connected to production Supabase; do not dismiss the prompt or save account details during preview inspection unless the owner explicitly intends those production profile/auth-metadata writes.
+- Authenticated vendor Settings visual/interaction acceptance remains owner-pending. Use Netlify preview `https://deploy-preview-34--quickshopperapp.netlify.app` for the latest branch snapshot. The preview is connected to production Supabase; do not dismiss the prompt or save account details during preview inspection unless the owner explicitly intends those production profile/auth-metadata writes.
 - No merge or production deployment without explicit approval.
 
 ## 1. Product, workflow and non-negotiable engineering rules
