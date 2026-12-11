@@ -1584,11 +1584,11 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 ## 2026-12-11 — Clean public store URL implementation and isolated SQL validation
 
 - Draft PR #33 is open: `Add clean public store URLs and social previews`. It remains unmerged and is not approved for production release.
-- Exact current feature head: `d0c8fa30ed9df39c57d55aee27fe50547b941b45`.
+- Latest branch head: `aec6f9c301c87c9cbaa3270e6222111ed0429994` (documentation-only commits after the validated application/test head `d0c8fa30ed9df39c57d55aee27fe50547b941b45`).
 - GitHub Regression guards run #1512 passed: 248/248 tests, zero failures; undefined-identifier lint passed.
 - New isolated PostgreSQL 16 migration-validation workflow run #14 passed. It applied the migration to a disposable test database and verified phone-like digit stripping, UUID/reserved-name fallback, numeric duplicate suffixes, idempotence, name-change stability, immutable public identity, anon-only public_slug column access, phone-column privacy, clean-vs-legacy resolver isolation when the same slug text is used, and concurrent first-share allocation.
 - Boot/navigation reliability run #155 passed on the preceding browser-code head `2d94dc721de96047451bef60bcc7af454b07f48b`; no browser runtime code changed after that head, only the SQL migration and SQL test/workflow files.
-- Exact-head Vercel preview `dpl_DUBvgTidYyfr75cdp7j4VbWGUy2Z` is READY. The clean route returned HTTP 200 with the early storefront class and versioned bootstrap script. Prior route smoke checks also confirmed `/market`, `/search`, `/admin`, and `/r/:code` retain their route owners.
+- Exact-head Vercel preview `dpl_GRsEQ64uTLPjpGuLnA9HwRLEUpWB` is READY. The clean route returned HTTP 200 with the early storefront class and versioned bootstrap script. Prior route smoke checks also confirmed `/market`, `/search`, `/admin`, and `/r/:code` retain their route owners.
 - The metadata handler's crawler path is covered by mocked WhatsApp/Facebook crawler tests; the Vercel preview fetcher does not allow setting a crawler User-Agent, and preview responses carry Vercel's `noindex` header. Do not claim live crawler acceptance from the browser preview check.
 - The production deployment remains PR #32 SHA `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`, deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY`. No feature-branch production deployment occurred.
 - Read-only production Supabase check confirms `profiles.public_slug`, `qs_get_or_create_public_slug()` and `qs_get_public_store(text)` are all absent. The migration has not been applied; no production schema or data changed.
