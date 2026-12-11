@@ -1390,7 +1390,7 @@ Before release, verify these invariants on the exact PR head:
 4. Review page pre-fills the current business name and owner-only saved WhatsApp number. Existing legacy links continue working.
 5. Confirming a new business name creates exactly one permanent clean URL through the allocator; changing the business name later does not change that URL.
 6. Existing valid phone remains unchanged if the field is left blank. A supplied number saves only when the database confirms it.
-7. `+234 801 234 5678` normalizes to `2348012345678`; `08012345678` is rejected with a country-code explanation.
+7. `+234 801 234 5678` normalizes to `2348012345678`; `08012345678` and `23408012345678` are rejected with a country-code explanation.
 8. WhatsApp test opens the entered destination only after a direct tap and does not send a message automatically.
 9. Missing phone shows a clear warning on the generated-link card; product browsing still works, but no working WhatsApp contact is claimed.
 10. Marketplace, vendor storefront, catalog sharing, phone privacy, old UUID/slug/token links, service-worker navigation, and egress/freshness behavior remain unchanged.
