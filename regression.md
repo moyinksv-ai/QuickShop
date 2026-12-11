@@ -1303,3 +1303,11 @@ Before release, verify these invariants on the exact PR head:
 - Guard that marketplace Products / Active Stores tabs remain sticky at 60px below the sticky header with opaque background and elevated stacking order; category/search controls remain outside the sticky tab bar.
 - Guard that product detail image height and vertical gaps are reduced while vendor list remains naturally scrollable with no fixed-height/overflow clipping, including products with multiple sellers.
 - Exact test run #1422 on application/test head `72e13874765e29478d20abb6250f932dcc0a7e03`: 231 passed, 0 failed; undefined-identifier lint passed. Vercel preview for the exact head is READY. Manual visual confirmation remains with the owner.
+
+
+## 2026-12-11 — PR #32 merged and production deployment confirmed
+
+- PR #32 is CLOSED / MERGED with squash commit `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`.
+- Vercel production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` is READY and records the exact merge SHA as its source.
+- Earlier draft-only PR #32 notes are historical validation context and must not be interpreted as the current state.
+- New workstream: clean public vendor URLs, public slug allocation, legacy-route compatibility, phone privacy and crawler-readable social metadata. No production migration or deployment is authorized by this workstream approval alone.
