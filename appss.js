@@ -7329,7 +7329,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const parsed = normalizeQuickShopWhatsAppPhone(input ? input.value : '');
         if (!parsed.valid) {
           toast(parsed.reason === 'country-code'
-            ? 'Use the international number with country code, e.g. 2348012345678.'
+            ? 'For Nigerian numbers, use 2348012345678 — not 08012345678 or 23408012345678.'
             : 'Enter a valid international number with country code.', 'error');
           return;
         }
