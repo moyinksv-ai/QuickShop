@@ -31,10 +31,14 @@
     (window.QSPublicStoreRoute && typeof window.QSPublicStoreRoute.parsePath === 'function'
       ? window.QSPublicStoreRoute.parsePath(window.location.pathname)
       : null);
-  var IS_PUBLIC_SLUG = !_p.has('store') && !_p.has('token') && !!_cleanPublicSlug;
-  var STORE_ID = (_p.get('store') || (IS_PUBLIC_SLUG ? _cleanPublicSlug : ''))
+  // A clean path is the canonical identity and cannot be overridden by legacy
+  // query parameters appended to it. Query-based store/token routes remain
+  // unchanged when the pathname is not a clean public store path.
+  var IS_PUBLIC_SLUG = !!_cleanPublicSlug;
+  var STORE_ID = (IS_PUBLIC_SLUG ? _cleanPublicSlug : (_p.get('store') || ''))
     .replace(/[^a-zA-Z0-9\-]/g, '').slice(0, 64);
-  var TOKEN = (_p.get('token') || '').replace(/[^a-zA-Z0-9\-_]/g, '').slice(0, 128);
+  var TOKEN = (IS_PUBLIC_SLUG ? '' : (_p.get('token') || ''))
+    .replace(/[^a-zA-Z0-9\-_]/g, '').slice(0, 128);
   // Phone query parameters are legacy input only and are never trusted as a
   // WhatsApp recipient. The vendor's saved number is resolved by get_vendor_phone.
   var SELLER_PHONE = '';
