@@ -15,6 +15,8 @@ test('public store identity is nullable, unique and constrained to safe lowercas
   assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS profiles_public_slug_key[\s\S]*?ON public\.profiles \(public_slug\)/i);
   assert.match(migration, /profiles_public_slug_format[\s\S]*?public_slug ~ '\^\[a-z0-9\]\+\(-\[a-z0-9\]\+\)\*\$'/i);
   assert.match(migration, /WITH \(security_invoker = true\)/i);
+  assert.match(migration, /GRANT SELECT \(public_slug\) ON TABLE public\.profiles TO anon, authenticated/i);
+  assert.doesNotMatch(migration, /GRANT SELECT ON TABLE public\.profiles TO anon/i);
   assert.match(migration, /subscription_expires,[\s\S]*?public_slug[\s\S]*?FROM public\.profiles/i);
 });
 
