@@ -33,17 +33,6 @@ BEGIN
     RAISE EXCEPTION 'rename changed a stable identity or legacy alias';
   END IF;
 
-  -- A stale installed client may still attempt the former slug:null rename
-  -- behavior. The database must retain the old alias even before app update.
-  BEGIN
-    UPDATE public.profiles
-    SET slug = NULL
-    WHERE id = '00000000-0000-4000-8000-000000000001';
-    RAISE EXCEPTION 'legacy slug clear unexpectedly succeeded';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
-
   PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', true);
   IF public.qs_get_or_create_public_slug() <> 'shop2' THEN
     RAISE EXCEPTION 'duplicate business name did not receive numeric suffix 2';
@@ -97,6 +86,33 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Direct client updates must not overwrite a public identity or clear a legacy
+-- alias, including requests from an older app version.
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000005', false);
+DO $$
+BEGIN
+  BEGIN
+    UPDATE public.profiles
+    SET public_slug = 'hijacked-auth'
+    WHERE id = '00000000-0000-4000-8000-000000000005';
+    RAISE EXCEPTION 'authenticated public_slug update unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  BEGIN
+    UPDATE public.profiles
+    SET slug = NULL
+    WHERE id = '00000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'stale-client legacy slug clear unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$$;
+RESET ROLE;
 
 -- The invoker view and clean resolver must work for anon using only the new
 -- public_slug column grant and the existing public profile projection.
