@@ -33,10 +33,37 @@
   'use strict';
 
   // Decide the document mode before registering any screen-history handlers.
-  // index.html contains the landing DOM even on /?store=... catalog routes, but
-  // those routes belong to catalog.js and must not inherit landing history state.
+  // index.html contains the landing DOM on both legacy query-based and clean
+  // public-path catalog routes; neither may inherit landing history state.
   var params = new URLSearchParams(window.location.search);
-  var isCatalog = params.has('store') || params.has('token');
+  var cleanPublicSlug = window.QSPublicStoreRoute &&
+    typeof window.QSPublicStoreRoute.parsePath === 'function'
+      ? window.QSPublicStoreRoute.parsePath(window.location.pathname)
+      : null;
+  // Defensive fallback: the server-rendered clean-route response also adds
+  // qs-cat-early before first paint, but the loader must still choose catalog.js
+  // if the shared route helper is unavailable for any reason.
+  if (!cleanPublicSlug) {
+    var _parts = window.location.pathname.split('/').filter(Boolean);
+    var _candidate = _parts.length === 1 ? _parts[0] : '';
+    var _reserved = [
+      'api', 'market', 'search', 'admin', 'r', 'store', 'login', 'signup',
+      'account', 'settings', 'dashboard', 'referral', 'activate', 'auth',
+      'terms', 'privacy', 'support', 'help', 'about', 'contact', 'pricing',
+      'verify', 'reset', 'forgot-password'
+    ];
+    if (_candidate.length <= 60 &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(_candidate) &&
+        /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(_candidate) &&
+        _reserved.indexOf(_candidate) === -1) {
+      cleanPublicSlug = _candidate;
+    }
+  }
+  var isCatalog = params.has('store') || params.has('token') || !!cleanPublicSlug;
+  if (cleanPublicSlug) {
+    window.__QS_PUBLIC_STORE_SLUG = cleanPublicSlug;
+    if (document.body) document.body.classList.add('qs-cat-early');
+  }
 
   // Reduced-motion users should not wait for the landing-page fade timer.
   // Capture phase prevents the older bubble-phase transition handler from
@@ -441,7 +468,12 @@
       return;
     }
     var s = document.createElement('script');
-    s.src = src;
+    // Clean public URLs may be opened under an older controlling service worker.
+    // Fetch a versioned catalogue script URL so that the first visit cannot run
+    // a cached pre-clean-route catalog.js from the old app-shell cache.
+    s.src = isCatalog && cleanPublicSlug && src === 'catalog.js'
+      ? 'catalog.js?qs-clean=2.1.15'
+      : src;
     if (ordered) s.async = false;
     if (window.QSBootRecovery && typeof window.QSBootRecovery.watchScript === 'function') {
       window.QSBootRecovery.watchScript(s, function (reason) {

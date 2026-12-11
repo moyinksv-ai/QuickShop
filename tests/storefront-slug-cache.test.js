@@ -66,7 +66,7 @@ test('cached slug lookup fetches ownership and entitlement profile in one bounde
   assert.equal(result.data.is_active, true);
   assert.deepEqual(h.calls, [
     ['from', 'public_catalog_profiles'],
-    ['select', 'id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug'],
+    ['select', 'id, business_name, name, tagline, is_active, is_founder, subscription_expires, location, delivery_available, avatar_url, slug, public_slug'],
     ['eq', 'slug', 'old-store-name'],
     ['abortSignal', true],
     ['maybeSingle']
@@ -92,7 +92,7 @@ test('slug cache identity guard runs before cached store identity and products a
   const guard = source.indexOf('if (_cachedCatalog && STORE_ID && !_uuidPattern.test(STORE_ID) && navigator.onLine !== false)');
   const cachedStoreUse = source.indexOf('storeId = _cachedCatalog.storeId;', guard);
   assert.ok(guard >= 0 && cachedStoreUse > guard, 'slug owner must be checked before using the cached store ID');
-  assert.match(source.slice(guard, cachedStoreUse), /fetchCatalogSlugProfile\(client, STORE_ID, 5000\)/);
+  assert.match(source.slice(guard, cachedStoreUse), /fetchCatalogSlugProfile\(client, STORE_ID, 5000, CATALOG_IDENTITY_COLUMN\)/);
   assert.match(source.slice(guard, cachedStoreUse), /_slugOwnerState === 'mismatch'/);
   assert.match(source.slice(guard, cachedStoreUse), /_slugOwnerState === 'missing'/);
   assert.match(source.slice(guard, cachedStoreUse), /navigator\.onLine !== false/);
@@ -161,4 +161,46 @@ test('page-entry slug guard applies persistent invalidation only after a confirm
   assert.match(guardSource, /catch \(_\) \{[\s\S]*?discardCachedCatalogForBootstrap\(\);/);
   assert.doesNotMatch(guardSource.slice(guardSource.indexOf('} catch (_) {')), /invalidateCatalogCacheForSlugOwner/,
     'lookup exceptions/timeouts must preserve the persistent offline snapshot');
+});
+
+
+test('clean public slug cache ownership is checked against public_slug, not the legacy slug', async () => {
+  const calls = [];
+  const result = { data: { id: 'vendor-clean' }, error: null };
+  const context = {
+    String,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    client: {
+      from(table) {
+        calls.push(['from', table]);
+        const builder = {
+          select(columns) { calls.push(['select', columns]); return builder; },
+          eq(column, value) { calls.push(['eq', column, value]); return builder; },
+          abortSignal() { return builder; },
+          maybeSingle() { return Promise.resolve(result); }
+        };
+        return builder;
+      }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(helperSource, context, { filename: 'catalog-public-slug-harness.js' });
+  const lookup = await context.fetchCatalogSlugProfile(context.client, 'shopwithsuccie', 50, 'public_slug');
+
+  assert.equal(lookup.data.id, 'vendor-clean');
+  assert.deepEqual(calls[0], ['from', 'public_catalog_profiles']);
+  assert.equal(calls[1][0], 'select');
+  assert.match(calls[1][1], /public_slug/);
+  assert.deepEqual(calls[2], ['eq', 'public_slug', 'shopwithsuccie']);
+});
+
+test('clean public slug routing uses its dedicated RPC and never the legacy resolver', () => {
+  assert.match(source, /var IS_PUBLIC_SLUG =/);
+  assert.match(source, /client\.rpc\('qs_get_public_store', \{ p_public_slug: STORE_ID \}\)/);
+  assert.match(source, /client\.rpc\('qs_get_store', \{ p_slug_or_id: STORE_ID \}\)/);
+  assert.match(source, /\.eq\(CATALOG_IDENTITY_COLUMN, STORE_ID\)/);
+  assert.match(source, /var SELLER_PHONE = ''/);
+  assert.doesNotMatch(source.slice(0, source.indexOf('var MARKET_ORIGIN')), /_p\.get\('phone'\)/);
 });

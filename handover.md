@@ -1554,3 +1554,58 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Added regression guards for sticky tab positioning and compact-but-scrollable multi-vendor detail layout. No script, routing, CSP hash, data, Supabase, cart, stock, WhatsApp, service-worker, or cache/egress behavior changed.
 - Exact application/test head before this documentation refresh: `72e13874765e29478d20abb6250f932dcc0a7e03`. GitHub Regression guards run #1422 passed: 231/231 tests, 0 failures; undefined-identifier lint passed. Vercel preview `dpl_HZGeMiMBCmvrPQ6JWu5JYoddGMtd` is READY for that exact head. Owner should recheck sticky tabs and multi-vendor detail on the preview before merge.
 - PR #32 remains open and draft. No merge or production deployment is authorized by this correction.
+
+
+## 2026-12-11 — PR #32 merge and production deployment confirmation
+
+- PR #32 `Premium marketplace-to-WhatsApp ordering experience` was squash-merged into `main` as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`.
+- Vercel production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` reached READY and its recorded GitHub source SHA exactly matches the merge commit.
+- The historical implementation-in-progress and draft-PR notes above describe the state before merge; retain them as chronology, not as current release status.
+- The next agreed workstream is clean public vendor URLs, stable public store identity and crawler-readable social previews. No implementation or production schema changes have been made for that workstream yet.
+- Preserve legacy `?store=`, `?token=` and UUID links; keep vendor phone numbers out of newly generated URLs and metadata; do not change production schema or deployment without explicit owner approval.
+
+
+## 2026-12-11 — Clean public store URL implementation (in progress; not released)
+
+- Isolated branch: `feat/clean-public-store-urls-social-previews-2026-12-11`, based directly on PR #32 production merge `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`.
+- Added a separate permanent `profiles.public_slug` identity. Allocation is lazy on first share, authenticated, serialized with a transaction advisory lock, collision-safe with numeric suffixes, strips phone-length digit runs, rejects reserved paths and UUID-shaped names, and cannot be directly changed by ordinary profile updates.
+- The legacy `profiles.slug` column and existing `qs_get_store` resolver remain unchanged. A database trigger also prevents stale cached clients from clearing or reassigning an established legacy slug; first-time NULL-to-value assignment remains allowed. Clean paths use a separate `qs_get_public_store` RPC, so a new public slug cannot shadow an older `?store=` alias even if the text is equal.
+- New share links use `https://quickshopper.vercel.app/<public_slug>` and contain no phone query parameter. The storefront ignores legacy `phone=` query values for recipient selection and continues to resolve the saved vendor number through `get_vendor_phone`; old UUID, slug and token URLs still use their existing resolution paths.
+- Business-name edits no longer clear the legacy slug. The public slug is independent of the editable business name and remains stable.
+- Added `public-store-route.js`, path-aware `qs-init.js` / `catalog.js` routing, a Vercel `/:slug` rewrite, and `api/store.js` for crawler-only metadata lookup. Browser navigations do not incur an extra metadata query; crawler metadata uses only the anon key and public views, checks the existing activation/expiry gate, and never includes phone data.
+- Clean public cache entries use a separate namespace from legacy slug cache entries. The service-worker app-shell cache is bumped to `qs-v2.1.15`; clean-route HTML and catalogue bootstrap scripts use query-versioned script URLs to avoid stale pre-feature code on first open under an older installed service worker. Offline navigation only uses an exact cached clean-route document and never substitutes the vendor landing page.
+- Added route, metadata/privacy, migration-contract, cache-isolation and boot/offline regression tests. CI still needs to run on the final PR head; no test result is implied by this note.
+- Migration file staged at `supabase/migrations/20261211161000_clean_public_store_identity.sql`. It has **not** been applied to any database. The current tool environment has no Supabase CLI and outbound network access is unavailable, so `supabase migration new` / local CLI validation could not be run; treat CLI validation and SQL review as outstanding before any migration application.
+- No Supabase development branch exists. No production schema/data/config change has been made. No merge or production deployment is authorized by this workstream.
+- Vercel SSO protection is enabled with `all_except_custom_domains`; the project currently lists only Vercel-managed domains. Public social crawlers may therefore be blocked on the production URL. Do not weaken protection without explicit owner approval; a public custom domain or an owner-approved protection change is required before social-preview acceptance.
+- The first Vercel branch preview observed during implementation was for an earlier branch SHA, not the final head. Recheck the exact final preview before visual or crawler acceptance.
+
+
+## 2026-12-11 — Clean public store URL implementation and isolated SQL validation
+
+- Draft PR #33 is open: `Add clean public store URLs and social previews`. It remains unmerged and is not approved for production release.
+- Validated application/test head: `5031bfcfe3e4825265130557eced77c04c4ee411`. Later commits only update handover/regression documentation and PR description.
+- GitHub Regression guards run #1530 on validated head `5031bfcfe3e4825265130557eced77c04c4ee411` passed: 249/249 tests, zero failures; undefined-identifier lint passed.
+- Isolated PostgreSQL 16 migration-validation workflow run #32 on the same validated head passed. It applied the migration to a disposable test database and verified phone-like digit stripping, UUID/reserved-name fallback, numeric duplicate suffixes, idempotence, name-change stability, immutable public identity, anon-only public_slug column access, phone-column privacy, clean-vs-legacy resolver isolation when the same slug text is used, and concurrent first-share allocation.
+- Boot/navigation reliability run #155 passed on the preceding browser-code head `2d94dc721de96047451bef60bcc7af454b07f48b`; no browser runtime code changed after that head, only the SQL migration and SQL test/workflow files.
+- Vercel preview `dpl_8pf2ywgKvb5c2rK8LyQ1FMdh62yz` was READY for documentation-only branch snapshot `82137d` after the validated application/test head. The clean route returned HTTP 200 with the early storefront class and versioned bootstrap script. Prior route smoke checks also confirmed `/market`, `/search`, `/admin`, and `/r/:code` retain their route owners.
+- The metadata handler's crawler path is covered by mocked WhatsApp/Facebook crawler tests; the Vercel preview fetcher does not allow setting a crawler User-Agent, and preview responses carry Vercel's `noindex` header. Do not claim live crawler acceptance from the browser preview check.
+- The production deployment remains PR #32 SHA `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`, deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY`. No feature-branch production deployment occurred.
+- Read-only production Supabase check confirms `profiles.public_slug`, `qs_get_or_create_public_slug()` and `qs_get_public_store(text)` are all absent. The migration has not been applied; no production schema or data changed.
+- SQL was validated on isolated PostgreSQL 16, but the Supabase CLI was unavailable in the authoring environment, so the migration file was manually named using the repository timestamp convention rather than created by `supabase migration new`. CLI/local-Supabase validation remains an outstanding process check; do not misrepresent it as completed.
+- Production Vercel SSO protection remains `all_except_custom_domains`. The project has only `quickshopper.vercel.app` and its `quickshoppify.vercel.app` redirect; no custom domain exists. Public social crawlers will need a public custom domain or an owner-approved protection change. Do not alter protection without approval.
+- No physical Android or iPhone Safari acceptance has been performed. No merge, production migration, production deployment or protection change is authorized.
+
+
+## 2026-12-11 — Clean public store URL production migration and rollback safety
+
+- Supersedes earlier in-progress / not-applied statements above. PR #33 is being finalized from head `083df3e5817eecccc0b76bc71dc4fab9f2e74623`.
+- Production migration `20261211161000_clean_public_store_identity.sql` was applied successfully to Supabase project `wicpvvypqpaljuexmczi`; migration history records `20261211163153 clean_public_store_identity`.
+- Read-only live verification passed: `profiles.public_slug` and the public profile view column exist; the view remains `security_invoker=true`; anon can SELECT `public_slug` but cannot SELECT `phone_number`; anon cannot execute the authenticated allocator; authenticated can execute it; anon can execute the clean resolver; both protection triggers are enabled. No public slugs have been allocated yet (zero backfill; allocation occurs only when a vendor shares).
+- Rollback compatibility correction: the legacy alias trigger now restores `NEW.slug := OLD.slug` instead of raising an exception. An older installed client that submits `slug = NULL` while editing a profile will retain the old alias without aborting the business-name/profile update.
+- Migration is additive and safe for an application rollback: do not drop `public_slug`, its index, resolver, or grants when rolling back app code. Existing UUID, legacy slug and token URLs remain supported. The schema additions are intentionally retained; no destructive down-migration is part of release rollback.
+- Isolated PostgreSQL 16 workflow run #47 passed after the stale-client compatibility test was added. Final-head checks at `083df3e`: regression guards passed, boot/navigation regression passed, and PostgreSQL migration validation passed. The earlier intermediate regression run failed only because the new static test regex was over-escaped; corrected test passed on the final head.
+- Production Supabase migration and read-only verification are complete. No paid Supabase branch was created and no production data was backfilled or rewritten.
+- Vercel project production SSO protection was changed with owner approval to `ssoProtection.deploymentType = preview`: production protection off, preview protection on, password protection off. This is reversible by restoring `all_except_custom_domains`, but doing so would block public access on Vercel-managed production domains again.
+- No physical Android/iPhone Safari acceptance or real crawler-UA HTTP test has been performed. Do not claim those checks.
+- For a full application rollback after clean links have been shared, retain the clean-route compatibility layer (`vercel.json` rewrite, `api/store.js`, route bootstrap and clean catalog resolver) until an equivalent redirect/compatibility release is in place. Reverting all route code to a pre-feature build would make newly shared clean paths unavailable, even though the database migration itself remains safe and old links continue working.

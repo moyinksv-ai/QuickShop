@@ -194,7 +194,7 @@ test('marketplace product handoff seeds a store-scoped cart and exposes review, 
 });
 
 test('catalog routes do not inherit landing history ownership from the hidden landing DOM', () => {
-  assert.ok(qsInitSource.includes("var isCatalog = params.has('store') || params.has('token');"));
+  assert.ok(qsInitSource.includes("var isCatalog = params.has('store') || params.has('token') || !!cleanPublicSlug;"));
   assert.ok(qsInitSource.includes("if (!isCatalog && document.getElementById('qs-landing')) {"),
     'catalog pages contain landing markup but must not register its auth/landing popstate handler');
 });
@@ -1025,7 +1025,7 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.match(swSource, /credentials: 'same-origin'/);
   assert.match(swSource, /await self\.skipWaiting\(\)/,
     'the worker may activate only after all required assets have been fetched and cached');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.14'/,
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.15'/,
     'use a new app-shell cache identity for each release so old and new static JS cannot be mixed');
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
@@ -1102,8 +1102,8 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.14'); return cache; },
-      keys: async () => ['qs-v2.1.14', 'qs-images-v4.0', 'qs-market-v2.1'],
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.15'); return cache; },
+      keys: async () => ['qs-v2.1.15', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };
     const fakeFetch = async (request) => {
@@ -1111,7 +1111,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       requests.push(url);
       if (url === failUrl) return new Response('unavailable', { status: 503 });
       if (url === origin + '/') {
-        return new Response('<link rel="stylesheet" href="/styless.css"><script src="/boot-recovery.js"></script><script src="/qs-init.js"></script>', { status: 200 });
+        return new Response('<link rel="stylesheet" href="/styless.css"><script src="/boot-recovery.js"></script><script src="/public-store-route.js"></script><script src="/qs-init.js"></script>', { status: 200 });
       }
       if (url === origin + '/search.html') {
         return new Response('<script src="/search.js"></script>', { status: 200 });
@@ -1147,7 +1147,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
   assert.ok(puts.includes(origin + '/'));
   assert.ok(puts.includes(origin + '/index.html'));
   assert.ok(puts.includes(origin + '/search.html'));
-  for (const asset of ['boot-recovery.js', 'qs-init.js', 'styless.css', 'search.js', 'catalog.js', 'indexeddb_sync.js', 'share-catalog.js', 'appss.js', 'canonical.js', 'inventory.js']) {
+  for (const asset of ['boot-recovery.js', 'public-store-route.js', 'qs-init.js', 'styless.css', 'search.js', 'catalog.js', 'indexeddb_sync.js', 'share-catalog.js', 'appss.js', 'canonical.js', 'inventory.js']) {
     assert.ok(puts.includes(origin + '/' + asset), 'refreshed app shell must include ' + asset);
   }
   assert.ok(requests.indexOf(origin + '/appss.js') >= 0);

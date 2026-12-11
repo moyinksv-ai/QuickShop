@@ -1303,3 +1303,47 @@ Before release, verify these invariants on the exact PR head:
 - Guard that marketplace Products / Active Stores tabs remain sticky at 60px below the sticky header with opaque background and elevated stacking order; category/search controls remain outside the sticky tab bar.
 - Guard that product detail image height and vertical gaps are reduced while vendor list remains naturally scrollable with no fixed-height/overflow clipping, including products with multiple sellers.
 - Exact test run #1422 on application/test head `72e13874765e29478d20abb6250f932dcc0a7e03`: 231 passed, 0 failed; undefined-identifier lint passed. Vercel preview for the exact head is READY. Manual visual confirmation remains with the owner.
+
+
+## 2026-12-11 — PR #32 merged and production deployment confirmed
+
+- PR #32 is CLOSED / MERGED with squash commit `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`.
+- Vercel production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` is READY and records the exact merge SHA as its source.
+- Earlier draft-only PR #32 notes are historical validation context and must not be interpreted as the current state.
+- New workstream: clean public vendor URLs, public slug allocation, legacy-route compatibility, phone privacy and crawler-readable social metadata. No production migration or deployment is authorized by this workstream approval alone.
+
+
+## 2026-12-11 — Clean public store URL regression scope (in progress)
+
+- Verify the public slug allocator is authenticated, idempotent, serialized under concurrent first-share calls, and assigns numeric suffixes without collisions. Phone-like digit runs, reserved application paths and UUID-shaped names must not become public route identities.
+- Direct profile updates cannot change an allocated public slug. Authenticated stale-client attempts to clear an established legacy `slug` alias are rejected, while initial NULL-to-value assignment remains allowed. Editing the business name must not clear the public slug or the legacy slug.
+- New share output is exactly one clean path segment and contains no phone number or query string. The saved phone remains server-authoritative through `get_vendor_phone`; tampering with legacy `phone=` must not redirect WhatsApp checkout.
+- Clean path routing must win over appended `store=` / `token=` query parameters. Reserved paths, static assets, referral routes, UUID links, legacy slug links and opaque token links must retain their existing route owners.
+- Clean paths resolve only through `public_slug`; legacy query links resolve only through the existing legacy resolver. Cache namespaces must remain separate even when the same slug text exists in both systems.
+- Social crawler HTML must contain escaped store-specific title, description, canonical URL, OG/Twitter tags and a safe absolute preview image. Ineligible/expired vendors return no store metadata. Phone numbers, emails and other private profile fields must never appear.
+- Normal browser navigation must not perform the crawler metadata profile/product lookup. The existing storefront bootstrap remains responsible for profile, products, eligibility, phone and catalogue freshness.
+- Service-worker tests must prove clean-route offline fallback uses only the exact cached URL and never the root landing shell. Query-versioned bootstrap/catalogue scripts must bypass an older installed worker's stale pre-feature cache on first clean-link open.
+- Verify Vercel route precedence for `/market`, `/search`, `/admin`, `/r/:code`, `/api/*` and static files. Confirm `api/store.js` has the HTML template bundled.
+- SQL migration review and CLI validation remain outstanding. Do not apply the migration to production until it has been reviewed and tested in a suitable development database.
+- Release acceptance additionally requires anonymous access to the production clean URL for social crawlers. Current Vercel SSO protection (`all_except_custom_domains`) may block crawlers; do not change this setting without explicit approval.
+- Required checks on the exact final PR head: full `node --test tests/*.test.js`, undefined-identifier lint, Vercel preview build, raw HTML metadata inspection with a crawler user agent, browser routing/refresh, old-link compatibility, and manual Android + iPhone Safari checks.
+
+
+## 2026-12-11 — Clean public store URL validation results
+
+- GitHub Regression guards run #1530 on head `5031bfcfe3e4825265130557eced77c04c4ee411`: **249 passed, 0 failed**; undefined-identifier lint passed.
+- Public store migration validation run #32 on the same head: **passed** against disposable PostgreSQL 16. The workflow applies the actual migration, then behaviourally checks allocation, idempotence, numeric suffixes, phone-number stripping, UUID/reserved-name fallback, rename stability, trigger-enforced immutability, least-privilege anon access, phone privacy, public-vs-legacy resolver isolation, and two concurrent first-share allocations.
+- Boot/navigation reliability run #155 passed on browser-code head `2d94dc721de96047451bef60bcc7af454b07f48b`; browser runtime files were unchanged after this check.
+- Vercel preview deployment `dpl_8pf2ywgKvb5c2rK8LyQ1FMdh62yz` was READY for the later documentation-only branch snapshot `82137d`. Clean route HTTP 200, server-injected early storefront class and query-versioned bootstrap were verified. Earlier preview route smoke also confirmed `/market`, `/search`, `/admin` and referral redirect precedence.
+- Crawler-specific metadata is covered by unit tests using mocked WhatsApp/Facebook User-Agents. Actual crawler User-Agent testing on Vercel preview remains unverified because the available preview fetch action cannot set request headers and Vercel preview emits `noindex`.
+- Production database read-only check: `public_slug` column and both new RPCs are absent. No production migration has been applied.
+- Remaining release gates: Supabase CLI/local-Supabase process validation; suitable Supabase integration verification after migration in a non-production environment; owner decision on public crawler access/custom domain; Android and iPhone Safari physical checks; independent review; explicit approval before production migration, merge or deployment.
+
+
+## 2026-12-11 — Production migration and rollback-compatibility verification
+
+- Production migration `20261211161000_clean_public_store_identity.sql` applied successfully; Supabase migration history version: `20261211163153`.
+- Read-only live checks passed: security-invoker view retained; anon public_slug SELECT allowed; anon phone_number SELECT denied; allocator EXECUTE denied to anon and granted to authenticated; clean resolver EXECUTE allowed to anon; both profile triggers enabled; no malformed or preallocated public slugs.
+- PostgreSQL 16 migration workflow run #47 passed with a behavioural stale-client test: old-client profile update with `slug = NULL` succeeds while the trigger restores the previous legacy alias. This is the rollback-safe behavior; do not change it back to raising an exception.
+- App rollback policy: retain the additive database schema and functions. Do not drop public_slug or resolver objects as part of app rollback. Preserve clean-route handler/rewrites while any clean URLs may have been shared; a full pre-feature route rollback would break those new URLs.
+- Final head `083df3e5817eecccc0b76bc71dc4fab9f2e74623`: regression guards, boot/navigation reliability and PostgreSQL migration validation passed. No physical mobile-device or actual crawler-UA acceptance is claimed.

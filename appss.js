@@ -7242,10 +7242,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             name: newName || '', businessName: newBusiness || '',
             email: u.email || '', createdAt: Date.now(),
           });
-          const oldBusiness = (u.user_metadata && u.user_metadata.business_name) || '';
-          if (newBusiness && newBusiness !== oldBusiness) {
-            await sb.from('profiles').update({ slug: null }).eq('id', u.id);
-          }
+          // Public store identity is permanent and independent of the
+          // editable business name. Keep the legacy slug as an alias too:
+          // existing customer links must not be released or reassigned.
           // Phone: DB is authoritative on profile edit. Write directly, then
           // sync localStorage so this device stays consistent without re-entry.
           if (newPhone) {

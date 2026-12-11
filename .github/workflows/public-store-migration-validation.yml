@@ -1,0 +1,76 @@
+name: Public store migration validation
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  postgres-migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: quickshop_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d quickshop_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/quickshop_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Create isolated Supabase-like schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/public-store-identity-setup.sql
+
+      - name: Apply public store identity migration
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261211161000_clean_public_store_identity.sql
+
+      - name: Verify allocation, immutability, legacy isolation and least-privilege access
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/public-store-identity-verify.sql
+
+      - name: Verify concurrent first-share slug allocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            INSERT INTO public.profiles (id, business_name, is_active, is_founder)
+            VALUES
+              ('00000000-0000-4000-8000-000000000008', 'Race Shop', true, false),
+              ('00000000-0000-4000-8000-000000000009', 'Race Shop', true, false);
+          "
+
+          psql -qAt "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            SET ROLE authenticated;
+            SET request.jwt.claim.sub = '00000000-0000-4000-8000-000000000008';
+            SELECT public.qs_get_or_create_public_slug();
+          " | grep -E '^race-shop[0-9]*$' > /tmp/qs-public-slug-a &
+          pid_a=$!
+
+          psql -qAt "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            SET ROLE authenticated;
+            SET request.jwt.claim.sub = '00000000-0000-4000-8000-000000000009';
+            SELECT public.qs_get_or_create_public_slug();
+          " | grep -E '^race-shop[0-9]*$' > /tmp/qs-public-slug-b &
+          pid_b=$!
+
+          wait "$pid_a"
+          wait "$pid_b"
+
+          sort -u /tmp/qs-public-slug-a /tmp/qs-public-slug-b > /tmp/qs-public-slugs
+          test "$(wc -l < /tmp/qs-public-slugs)" -eq 2
+          grep -Fxq 'race-shop' /tmp/qs-public-slugs
+          grep -Fxq 'race-shop2' /tmp/qs-public-slugs
+          echo "Concurrent slug allocation passed: race-shop and race-shop2"
