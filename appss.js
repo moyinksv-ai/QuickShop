@@ -6991,7 +6991,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
                         <strong style="color:var(--text-primary);display:block;margin-bottom:4px;">Why this matters</strong>
                         Customers use this number to contact you and place orders from your QuickShop store. If it is missing, incorrect, or not connected to an active WhatsApp account, customers may not be able to reach you and you could miss enquiries or orders.
                         <div style="margin-top:7px;">QuickShop removes non-digit characters (including spaces, + signs and punctuation), but it does not add a missing country code or correct a wrong number. A local number such as 08012345678 is not the same as the international format 2348012345678.</div>
-                        <div style="margin-top:7px;">Leave the field unchanged to keep your saved number. To change it, replace it with the correct international number.</div>
+                        <div style="margin-top:7px;">Leave the field blank or unchanged to keep your saved number. To change it, replace it with the correct international number.</div>
                       </div>
                       <button id="qs-test-whatsapp" type="button" class="qs-ghost-btn" style="margin-top:10px;width:100%;">Open WhatsApp to check this number</button>
                     </div>
