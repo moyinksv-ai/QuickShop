@@ -934,6 +934,14 @@ function handleTouchEnd() {
       !(user.user_metadata && user.user_metadata.qs_store_upgrade_dismissed_at);
   }
 
+  function shouldCheckExistingVendorStoreUpgradeProfile(user) {
+    if (!user) return false;
+    const createdAt = Date.parse(user.created_at || '');
+    return Number.isFinite(createdAt) &&
+      createdAt < QS_STORE_UPGRADE_CUTOFF &&
+      !(user.user_metadata && user.user_metadata.qs_store_upgrade_dismissed_at);
+  }
+
   // One profile lookup per authenticated user per page lifetime. This is a
   // scoped profile read only; it does not trigger a catalogue/storefront pull.
   let _storeUpgradeNoticeCheckedUserId = null;
@@ -2265,7 +2273,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     // Show the existing-vendor invitation as soon as the authenticated app
     // shell is available. The profile read is non-blocking and scoped; it does
     // not wait for or initiate another catalogue/storefront fetch.
-    if (_storeUpgradeNoticeCheckedUserId !== user.id) {
+    if (shouldCheckExistingVendorStoreUpgradeProfile(user) && _storeUpgradeNoticeCheckedUserId !== user.id) {
       _storeUpgradeNoticeCheckedUserId = user.id;
       getUserProfile(user.id).then(function (profile) {
         if (!profile || !currentUser || currentUser.id !== user.id) return;
