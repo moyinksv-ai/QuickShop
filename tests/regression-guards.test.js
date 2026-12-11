@@ -1147,7 +1147,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
   assert.ok(puts.includes(origin + '/'));
   assert.ok(puts.includes(origin + '/index.html'));
   assert.ok(puts.includes(origin + '/search.html'));
-  for (const asset of ['boot-recovery.js', 'qs-init.js', 'styless.css', 'search.js', 'catalog.js', 'indexeddb_sync.js', 'share-catalog.js', 'appss.js', 'canonical.js', 'inventory.js']) {
+  for (const asset of ['boot-recovery.js', 'public-store-route.js', 'qs-init.js', 'styless.css', 'search.js', 'catalog.js', 'indexeddb_sync.js', 'share-catalog.js', 'appss.js', 'canonical.js', 'inventory.js']) {
     assert.ok(puts.includes(origin + '/' + asset), 'refreshed app shell must include ' + asset);
   }
   assert.ok(requests.indexOf(origin + '/appss.js') >= 0);
