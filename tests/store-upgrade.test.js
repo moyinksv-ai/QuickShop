@@ -81,7 +81,7 @@ test('store upgrade allocates only through the authenticated allocator and prese
 
 test('the share-catalog phone prompt explains the international format and rejects national-prefix input', () => {
   const shareSource = fs.readFileSync(path.join(__dirname, '..', 'share-catalog.js'), 'utf8');
-  assert.match(shareSource, /QuickShop removes spaces, \+ signs and punctuation/);
+  assert.match(shareSource, /QuickShop removes non-digit characters/);
   assert.match(shareSource, /cannot add a missing country code/);
   assert.match(shareSource, /\^\[1-9\]\\d\{6,14\}\$/);
   assert.match(shareSource, /not 08012345678/);
