@@ -175,9 +175,10 @@ SELECT
   public_slug
 FROM public.profiles;
 
--- Keep the existing RPC contract; only extend slug resolution. UUID and legacy
--- slug lookup continue to work exactly as before.
-CREATE OR REPLACE FUNCTION public.qs_get_store(p_slug_or_id text)
+-- Keep qs_get_store unchanged for UUID and legacy slug URLs. Clean public
+-- paths use a separate resolver so a public_slug can never shadow an older
+-- vendor's legacy slug, even if the two strings happen to be equal.
+CREATE OR REPLACE FUNCTION public.qs_get_public_store(p_public_slug text)
 RETURNS TABLE(
   id uuid,
   business_name text,
@@ -190,157 +191,26 @@ RETURNS TABLE(
   slug text,
   products jsonb
 )
-LANGUAGE plpgsql
+LANGUAGE sql
 STABLE
 SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE
-  v_id uuid;
-  v_uuid_pattern constant text :=
-    '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
-BEGIN
-  IF p_slug_or_id ~ v_uuid_pattern THEN
-    v_id := p_slug_or_id::uuid;
-  ELSE
-    SELECT pcp.id INTO v_id
-    FROM public.public_catalog_profiles AS pcp
-    WHERE pcp.public_slug = p_slug_or_id
-    LIMIT 1;
-
-    IF v_id IS NULL THEN
-      SELECT pcp.id INTO v_id
-      FROM public.public_catalog_profiles AS pcp
-      WHERE pcp.slug = p_slug_or_id
-      LIMIT 1;
-    END IF;
-
-    IF v_id IS NULL THEN
-      SELECT pr.id INTO v_id
-      FROM public.profiles AS pr
-      WHERE pr.slug = p_slug_or_id
-      LIMIT 1;
-    END IF;
-  END IF;
-
-  IF v_id IS NULL THEN
-    RETURN;
-  END IF;
-
-  RETURN QUERY
   SELECT
-    pcp.id,
-    pcp.business_name,
-    pcp.name,
-    pcp.tagline,
-    (
-      pcp.is_active = true
-      AND (
-        pcp.is_founder = true
-        OR pcp.subscription_expires IS NULL
-        OR pcp.subscription_expires >= now()
-      )
-    ) AS is_active,
-    pcp.location,
-    pcp.delivery_available,
-    pcp.avatar_url,
-    pcp.slug,
-    CASE
-      WHEN (
-        pcp.is_active = true
-        AND (
-          pcp.is_founder = true
-          OR pcp.subscription_expires IS NULL
-          OR pcp.subscription_expires >= now()
-        )
-      )
-      THEN COALESCE(
-        (
-          SELECT jsonb_agg(
-            jsonb_build_object(
-              'id',          p.id,
-              'user_id',     p.user_id,
-              'name',        p.name,
-              'price',       p.price,
-              'qty',         p.qty,
-              'category',    p.category,
-              'image_url',   p.image_url,
-              'image_url2',  p.image_url2,
-              'icon',        p.icon,
-              'description', p.description
-            )
-            ORDER BY p.name
-          )
-          FROM public.products AS p
-          WHERE p.user_id = v_id
-            AND p.qty > 0
-        ),
-        '[]'::jsonb
-      )
-      ELSE '[]'::jsonb
-    END AS products
+    store.id,
+    store.business_name,
+    store.name,
+    store.tagline,
+    store.is_active,
+    store.location,
+    store.delivery_available,
+    store.avatar_url,
+    store.slug,
+    store.products
   FROM public.public_catalog_profiles AS pcp
-  WHERE pcp.id = v_id
-
-  UNION ALL
-
-  SELECT
-    pr.id,
-    pr.business_name,
-    pr.name,
-    pr.tagline,
-    (
-      pr.is_active = true
-      AND (
-        pr.is_founder = true
-        OR pr.subscription_expires IS NULL
-        OR pr.subscription_expires >= now()
-      )
-    ) AS is_active,
-    pr.location,
-    pr.delivery_available,
-    NULL::text AS avatar_url,
-    pr.slug,
-    CASE
-      WHEN (
-        pr.is_active = true
-        AND (
-          pr.is_founder = true
-          OR pr.subscription_expires IS NULL
-          OR pr.subscription_expires >= now()
-        )
-      )
-      THEN COALESCE(
-        (
-          SELECT jsonb_agg(
-            jsonb_build_object(
-              'id',          p.id,
-              'user_id',     p.user_id,
-              'name',        p.name,
-              'price',       p.price,
-              'qty',         p.qty,
-              'category',    p.category,
-              'image_url',   p.image_url,
-              'image_url2',  p.image_url2,
-              'icon',        p.icon,
-              'description', p.description
-            )
-            ORDER BY p.name
-          )
-          FROM public.products AS p
-          WHERE p.user_id = v_id
-            AND p.qty > 0
-        ),
-        '[]'::jsonb
-      )
-      ELSE '[]'::jsonb
-    END AS products
-  FROM public.profiles AS pr
-  WHERE pr.id = v_id
-    AND NOT EXISTS (
-      SELECT 1
-      FROM public.public_catalog_profiles AS pcp2
-      WHERE pcp2.id = v_id
-    )
+  CROSS JOIN LATERAL public.qs_get_store(pcp.id::text) AS store
+  WHERE pcp.public_slug = p_public_slug
   LIMIT 1;
-END;
 $function$;
+
+REVOKE ALL ON FUNCTION public.qs_get_public_store(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.qs_get_public_store(text) TO anon, authenticated;
