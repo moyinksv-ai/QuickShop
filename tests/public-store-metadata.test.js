@@ -93,7 +93,7 @@ test('social crawler receives escaped store metadata and an absolute image URL',
   assert.match(res.body, /property="og:description"/);
   assert.match(res.body, /property="og:image"/);
   assert.match(res.body, /name="twitter:card" content="summary_large_image"/);
-  assert.match(res.body, /https://quickshopper\.vercel\.app/shop-succie/);
+  assert.match(res.body, /https:\/\/quickshopper\.vercel\.app\/shop-succie/);
   assert.match(res.body, /product\.webp/);
   assert.doesNotMatch(res.body, /phone_number|wa\.me|234[0-9]{7,}/);
   assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
