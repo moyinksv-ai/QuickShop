@@ -1413,3 +1413,13 @@ Before release, verify these invariants on the exact PR head:
 - Application/test head eb50df93531dd2c66b15dd72c9b919b3e7bfdf99 passed Regression guards run #1643: 260/260 tests, zero failures, and undefined-identifier lint passed. Boot/navigation reliability run #211 passed. Public-store PostgreSQL migration validation run #145 passed in an isolated disposable database; it made no production changes. Later commits only refreshed handover/regression documentation and PR description; application/test code is unchanged.
 - The additional login profile lookup must run only when immutable Auth created_at is before the existing-vendor cutoff and the vendor has not dismissed the invitation. New vendors and dismissed vendors must not incur the extra read. It is non-blocking, once per user per page lifetime, and must not start catalogue/storefront sync.
 - Authenticated visual QA remains outstanding. Netlify is a frontend/build-only preview without Supabase connectivity; the READY Vercel deployment is an older code head and a fresh preview is blocked by the team's daily deployment limit. Do not claim authenticated vendor acceptance from either preview.
+
+
+## 2026-12-11 — PR #34 end-of-session checkpoint
+
+- Latest PR head `80840aafa5131421704acfca3e3b5ac643b24a0e` is open and draft. The two commits after application/test head `eb50df93531dd2c66b15dd72c9b919b3e7bfdf99` are documentation-only changes to handover/regression files.
+- Exact latest PR-head CI passed: Regression guards run #1646, Boot/navigation reliability run #212, and isolated public-store PostgreSQL migration validation run #148. No production database was accessed or changed by the isolated validation.
+- Application/test head `eb50df93531dd2c66b15dd72c9b919b3e7bfdf99` passed 260/260 regression tests and undefined-identifier lint (run #1643), boot/navigation run #211, and isolated PostgreSQL validation run #145.
+- Remaining acceptance is authenticated visual/interaction QA on a fresh Vercel preview built from exact latest PR head. Do not use the older READY Vercel deployment or disconnected Netlify frontend preview as evidence of authenticated Supabase behavior. Verify current Vercel deployment quota tomorrow before attempting one fresh preview.
+- After preview is available, test eligible existing-vendor login invitation, Review opening Settings, attention marker clearing on Settings open, Not now persistence and badge reset, persistent Settings store-link entry, new-vendor exclusion, and absence of automatic slug/profile/phone writes. Preserve existing vendor/customer links and catalogue freshness/egress behavior.
+- PR #34 remains draft; no merge, production deployment, migration application, or production data/config change is authorized by this checkpoint.
