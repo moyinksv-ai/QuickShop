@@ -71,9 +71,11 @@ LANGUAGE plpgsql
 SET search_path = ''
 AS $function$
 BEGIN
+  -- Older installed clients may still submit slug = NULL as part of a profile
+  -- update after a business-name change. Restore the established alias instead
+  -- of rejecting the whole update, so rolling app versions remain compatible.
   IF OLD.slug IS NOT NULL AND NEW.slug IS DISTINCT FROM OLD.slug THEN
-    RAISE EXCEPTION 'Legacy store slug is a permanent share alias'
-      USING ERRCODE = '42501';
+    NEW.slug := OLD.slug;
   END IF;
   RETURN NEW;
 END;
