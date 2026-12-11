@@ -35,7 +35,10 @@ test('public slug allocation is authenticated, atomic, stable and uses numeric c
 test('direct profile updates cannot overwrite the permanent public slug', () => {
   assert.match(migration, /FUNCTION public\.qs_guard_public_slug_immutable\(\)/i);
   assert.match(migration, /current_setting\('qs\.public_slug_write', true\)/i);
+  assert.match(migration, /TG_OP = 'INSERT'/i);
   assert.match(migration, /NEW\.public_slug IS DISTINCT FROM OLD\.public_slug/i);
+  assert.match(migration, /NEW\.id IS DISTINCT FROM auth\.uid\(\)/i);
+  assert.match(migration, /set_config\('qs\.public_slug_write', '', true\)/i);
   assert.match(migration, /profiles_guard_public_slug_immutable/i);
 });
 
