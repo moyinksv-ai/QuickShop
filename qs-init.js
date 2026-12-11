@@ -33,8 +33,8 @@
   'use strict';
 
   // Decide the document mode before registering any screen-history handlers.
-  // index.html contains the landing DOM even on /?store=... catalog routes, but
-  // those routes belong to catalog.js and must not inherit landing history state.
+  // index.html contains the landing DOM on both legacy query-based and clean
+  // public-path catalog routes; neither may inherit landing history state.
   var params = new URLSearchParams(window.location.search);
   var cleanPublicSlug = window.QSPublicStoreRoute &&
     typeof window.QSPublicStoreRoute.parsePath === 'function'
