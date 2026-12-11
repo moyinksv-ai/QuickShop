@@ -963,6 +963,8 @@ function handleTouchEnd() {
     if (!nav.__qsStoreUpgradeAttentionBound) {
       nav.addEventListener('click', function () {
         setStoreUpgradeSettingsAttention(false);
+        const notice = document.getElementById('qs-store-upgrade-login-notice');
+        if (notice) notice.remove();
       });
       nav.__qsStoreUpgradeAttentionBound = true;
     }
