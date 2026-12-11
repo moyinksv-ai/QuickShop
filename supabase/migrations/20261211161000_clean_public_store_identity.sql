@@ -94,7 +94,7 @@ BEGIN
   v_base := pg_catalog.lower(
     pg_catalog.regexp_replace(v_name, '[^a-zA-Z0-9]+', '-', 'g')
   );
-  v_base := pg_catalog.regexp_replace(v_base, '(^|-)\\d{7,15}($|-)', '-', 'g');
+  v_base := pg_catalog.regexp_replace(v_base, '(^|-) [0-9]{7,15}($|-)', '-', 'g');
   v_base := pg_catalog.regexp_replace(v_base, '-+', '-', 'g');
   v_base := pg_catalog.btrim(v_base, '-');
   v_base := pg_catalog.left(v_base, 40);
