@@ -935,10 +935,10 @@ function handleTouchEnd() {
   }
 
   function normalizeQuickShopWhatsAppPhone(value) {
-    const digits = String(value || '').replace(/\\D/g, '');
+    const digits = String(value || '').replace(/\D/g, '');
     if (!digits) return { digits: '', valid: false, reason: 'empty' };
     if (digits.charAt(0) === '0') return { digits: digits, valid: false, reason: 'country-code' };
-    if (!/^[1-9]\\d{6,14}$/.test(digits)) return { digits: digits, valid: false, reason: 'length' };
+    if (!/^[1-9]\d{6,14}$/.test(digits)) return { digits: digits, valid: false, reason: 'length' };
     return { digits: digits, valid: true, reason: '' };
   }
 
@@ -6754,8 +6754,6 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const message = 'Visit my QuickShop store: ' + url;
         window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
       });
-      actions.appendChild(copy);
-      actions.appendChild(share);
       card.appendChild(heading);
       card.appendChild(intro);
       card.appendChild(link);
@@ -6806,6 +6804,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       const upgradeRow = settingsPanel.querySelector('#qs-store-upgrade-row');
       if (upgradeRow && isExistingActiveVendorForStoreUpgrade(user, profile, Date.now())) {
         upgradeRow.hidden = false;
+        upgradeRow.style.display = 'flex';
         const rowTitle = upgradeRow.querySelector('[data-upgrade-title]');
         const rowSub = upgradeRow.querySelector('[data-upgrade-sub]');
         if (rowTitle) rowTitle.textContent = profile.public_slug ? 'Your QuickShop Store Link' : 'QuickShop Store Upgrade';
