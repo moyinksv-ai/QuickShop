@@ -24,7 +24,7 @@ test('public slug allocation is authenticated, atomic, stable and uses numeric c
   assert.match(migration, /pg_advisory_xact_lock/i);
   assert.match(migration, /WHERE p\.public_slug = v_candidate/i);
   assert.match(migration, /v_candidate :=[\s\S]*?v_suffix::text/i);
-  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.qs_get_or_create_public_slug\(\) TO authenticated/i);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\\.qs_get_or_create_public_slug\\(\\)\\s+TO authenticated/i);
   assert.match(migration, /REVOKE ALL ON FUNCTION public\.qs_get_or_create_public_slug\(\) FROM PUBLIC, anon/i);
   assert.match(migration, /RETURN v_existing/i);
   assert.match(migration, /\[0-9\]\{7,15\}/);
