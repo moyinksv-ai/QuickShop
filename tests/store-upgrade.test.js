@@ -58,6 +58,64 @@ test('the invitation is one-time, but a dismissed vendor can still use the Setti
   assert.equal(isExistingActiveVendor(existingUser, activeProfile, cutoff), true);
 });
 
+test('Settings attention badge is created and returns to normal when Settings is opened', () => {
+  let badge = null;
+  let settingsClick = null;
+  const attributes = {};
+  const label = {
+    querySelector() { return badge; },
+    appendChild(element) { badge = element; }
+  };
+  const nav = {
+    querySelector() { return label; },
+    setAttribute(name, value) { attributes[name] = value; },
+    addEventListener(name, handler) {
+      assert.equal(name, 'click');
+      settingsClick = handler;
+    }
+  };
+  const fakeDocument = {
+    createElement(tag) {
+      assert.equal(tag, 'span');
+      return {
+        style: {},
+        setAttribute() {},
+        remove() { badge = null; }
+      };
+    }
+  };
+  const setAttention = extractFunction('setStoreUpgradeSettingsAttention', {
+    $: () => nav,
+    document: fakeDocument
+  });
+
+  setAttention(true);
+  assert.ok(badge);
+  assert.equal(badge.className, 'qs-store-upgrade-nav-badge');
+  assert.equal(badge.textContent, '!');
+  assert.equal(attributes['aria-label'], 'Settings — store link needs your attention');
+  assert.equal(typeof settingsClick, 'function');
+
+  settingsClick();
+  assert.equal(badge, null);
+  assert.equal(attributes['aria-label'], 'Settings');
+});
+
+test('login invitation is non-blocking, opens Settings for review, and persists Not now as a UI preference', () => {
+  const noticeStart = appSource.indexOf('function showExistingVendorStoreUpgradeLoginNotice');
+  assert.ok(noticeStart >= 0);
+  const noticeEnd = appSource.indexOf('\n  }', noticeStart);
+  assert.ok(noticeEnd > noticeStart);
+  const noticeSource = appSource.slice(noticeStart, noticeEnd);
+  assert.match(noticeSource, /position:fixed/);
+  assert.match(noticeSource, /role', 'region'/);
+  assert.match(noticeSource, /nav\.click\(\)/);
+  assert.match(noticeSource, /qs_store_upgrade_dismissed_at/);
+  assert.match(noticeSource, /setStoreUpgradeSettingsAttention\(false\)/);
+  assert.match(appSource, /getUserProfile\(user\.id\)\.then\(function \(profile\)/);
+  assert.match(appSource, /_storeUpgradeNoticeCheckedUserId !== user\.id/);
+});
+
 test('WhatsApp phone normalization accepts international formatting but never guesses a country code', () => {
   const formatted = normalizePhone('+234 801 234 5678');
   assert.equal(formatted.digits, '2348012345678');
