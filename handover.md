@@ -1545,3 +1545,12 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Vercel preview `dpl_d7DTHUJxXCHdzTXJuyF1aDayjcWs` is READY for exact head `898b777ab47143ca5d4bba29a3999353cefec845`; Netlify deploy preview #32 also succeeded. This establishes deployment/build health, not visual QA.
 - Visual/browser QA on real Android and iPhone Safari remains outstanding. The available web page opener could not inspect the protected preview; owner must inspect the preview visually before release. No merge or production deployment without explicit owner approval.
 
+
+
+## 2026-12-11 — Marketplace sticky navigation and product-detail spacing correction
+
+- Owner visual QA found the Products / Active Stores tab bar scrolled away with the marketplace content. Updated `#main-tab-bar` to remain sticky at `top: 60px`, immediately below the fixed-height sticky header, with an opaque background and elevated stacking order. The category/search rail remains in normal document flow and scrolls away.
+- Tightened the marketplace product detail vertical composition: image area now uses a 16:10 frame capped at 260px (220px on very narrow phones), reduced Back/image/name/meta/vendor spacing and card padding, and shortened the detail-state footer gap. Product detail remains naturally scrollable; the vendor list has no fixed height or hidden overflow, so every vendor remains reachable.
+- Added regression guards for sticky tab positioning and compact-but-scrollable multi-vendor detail layout. No script, routing, CSP hash, data, Supabase, cart, stock, WhatsApp, service-worker, or cache/egress behavior changed.
+- Exact application/test head before this documentation refresh: `72e13874765e29478d20abb6250f932dcc0a7e03`. GitHub Regression guards run #1422 passed: 231/231 tests, 0 failures; undefined-identifier lint passed. Vercel preview `dpl_HZGeMiMBCmvrPQ6JWu5JYoddGMtd` is READY for that exact head. Owner should recheck sticky tabs and multi-vendor detail on the preview before merge.
+- PR #32 remains open and draft. No merge or production deployment is authorized by this correction.
