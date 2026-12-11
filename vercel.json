@@ -36,7 +36,7 @@
     },
     {
       "source": "/:slug([a-z0-9][a-z0-9-]{0,59})",
-      "destination": "/api/store?slug=:slug"
+      "destination": "/api/store?qs_store_slug=:slug"
     }
   ],
   "headers": [
