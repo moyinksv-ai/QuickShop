@@ -6695,6 +6695,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     const settingsPanel = $('settingsPanel');
     if (!settingsPanel) return;
     settingsPanel.style.background = '';
+    const settingsRenderToken = (settingsPanel.__qsSettingsRenderToken || 0) + 1;
+    settingsPanel.__qsSettingsRenderToken = settingsRenderToken;
     let storeUpgradeFlow = false;
     let loadedStoreProfile = null;
 
@@ -6771,7 +6773,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
 
     // Load avatar + tagline from DB (non-blocking)
     getUserProfile(user.id).then(function(profile) {
-      if (!profile) return;
+      if (settingsPanel.__qsSettingsRenderToken !== settingsRenderToken || !profile) return;
       loadedStoreProfile = profile;
       if (profile.avatar_url && !state._avatarUrl) {
         // Validate https:// scheme before storing or injecting into DOM.
@@ -6820,8 +6822,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           storeUpgradeFlow = true;
           const saveBtn = settingsPanel.querySelector('#qs-account-save');
           if (saveBtn) saveBtn.textContent = 'Save & create my store link';
-          toggleDrawer('qs-drawer-account', 'qs-btn-edit-account');
           const drawer = settingsPanel.querySelector('#qs-drawer-account');
+          if (drawer && !drawer.classList.contains('open')) toggleDrawer('qs-drawer-account', 'qs-btn-edit-account');
           if (drawer && drawer.scrollIntoView) drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
       }
@@ -6870,7 +6872,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
               });
               const result = await sb.auth.updateUser({ data: metadata });
               if (result.error) throw result.error;
-              if (result.data && result.data.user) currentUser = result.data.user;
+              if (!result.data || !result.data.user) throw new Error('QuickShop could not confirm your choice was saved.');
+              currentUser = result.data.user;
               invitation.remove();
               toast('No problem. You can upgrade later from Settings.');
             } catch (error) {
@@ -7487,9 +7490,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         accountSaveBtn.textContent = storeUpgradeFlow ? 'Saving store details…' : 'Saving…';
         try {
           const { data: authData, error: authErr } = await sb.auth.updateUser({
-            data: { full_name: newName || null, business_name: newBusiness || null }
+            data: Object.assign({}, u.user_metadata || {}, {
+              full_name: newName || null,
+              business_name: newBusiness || null
+            })
           });
           if (authErr) throw authErr;
+          if (authData && authData.user) currentUser = authData.user;
           const profileSaved = await setUserProfile(u.id, {
             name: newName || '', businessName: newBusiness || '',
             email: u.email || ''
@@ -7507,8 +7514,6 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             if (!phoneSaved) throw new Error('WhatsApp number was not saved. Please try again.');
             try { localStorage.setItem('qs_seller_phone', newPhone); } catch (_) {}
           }
-          if (authData && authData.user) currentUser = authData.user;
-
           if (storeUpgradeFlow) {
             const { data: publicSlug, error: slugError } = await sb.rpc('qs_get_or_create_public_slug');
             if (slugError) throw slugError;
@@ -7532,7 +7537,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           toast('Failed to save: ' + (e.message || 'unknown error'), 'error');
         } finally {
           accountSaveBtn.disabled = false;
-          accountSaveBtn.textContent = 'Save Changes';
+          accountSaveBtn.textContent = storeUpgradeFlow ? 'Retry store link creation' : 'Save Changes';
         }
       });
     }
