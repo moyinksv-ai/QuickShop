@@ -53,6 +53,7 @@
       'verify', 'reset', 'forgot-password'
     ];
     if (_candidate.length <= 60 &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(_candidate) &&
         /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(_candidate) &&
         _reserved.indexOf(_candidate) === -1) {
       cleanPublicSlug = _candidate;
