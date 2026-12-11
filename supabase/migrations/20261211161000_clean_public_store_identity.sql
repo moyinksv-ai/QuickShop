@@ -62,6 +62,32 @@ CREATE TRIGGER profiles_guard_public_slug_immutable
   FOR EACH ROW
   EXECUTE FUNCTION public.qs_guard_public_slug_immutable();
 
+-- Preserve existing legacy share URLs even when an older cached client still
+-- attempts to clear profiles.slug after a business-name change. A slug may be
+-- assigned once from NULL, but an established alias is never released/reused.
+CREATE OR REPLACE FUNCTION public.qs_guard_legacy_slug_alias()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $function$
+BEGIN
+  IF OLD.slug IS NOT NULL AND NEW.slug IS DISTINCT FROM OLD.slug THEN
+    RAISE EXCEPTION 'Legacy store slug is a permanent share alias'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.qs_guard_legacy_slug_alias()
+  FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS profiles_guard_legacy_slug_alias ON public.profiles;
+CREATE TRIGGER profiles_guard_legacy_slug_alias
+  BEFORE UPDATE OF slug ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.qs_guard_legacy_slug_alias();
+
 -- A single transaction-level allocator lock makes collision selection atomic,
 -- including cross-base collisions such as "shop" and "shop2".
 CREATE OR REPLACE FUNCTION public.qs_get_or_create_public_slug()
