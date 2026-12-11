@@ -1662,7 +1662,7 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 
 ## 2026-12-11 — Login discovery follow-up verification (PR #34)
 
-- Final application/test head for the login discovery addition: 782a78518e8364db74f7cb93628c20c454695a4c.
-- Regression guards run #1637 passed 259/259 tests and undefined-identifier lint; Boot/navigation reliability run #208 passed; isolated PostgreSQL public-store migration validation run #139 passed. The PostgreSQL workflow is validation-only and did not touch production.
+- Final application/test head for the login discovery addition: eb50df93531dd2c66b15dd72c9b919b3e7bfdf99.
+- Regression guards run #1643 passed 260/260 tests and undefined-identifier lint; Boot/navigation reliability run #211 passed; isolated PostgreSQL public-store migration validation run #145 passed. The PostgreSQL workflow is validation-only and did not touch production. Subsequent commits only refreshed handover/regression documentation and PR description; application/test code is unchanged.
 - The login-time profile lookup is now gated by immutable Auth created_at before the existing-vendor cutoff and absence of the persisted dismissal preference. New vendors and vendors who already dismissed the invitation do not incur this additional profile read. Eligible candidates are checked once per user per page lifetime; the lookup is non-blocking and independent of catalogue/storefront sync.
 - Authenticated visual/interaction QA remains outstanding. The Netlify deploy preview is frontend/build-only and disconnected from Supabase. The available READY Vercel preview is for an older code head; a fresh Vercel preview remains blocked by the team's daily deployment limit. No merge, production deployment, migration application or production data/config change was made for this follow-up.
