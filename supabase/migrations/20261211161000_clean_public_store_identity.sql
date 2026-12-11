@@ -32,9 +32,20 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.public_slug IS NOT NULL THEN
+      RAISE EXCEPTION 'public_slug is allocated after vendor profile creation'
+        USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF NEW.public_slug IS DISTINCT FROM OLD.public_slug
-     AND pg_catalog.current_setting('qs.public_slug_write', true)
-         IS DISTINCT FROM auth.uid()::text THEN
+     AND (
+       pg_catalog.current_setting('qs.public_slug_write', true)
+         IS DISTINCT FROM auth.uid()::text
+       OR NEW.id IS DISTINCT FROM auth.uid()
+     ) THEN
     RAISE EXCEPTION 'public_slug is managed by QuickShop and cannot be changed directly'
       USING ERRCODE = '42501';
   END IF;
@@ -47,7 +58,7 @@ REVOKE ALL ON FUNCTION public.qs_guard_public_slug_immutable()
 
 DROP TRIGGER IF EXISTS profiles_guard_public_slug_immutable ON public.profiles;
 CREATE TRIGGER profiles_guard_public_slug_immutable
-  BEFORE UPDATE OF public_slug ON public.profiles
+  BEFORE INSERT OR UPDATE OF public_slug ON public.profiles
   FOR EACH ROW
   EXECUTE FUNCTION public.qs_guard_public_slug_immutable();
 
@@ -146,6 +157,10 @@ BEGIN
   SET public_slug = v_candidate
   WHERE id = v_user_id
     AND public_slug IS NULL;
+
+  -- Consume the write marker immediately; it must not authorize a second
+  -- public_slug mutation later in the same transaction.
+  PERFORM pg_catalog.set_config('qs.public_slug_write', '', true);
 
   SELECT p.public_slug
     INTO v_existing
