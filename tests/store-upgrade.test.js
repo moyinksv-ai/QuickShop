@@ -19,6 +19,7 @@ function extractFunction(name, globals) {
 
 const isExistingActiveVendor = extractFunction('isExistingActiveVendorForStoreUpgrade');
 const shouldShowInvitation = extractFunction('shouldShowExistingVendorStoreUpgrade', { isExistingActiveVendorForStoreUpgrade: isExistingActiveVendor });
+const shouldCheckUpgradeProfile = extractFunction('shouldCheckExistingVendorStoreUpgradeProfile');
 const normalizePhone = extractFunction('normalizeQuickShopWhatsAppPhone');
 const phoneSaveState = extractFunction('resolveQuickShopPhoneSaveState', { normalizeQuickShopWhatsAppPhone: normalizePhone });
 
@@ -56,6 +57,16 @@ test('the invitation is one-time, but a dismissed vendor can still use the Setti
   assert.equal(shouldShowInvitation(existingUser, { ...activeProfile, public_slug: 'moys-fashion' }, cutoff), false);
   assert.equal(shouldShowInvitation({ ...existingUser, user_metadata: { qs_store_upgrade_dismissed_at: '2026-12-11T18:00:00Z' } }, activeProfile, cutoff), false);
   assert.equal(isExistingActiveVendor(existingUser, activeProfile, cutoff), true);
+});
+
+test('login profile lookup is skipped for new vendors and vendors who dismissed the invitation', () => {
+  assert.equal(shouldCheckUpgradeProfile(existingUser), true);
+  assert.equal(shouldCheckUpgradeProfile({ ...existingUser, created_at: '2026-12-12T00:00:00Z' }), false);
+  assert.equal(shouldCheckUpgradeProfile({ ...existingUser, created_at: null }), false);
+  assert.equal(shouldCheckUpgradeProfile({
+    ...existingUser,
+    user_metadata: { qs_store_upgrade_dismissed_at: '2026-12-11T18:00:00Z' }
+  }), false);
 });
 
 test('Settings attention badge is created and returns to normal when Settings is opened', () => {
