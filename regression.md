@@ -1369,7 +1369,7 @@ Before release, verify these invariants on the exact PR head:
 
 ### WhatsApp number guidance
 - QuickShop strips non-digit characters and validates digit length; it does not infer or add a country code.
-- Require an international number, e.g. `2348012345678` or `+234 801 234 5678`. Reject local-prefix input such as `08012345678`.
+- Require an international number, e.g. `2348012345678` or `+234 801 234 5678`. Reject local-prefix input such as `08012345678` and country-code-plus-trunk-zero input such as `23408012345678`.
 - Explain that a missing, incorrect or non-WhatsApp number can prevent customers reaching the vendor. A syntactically valid number is not proof that a WhatsApp account is active.
 - The optional test action opens the supplied number in WhatsApp; it must not claim to verify account ownership or active status.
 
@@ -1378,15 +1378,15 @@ Before release, verify these invariants on the exact PR head:
 - Behaviourally test phone normalization for international formatted numbers, leading-zero local numbers, too-short and overlong numbers.
 - Guard that slug allocation uses the existing authenticated RPC, phone save errors are surfaced, and blank input does not clear a saved number.
 - No database migration or production data mutation is intended. No merge or production deployment without explicit owner approval.
-- Latest branch head `71bacd8bb42281d01604de36c1ba4448e42940fd`: PR regression workflow #1614 passed 256/256 tests and no-undefined-identifier lint; boot/navigation workflow #197 passed 125/125; isolated public-store PostgreSQL validation workflow #116 passed.
-- Vercel preview `dpl_7qEiDKjfZqsFBe7QpjXZ1HxJZAhH` is READY for earlier code head `3d5e246f0d82955a9c5dd4611d665e48bd7c38df`; read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`. The final Vercel build was blocked by the team's build-rate limit, not a source error; no paid upgrade was made. Netlify deploy preview #34 succeeded for the latest branch head.
+- Latest application/test head `71bacd8bb42281d01604de36c1ba4448e42940fd` (later commits only refresh these handover/regression docs): PR regression workflow #1614 passed 256/256 tests and no-undefined-identifier lint; boot/navigation workflow #197 passed 125/125; isolated public-store PostgreSQL validation workflow #116 passed.
+- Vercel preview `dpl_7qEiDKjfZqsFBe7QpjXZ1HxJZAhH` is READY for earlier code head `3d5e246f0d82955a9c5dd4611d665e48bd7c38df`; read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`. The final Vercel build was blocked by the team's build-rate limit, not a source error; no paid upgrade was made. Netlify deploy preview #34 succeeded for the latest application/test head.
 - Production read-only cohort snapshot: 19 existing active eligible vendors, 8 with saved phone numbers, 0 with a clean public slug. No production rows changed.
 - Authenticated vendor Settings visual/interaction acceptance is still pending. Latest preview: `https://deploy-preview-34--quickshopperapp.netlify.app`. The preview uses production Supabase; do not dismiss the invitation or save profile details during inspection unless intended production writes are approved.
 
 ### Manual preview acceptance
 1. Existing active vendor created before the cutoff sees one QuickShop-branded invitation in Settings.
 2. New vendor, inactive vendor and expired non-founder vendor do not see the invitation or upgrade Settings row.
-3. Dismissing the invitation persists across reload and a second device/session; the Settings upgrade entry remains available.
+3. Opening and closing the review drawer without saving, or selecting Not now, does not allocate a slug. Dismissing persists across reload and a second device/session; the Settings entry remains available.
 4. Review page pre-fills the current business name and owner-only saved WhatsApp number. Existing legacy links continue working.
 5. Confirming a new business name creates exactly one permanent clean URL through the allocator; changing the business name later does not change that URL.
 6. Existing valid phone remains unchanged if the field is left blank. A supplied number saves only when the database confirms it.
