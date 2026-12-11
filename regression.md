@@ -1316,7 +1316,7 @@ Before release, verify these invariants on the exact PR head:
 ## 2026-12-11 — Clean public store URL regression scope (in progress)
 
 - Verify the public slug allocator is authenticated, idempotent, serialized under concurrent first-share calls, and assigns numeric suffixes without collisions. Phone-like digit runs, reserved application paths and UUID-shaped names must not become public route identities.
-- Direct profile updates cannot change an allocated public slug. Editing the business name must not clear the public slug or the legacy slug.
+- Direct profile updates cannot change an allocated public slug. Authenticated stale-client attempts to clear an established legacy `slug` alias are rejected, while initial NULL-to-value assignment remains allowed. Editing the business name must not clear the public slug or the legacy slug.
 - New share output is exactly one clean path segment and contains no phone number or query string. The saved phone remains server-authoritative through `get_vendor_phone`; tampering with legacy `phone=` must not redirect WhatsApp checkout.
 - Clean path routing must win over appended `store=` / `token=` query parameters. Reserved paths, static assets, referral routes, UUID links, legacy slug links and opaque token links must retain their existing route owners.
 - Clean paths resolve only through `public_slug`; legacy query links resolve only through the existing legacy resolver. Cache namespaces must remain separate even when the same slug text exists in both systems.
@@ -1331,7 +1331,7 @@ Before release, verify these invariants on the exact PR head:
 
 ## 2026-12-11 — Clean public store URL validation results
 
-- GitHub Regression guards run #1512 on head `d0c8fa30ed9df39c57d55aee27fe50547b941b45`: **248 passed, 0 failed**; undefined-identifier lint passed.
+- GitHub Regression guards run #1512 on head `d0c8fa30ed9df39c57d55aee27fe50547b941b45`: **249 passed, 0 failed**; undefined-identifier lint passed.
 - Public store migration validation run #14 on the same head: **passed** against disposable PostgreSQL 16. The workflow applies the actual migration, then behaviourally checks allocation, idempotence, numeric suffixes, phone-number stripping, UUID/reserved-name fallback, rename stability, trigger-enforced immutability, least-privilege anon access, phone privacy, public-vs-legacy resolver isolation, and two concurrent first-share allocations.
 - Boot/navigation reliability run #155 passed on browser-code head `2d94dc721de96047451bef60bcc7af454b07f48b`; browser runtime files were unchanged after this check.
 - Exact-head Vercel preview deployment `dpl_GRsEQ64uTLPjpGuLnA9HwRLEUpWB` is READY. Clean route HTTP 200, server-injected early storefront class and query-versioned bootstrap were verified. Earlier preview route smoke also confirmed `/market`, `/search`, `/admin` and referral redirect precedence.
