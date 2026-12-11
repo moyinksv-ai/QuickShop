@@ -1410,6 +1410,6 @@ Before release, verify these invariants on the exact PR head:
 
 ## 2026-12-11 — Login discovery follow-up verification (PR #34)
 
-- Application/test head 782a78518e8364db74f7cb93628c20c454695a4c passed Regression guards run #1637: 259/259 tests, zero failures, and undefined-identifier lint passed. Boot/navigation reliability run #208 passed. Public-store PostgreSQL migration validation run #139 passed in an isolated disposable database; it made no production changes.
+- Application/test head eb50df93531dd2c66b15dd72c9b919b3e7bfdf99 passed Regression guards run #1643: 260/260 tests, zero failures, and undefined-identifier lint passed. Boot/navigation reliability run #211 passed. Public-store PostgreSQL migration validation run #145 passed in an isolated disposable database; it made no production changes. Later commits only refreshed handover/regression documentation and PR description; application/test code is unchanged.
 - The additional login profile lookup must run only when immutable Auth created_at is before the existing-vendor cutoff and the vendor has not dismissed the invitation. New vendors and dismissed vendors must not incur the extra read. It is non-blocking, once per user per page lifetime, and must not start catalogue/storefront sync.
 - Authenticated visual QA remains outstanding. Netlify is a frontend/build-only preview without Supabase connectivity; the READY Vercel deployment is an older code head and a fresh preview is blocked by the team's daily deployment limit. Do not claim authenticated vendor acceptance from either preview.
