@@ -1396,3 +1396,13 @@ Before release, verify these invariants on the exact PR head:
 10. Missing phone shows a clear warning on the generated-link card; product browsing still works, but no working WhatsApp contact is claimed.
 11. Marketplace, vendor storefront, catalog sharing, phone privacy, old UUID/slug/token links, service-worker navigation, and egress/freshness behavior remain unchanged.
 
+
+
+## 2026-12-11 — Existing-vendor store-upgrade login discovery (PR #34 follow-up)
+
+- On verified login, an eligible existing active vendor without a public_slug receives a non-blocking QuickShop Store Link invitation. Eligibility remains anchored to immutable Auth created_at and the existing active/entitlement predicate; a vendor with a public_slug receives neither invitation nor badge.
+- The invitation profile lookup is one scoped getUserProfile(user.id) request per user per page lifetime, runs without blocking app startup, and does not call catalogue/storefront sync. A stale response after account switch must not display a notice for the previous user.
+- Review opens the existing Settings panel. Settings navigation attention marker is cleared when Settings is opened; Not now persists the existing Auth metadata dismissal preference, removes the notice and clears the marker. The Settings store-link row remains available after dismissal.
+- The notice must not block navigation or selling, must not allocate a slug, and must not write profile/phone data. Only the existing explicit save action may call authenticated qs_get_or_create_public_slug().
+- Behavioral tests now cover attention marker creation and clearing with a DOM test double; notice lifecycle assertions cover non-blocking presentation, Settings navigation and persisted dismissal. Existing eligibility tests continue to cover new accounts, inactive/expired vendors, existing slug and dismissal.
+- Exact-head regression and boot/navigation workflows must pass after these changes. Authenticated visual acceptance still requires a fresh Vercel preview for the exact head; the previous READY deployment is stale and Netlify is not connected to Supabase. Do not treat either as authenticated acceptance. No merge/deployment is authorized without explicit approval.
