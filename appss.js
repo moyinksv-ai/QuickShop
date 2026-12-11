@@ -6798,9 +6798,20 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       // Prefer the database profile as the source of truth for editable details.
       const businessInput = settingsPanel.querySelector('#qs-account-business');
       if (businessInput && profile.business_name) businessInput.value = profile.business_name;
-      // Pre-fill phone number from the owner-only get_my_profile RPC.
+      // Prefer the owner-only DB value. If an older client saved the number
+      // only on this device, reuse a valid international-format local value so
+      // the vendor does not have to type it again; the next save backfills DB.
       const phoneInput = settingsPanel.querySelector('#qs-account-phone');
-      if (phoneInput && profile.phone_number) phoneInput.value = profile.phone_number;
+      if (phoneInput) {
+        let savedPhone = profile.phone_number || '';
+        if (!savedPhone) {
+          try {
+            const cachedPhone = localStorage.getItem('qs_seller_phone') || '';
+            if (normalizeQuickShopWhatsAppPhone(cachedPhone).valid) savedPhone = cachedPhone;
+          } catch (_) {}
+        }
+        if (savedPhone) phoneInput.value = savedPhone;
+      }
       // Existing-vendor upgrade is limited to accounts created before the clean-URL release
       // and vendors who currently satisfy the marketplace active/entitlement rule.
       const upgradeRow = settingsPanel.querySelector('#qs-store-upgrade-row');
