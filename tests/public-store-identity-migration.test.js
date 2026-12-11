@@ -21,8 +21,8 @@ test('public store identity is nullable, unique and constrained to safe lowercas
 });
 
 test('established legacy slug aliases cannot be cleared by stale clients', () => {
-  assert.match(migration, /FUNCTION public\\.qs_guard_legacy_slug_alias\\(\\)/i);
-  assert.match(migration, /OLD\\.slug IS NOT NULL AND NEW\\.slug IS DISTINCT FROM OLD\\.slug/i);
+  assert.match(migration, /FUNCTION public\.qs_guard_legacy_slug_alias\(\)/i);
+  assert.match(migration, /OLD\.slug IS NOT NULL AND NEW\.slug IS DISTINCT FROM OLD\.slug/i);
   assert.match(migration, /profiles_guard_legacy_slug_alias/i);
 });
 
