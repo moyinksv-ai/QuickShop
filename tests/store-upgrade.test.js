@@ -77,7 +77,7 @@ test('store upgrade allocates only through the authenticated allocator and prese
   assert.match(appSource, /sb\.rpc\('qs_get_or_create_public_slug'\)/);
   assert.match(appSource, /if \(phoneRaw && !parsedPhone\.valid && !phoneUnchanged\)/);
   assert.match(appSource, /if \(phoneError\) throw phoneError/);
-  assert.match(appSource, /if \(storeUpgradeFlow && !newBusiness\)/);
+  assert.match(appSource, /if \(storeUpgradeFlow && !newBusiness\)/);\n  assert.match(appSource, /Your business details were saved, but the WhatsApp number was not/);\n  assert.match(appSource, /Your details were saved, but QuickShop could not create the store link yet/);
   assert.doesNotMatch(appSource, /update\(\{\s*public_slug\s*:/);
 });
 
