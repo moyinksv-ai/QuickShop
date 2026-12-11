@@ -1,7 +1,7 @@
 /* share-catalog.js
  * SECURITY HARDENING (cumulative — all previous + new):
  *   - No store_id in POST body — server derives it exclusively from JWT
- *   - No phone sent to server — phone appended client-side to catalog URL only
+ *   - Vendor phone is saved to the profile and never embedded in the public catalog URL
  *   - No alert() / prompt() / confirm() — uses window.toast() or built-in non-blocking toast
  *   - Phone modal has role=dialog, aria-modal, aria-labelledby, and Tab focus trap
  *   - Server URL validated: accepts https?:// or root-relative / only; rejects javascript:, data:, etc.
