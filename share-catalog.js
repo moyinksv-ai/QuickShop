@@ -161,7 +161,7 @@
 
       var sub = document.createElement('p');
       sub.style.cssText = 'color:rgba(255,255,255,0.55);font-size:13px;margin:0 0 16px;line-height:1.5;';
-      sub.textContent = 'Customers use this number to contact you and place orders. Enter the full international number with country code, e.g. 2348012345678 or +234 801 234 5678. QuickShop removes spaces, + signs and punctuation, but it cannot add a missing country code or correct a wrong number. If this number is missing, incorrect or not active on WhatsApp, customers may not be able to reach you.';
+      sub.textContent = 'Customers use this number to contact you and place orders. Enter the full international number with country code, e.g. 2348012345678 or +234 801 234 5678. QuickShop removes non-digit characters (including spaces, + signs and punctuation), but it cannot add a missing country code or correct a wrong number. If this number is missing, incorrect or not active on WhatsApp, customers may not be able to reach you.';
 
       var input = document.createElement('input');
       input.type = 'tel';
