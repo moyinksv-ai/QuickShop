@@ -20,6 +20,7 @@ function extractFunction(name, globals) {
 const isExistingActiveVendor = extractFunction('isExistingActiveVendorForStoreUpgrade');
 const shouldShowInvitation = extractFunction('shouldShowExistingVendorStoreUpgrade', { isExistingActiveVendorForStoreUpgrade: isExistingActiveVendor });
 const normalizePhone = extractFunction('normalizeQuickShopWhatsAppPhone');
+const phoneSaveState = extractFunction('resolveQuickShopPhoneSaveState', { normalizeQuickShopWhatsAppPhone: normalizePhone });
 
 const cutoff = Date.parse('2026-12-11T16:33:33Z');
 const existingUser = {
@@ -71,6 +72,33 @@ test('WhatsApp phone normalization accepts international formatting but never gu
   assert.equal(normalizePhone('23408012345678').reason, 'country-code');
   assert.equal(normalizePhone('234123').valid, false);
   assert.equal(normalizePhone('234123456789012345').valid, false);
+});
+
+test('phone save preserves saved numbers and backfills device-only numbers without redundant DB writes', () => {
+  const saved = '2348012345678';
+  const unchanged = phoneSaveState('', saved, saved);
+  assert.equal(unchanged.valid, true);
+  assert.equal(unchanged.digits, saved);
+  assert.equal(unchanged.shouldSave, false);
+
+  const deviceOnly = phoneSaveState('', saved, null);
+  assert.equal(deviceOnly.valid, true);
+  assert.equal(deviceOnly.shouldSave, true);
+
+  const changed = phoneSaveState('+234 803 456 7890', saved, saved);
+  assert.equal(changed.valid, true);
+  assert.equal(changed.digits, '2348034567890');
+  assert.equal(changed.shouldSave, true);
+
+  const unchangedLegacyLocal = phoneSaveState('08012345678', '08012345678', '08012345678');
+  assert.equal(unchangedLegacyLocal.valid, false);
+  assert.equal(unchangedLegacyLocal.unchanged, true);
+  assert.equal(unchangedLegacyLocal.shouldSave, false);
+
+  const invalidNew = phoneSaveState('23408012345678', '', null);
+  assert.equal(invalidNew.valid, false);
+  assert.equal(invalidNew.unchanged, false);
+  assert.equal(invalidNew.shouldSave, false);
 });
 
 test('store upgrade allocates only through the authenticated allocator and preserves blank phone fields', () => {
