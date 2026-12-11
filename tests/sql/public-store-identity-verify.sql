@@ -102,14 +102,21 @@ BEGIN
     NULL;
   END;
 
-  BEGIN
-    UPDATE public.profiles
-    SET slug = NULL
-    WHERE id = '00000000-0000-4000-8000-000000000001';
-    RAISE EXCEPTION 'stale-client legacy slug clear unexpectedly succeeded';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
+  -- An older installed app may still submit slug = NULL while changing
+  -- business_name. The trigger must preserve the alias without aborting the
+  -- profile update.
+  UPDATE public.profiles
+  SET business_name = 'Updated by stale client', slug = NULL
+  WHERE id = '00000000-0000-4000-8000-000000000001';
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = '00000000-0000-4000-8000-000000000001'
+      AND business_name = 'Updated by stale client'
+      AND slug = 'legacy-shop'
+  ) THEN
+    RAISE EXCEPTION 'stale-client profile update did not preserve legacy alias';
+  END IF;
 END
 $$;
 RESET ROLE;
