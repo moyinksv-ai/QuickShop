@@ -1378,10 +1378,10 @@ Before release, verify these invariants on the exact PR head:
 - Behaviourally test phone normalization for international formatted numbers, leading-zero local numbers, too-short and overlong numbers.
 - Guard that slug allocation uses the existing authenticated RPC, phone save errors are surfaced, and blank input does not clear a saved number.
 - No database migration or production data mutation is intended. No merge or production deployment without explicit owner approval.
-- PR #34 regression workflow #1570 passed 255/255 tests and no-undefined-identifier lint; boot/navigation workflow #177 passed 125/125; public-store migration validation workflow #72 passed.
-- Vercel preview deployment `dpl_A9FbLwdvkzrm9DNgQ9exLmk3yWcJ` reached READY; Netlify deploy preview #34 succeeded. Read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`.
+- Latest application-code head `10e602c61a136e64b12ccba641fb3972f36385b4`: PR regression workflow #1601 passed 255/255 tests and no-undefined-identifier lint; boot/navigation workflow #191 passed 125/125; isolated public-store PostgreSQL validation workflow #103 passed.
+- Vercel preview `dpl_7qEiDKjfZqsFBe7QpjXZ1HxJZAhH` is READY for earlier code head `3d5e246f0d82955a9c5dd4611d665e48bd7c38df`; read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`. The final Vercel build was blocked by the team's build-rate limit, not a source error; no paid upgrade was made. Netlify deploy preview #34 succeeded for the latest application-code head.
 - Production read-only cohort snapshot: 19 existing active eligible vendors, 8 with saved phone numbers, 0 with a clean public slug. No production rows changed.
-- Authenticated vendor Settings visual/interaction acceptance is still pending. The preview uses production Supabase; do not dismiss the invitation or save profile details during inspection unless intended production writes are approved.
+- Authenticated vendor Settings visual/interaction acceptance is still pending. Latest preview: `https://deploy-preview-34--quickshopperapp.netlify.app`. The preview uses production Supabase; do not dismiss the invitation or save profile details during inspection unless intended production writes are approved.
 
 ### Manual preview acceptance
 1. Existing active vendor created before the cutoff sees one QuickShop-branded invitation in Settings.
