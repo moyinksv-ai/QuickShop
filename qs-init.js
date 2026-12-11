@@ -468,7 +468,12 @@
       return;
     }
     var s = document.createElement('script');
-    s.src = src;
+    // Clean public URLs may be opened under an older controlling service worker.
+    // Fetch a versioned catalogue script URL so that the first visit cannot run
+    // a cached pre-clean-route catalog.js from the old app-shell cache.
+    s.src = isCatalog && cleanPublicSlug && src === 'catalog.js'
+      ? 'catalog.js?qs-clean=1'
+      : src;
     if (ordered) s.async = false;
     if (window.QSBootRecovery && typeof window.QSBootRecovery.watchScript === 'function') {
       window.QSBootRecovery.watchScript(s, function (reason) {
