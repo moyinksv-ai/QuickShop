@@ -8,17 +8,17 @@ const vm = require('node:vm');
 
 const appSource = fs.readFileSync(path.join(__dirname, '..', 'appss.js'), 'utf8');
 
-function extractFunction(name) {
+function extractFunction(name, globals) {
   const lines = appSource.split('\n');
   const start = lines.findIndex(line => line.includes('function ' + name + '('));
   assert.ok(start >= 0, name + ' must exist in appss.js');
   const end = lines.findIndex((line, index) => index > start && line === '  }');
   assert.ok(end > start, name + ' must have a complete function body');
-  return vm.runInNewContext('(' + lines.slice(start, end + 1).join('\n').trim() + ')');
+  return vm.runInNewContext('(' + lines.slice(start, end + 1).join('\n').trim() + ')', Object.assign({ QS_STORE_UPGRADE_CUTOFF: Date.parse('2026-12-11T16:33:33Z') }, globals || {}));
 }
 
 const isExistingActiveVendor = extractFunction('isExistingActiveVendorForStoreUpgrade');
-const shouldShowInvitation = extractFunction('shouldShowExistingVendorStoreUpgrade');
+const shouldShowInvitation = extractFunction('shouldShowExistingVendorStoreUpgrade', { isExistingActiveVendorForStoreUpgrade: isExistingActiveVendor });
 const normalizePhone = extractFunction('normalizeQuickShopWhatsAppPhone');
 
 const cutoff = Date.parse('2026-12-11T16:33:33Z');
