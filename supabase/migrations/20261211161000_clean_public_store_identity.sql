@@ -24,7 +24,7 @@ ALTER TABLE public.profiles
   );
 
 -- Only the authenticated allocator RPC may change public_slug. The transaction-
--- local marker is set inside that SECURITY DEFINER function and reset on commit.
+-- local marker is set inside that SECURITY DEFINER function and consumed at once.
 CREATE OR REPLACE FUNCTION public.qs_guard_public_slug_immutable()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -109,130 +109,9 @@ BEGIN
     pg_catalog.regexp_replace(v_name, '[^a-zA-Z0-9]+', '-', 'g')
   );
 
-  -- Check UUID shape before stripping long digit groups; otherwise the
-  -- phone-number sanitizer would partially erase a UUID and hide its shape.
-  IF v_base ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-
-  IF v_base = ANY (ARRAY[
-    'api', 'market', 'search', 'admin', 'r', 'store', 'login', 'signup',
-    'account', 'settings', 'dashboard', 'referral', 'activate', 'auth',
-    'terms', 'privacy', 'support', 'help', 'about', 'contact', 'pricing',
-    'verify', 'reset', 'forgot-password'
-  ]) THEN
-    v_base := v_base || '-shop';
-  END IF;
-
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('quickshop-public-slug-allocator', 0)
-  );
-
-  v_candidate := v_base;
-  WHILE EXISTS (
-    SELECT 1
-    FROM public.profiles AS p
-    WHERE p.public_slug = v_candidate
-  ) LOOP
-    v_candidate :=
-      pg_catalog.left(v_base, 60 - pg_catalog.char_length(v_suffix::text))
-      || v_suffix::text;
-    v_suffix := v_suffix + 1;
-  END LOOP;
-
-  PERFORM pg_catalog.set_config('qs.public_slug_write', v_user_id::text, true);
-
-  UPDATE public.profiles
-  SET public_slug = v_candidate
-  WHERE id = v_user_id
-    AND public_slug IS NULL;
-
-  -- Consume the write marker immediately; it must not authorize a second
-  -- public_slug mutation later in the same transaction.
-  PERFORM pg_catalog.set_config('qs.public_slug_write', '', true);
-
-  SELECT p.public_slug
-    INTO v_existing
-  FROM public.profiles AS p
-  WHERE p.id = v_user_id;
-
-  IF v_existing IS NULL THEN
-    RAISE EXCEPTION 'Could not allocate public store URL';
-  END IF;
-
-  RETURN v_existing;
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.qs_get_or_create_public_slug()
-  FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.qs_get_or_create_public_slug()
-  TO authenticated;
-
--- The view is security_invoker, so grant only the new public identity
--- column on profiles; do not widen SELECT to phone, email or vendor-private data.
-GRANT SELECT (public_slug) ON TABLE public.profiles TO anon, authenticated;
-
--- Append public_slug while preserving the existing security_invoker boundary
--- and all pre-existing columns/grants on the public profile projection.
-CREATE OR REPLACE VIEW public.public_catalog_profiles
-WITH (security_invoker = true)
-AS
-SELECT
-  id,
-  business_name,
-  name,
-  tagline,
-  is_active,
-  avatar_url,
-  slug,
-  location,
-  delivery_available,
-  store_sector,
-  is_founder,
-  subscription_expires,
-  public_slug
-FROM public.profiles;
-
--- Clean paths resolve only against public_slug. The old qs_get_store RPC is
--- deliberately untouched so UUID and legacy ?store= links retain their exact
--- historical lookup semantics.
-CREATE OR REPLACE FUNCTION public.qs_get_public_store(p_public_slug text)
-RETURNS TABLE(
-  id uuid,
-  business_name text,
-  name text,
-  tagline text,
-  is_active boolean,
-  location text,
-  delivery_available boolean,
-  avatar_url text,
-  slug text,
-  products jsonb
-)
-LANGUAGE sql
-STABLE
-SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT
-    store.id,
-    store.business_name,
-    store.name,
-    store.tagline,
-    store.is_active,
-    store.location,
-    store.delivery_available,
-    store.avatar_url,
-    store.slug,
-    store.products
-  FROM public.public_catalog_profiles AS pcp
-  CROSS JOIN LATERAL public.qs_get_store(pcp.id::text) AS store
-  WHERE pcp.public_slug = p_public_slug
-  LIMIT 1;
-$function$;
-
-REVOKE ALL ON FUNCTION public.qs_get_public_store(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.qs_get_public_store(text)
-  TO anon, authenticated;
- THEN
+  -- Detect UUID shape before stripping long digit groups, otherwise the phone
+  -- sanitizer would partially erase a UUID and hide its shape.
+  IF v_base ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
     v_base := 'store';
   ELSE
     -- Remove phone-like digit runs after punctuation has become hyphens.
@@ -304,8 +183,8 @@ REVOKE ALL ON FUNCTION public.qs_get_or_create_public_slug()
 GRANT EXECUTE ON FUNCTION public.qs_get_or_create_public_slug()
   TO authenticated;
 
--- The view is security_invoker, so grant only the new public identity
--- column on profiles; do not widen SELECT to phone, email or vendor-private data.
+-- The view is security_invoker, so grant only the new public identity column
+-- on profiles; do not widen SELECT to phone, email or vendor-private data.
 GRANT SELECT (public_slug) ON TABLE public.profiles TO anon, authenticated;
 
 -- Append public_slug while preserving the existing security_invoker boundary
