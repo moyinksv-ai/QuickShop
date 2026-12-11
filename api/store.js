@@ -59,7 +59,7 @@ function readShell() {
 }
 
 function withCatalogBodyClass(html) {
-  return html.replace(/<body\b([^>]*)>/i, function (match, attributes) {
+  const withClass = html.replace(/<body\b([^>]*)>/i, function (match, attributes) {
     if (/\bclass\s*=/.test(attributes)) {
       return '<body' + attributes.replace(/\bclass=(["'])(.*?)\1/i, function (_, quote, value) {
         const classes = value.split(/\s+/).filter(Boolean);
@@ -69,6 +69,13 @@ function withCatalogBodyClass(html) {
     }
     return '<body' + attributes + ' class="qs-cat-early">';
   });
+  // An already-installed older service worker may have stale app-shell scripts.
+  // Query-version the clean-route bootstrap so the first clean-link visit loads
+  // the new path-aware loader instead of a cached pre-feature qs-init.js.
+  return withClass.replace(
+    /<script src=(["'])qs-init\.js\1><\/script>/i,
+    '<script src="qs-init.js?qs-clean=1"></script>'
+  );
 }
 
 function renderMetadata(shell, metadata) {
