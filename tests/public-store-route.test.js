@@ -48,7 +48,7 @@ test('the route helper loads before the bootstrap and clean path identity is sel
   const share = fs.readFileSync(path.join(root, 'share-catalog.js'), 'utf8');
   const app = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
 
-  assert.ok(index.indexOf('public-store-route.js') < index.indexOf('qs-init.js'));
+  assert.ok(index.indexOf('<script src="public-store-route.js"') < index.indexOf('<script src="qs-init.js"'));
   assert.match(init, /QSPublicStoreRoute\.parsePath\(window\.location\.pathname\)/);
   assert.match(init, /window\.__QS_PUBLIC_STORE_SLUG = cleanPublicSlug/);
   assert.match(catalog, /var IS_PUBLIC_SLUG = !!_cleanPublicSlug/);
