@@ -7086,7 +7086,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
               <button id="qs-store-upgrade-row" class="qs-action-btn" type="button" hidden style="display:none;">
                 <div class="qs-row-icon">🔗</div>
                 <div class="qs-action-label">
-                  <div data-upgrade-title>QuickShop Store Upgrade</div>
+                  <div data-upgrade-title>Create Your New Store Link</div>
                   <div class="qs-action-sub" data-upgrade-sub>Create a clean link using your business name</div>
                 </div>
                 <div class="qs-row-chevron">
