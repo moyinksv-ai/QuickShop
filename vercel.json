@@ -29,6 +29,14 @@
     {
       "source": "/search",
       "destination": "/search.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/admin.html"
+    },
+    {
+      "source": "/:slug([a-z0-9][a-z0-9-]{0,59})",
+      "destination": "/api/store?slug=:slug"
     }
   ],
   "headers": [
@@ -83,5 +91,10 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/store.js": {
+      "includeFiles": "index.html"
+    }
+  }
 }
