@@ -7489,6 +7489,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         }
         accountSaveBtn.disabled = true;
         accountSaveBtn.textContent = storeUpgradeFlow ? 'Saving store details…' : 'Saving…';
+        let profileWriteSucceeded = false;
+        let phoneWriteSucceeded = !newPhone;
+        let slugCreated = false;
         try {
           const { data: authData, error: authErr } = await sb.auth.updateUser({
             data: Object.assign({}, u.user_metadata || {}, {
@@ -7503,6 +7506,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             email: u.email || ''
           });
           if (!profileSaved) throw new Error('Your account details could not be saved to your QuickShop profile.');
+          profileWriteSucceeded = true;
           // A blank phone field never erases a saved number. A supplied number
           // must be accepted by the DB before local storage is updated.
           if (newPhone) {
@@ -7513,6 +7517,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
               .single();
             if (phoneError) throw phoneError;
             if (!phoneSaved) throw new Error('WhatsApp number was not saved. Please try again.');
+            phoneWriteSucceeded = true;
             try { localStorage.setItem('qs_seller_phone', newPhone); } catch (_) {}
           }
           if (storeUpgradeFlow) {
@@ -7521,6 +7526,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             if (typeof publicSlug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(publicSlug)) {
               throw new Error('QuickShop could not create your store link. Please try again.');
             }
+            slugCreated = true;
             const storeUrl = window.location.origin + '/' + encodeURIComponent(publicSlug);
             const existingPhoneStatus = normalizeQuickShopWhatsAppPhone(loadedStoreProfile && loadedStoreProfile.phone_number);
             const hasPhone = !!newPhone || existingPhoneStatus.valid;
@@ -7535,7 +7541,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           renderSettingsPanel();
         } catch (e) {
           errlog('account save', e);
-          toast('Failed to save: ' + (e.message || 'unknown error'), 'error');
+          let failureMessage = e.message || 'unknown error';
+          if (profileWriteSucceeded && newPhone && !phoneWriteSucceeded) {
+            failureMessage = 'Your business details were saved, but the WhatsApp number was not. Please retry the number.';
+          } else if (storeUpgradeFlow && profileWriteSucceeded && phoneWriteSucceeded && !slugCreated) {
+            failureMessage = 'Your details were saved, but QuickShop could not create the store link yet. Tap the button again to retry.';
+          }
+          toast('Failed to save: ' + failureMessage, 'error');
         } finally {
           accountSaveBtn.disabled = false;
           accountSaveBtn.textContent = storeUpgradeFlow ? 'Retry store link creation' : 'Save Changes';
