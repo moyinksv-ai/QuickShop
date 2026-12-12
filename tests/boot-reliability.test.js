@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const boot = require('../boot-recovery.js');
 
 const root = path.resolve(__dirname, '..');
@@ -166,6 +167,58 @@ test('startup recovery is reserved for returning vendors and remains separate fr
   assert.match(initSource, /qs-startup-pending/);
   assert.match(bootSource, /contains\('qs-startup-pending'\)/);
   assert.equal(typeof boot.settleWithin, 'function');
+});
+
+test('vendor startup watchdog never covers a public storefront, even with stale vendor state', () => {
+  function runWatchdogs(classNames) {
+    const timers = [];
+    let recoveryPanels = 0;
+    const names = new Set(classNames);
+    const classList = {
+      contains(name) { return names.has(name); },
+      add(name) { names.add(name); },
+      remove(name) { names.delete(name); }
+    };
+    const body = { classList, appendChild() { recoveryPanels += 1; } };
+    const document = {
+      body,
+      getElementById() { return null; },
+      createElement() {
+        return {
+          style: {},
+          setAttribute() {},
+          addEventListener() {},
+          appendChild() {},
+          textContent: ''
+        };
+      }
+    };
+    const window = {
+      document,
+      location: { reload() {} },
+      __QS_INIT_READY: false,
+      setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }
+    };
+    vm.runInNewContext(bootSource, {
+      window,
+      setTimeout() { return 1; },
+      clearTimeout() {},
+      Promise
+    });
+    timers.forEach(timer => timer.callback());
+    return recoveryPanels;
+  }
+
+  assert.equal(
+    runWatchdogs(['qs-cat-early', 'qs-startup-pending']),
+    0,
+    'a storefront must not receive the vendor reconnect overlay'
+  );
+  assert.equal(
+    runWatchdogs(['qs-startup-pending']),
+    1,
+    'a genuine returning-vendor startup failure must retain its recovery surface'
+  );
 });
 
 test('static and dynamically loaded scripts have bounded recovery paths', () => {
