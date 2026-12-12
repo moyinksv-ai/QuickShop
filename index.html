@@ -27,7 +27,7 @@
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
     script-src 'self'
-               'sha256-7vM9kcrLHNyVxB9D3HZlbDwpkoGWVkcFTeGAeUjjVe0='
+               'sha256-NPV1cSL/0QCLw+dS8WGenccaD/z+aFJa8KsmAKoOzFQ='
                'sha256-H9D2721gaHb9zqSBbdjWBLDKEMqEtOpMRmtNzDJlKbM='
                https://unpkg.com
                https://cdn.jsdelivr.net
@@ -114,6 +114,12 @@
     body.mode-app #qs-landing    { display: none !important; }
     body.mode-app .app           { display: block !important; }
     body.mode-app .bottom-nav    { display: flex  !important; }
+
+    /* A public store route always owns the page, even if stale vendor state leaks in. */
+    body.qs-cat-early #qs-landing,
+    body.qs-cat-early #loginScreen,
+    body.qs-cat-early .app,
+    body.qs-cat-early .bottom-nav { display: none !important; }
 
     #qs-landing { display: none !important; }
     body:not(.qs-show-auth):not(.mode-app):not(.qs-cat-early):not(.qs-auth-pending) #qs-landing:not(.qs-hidden) { display: block !important; }
@@ -706,10 +712,23 @@
     (function() {
       try {
         var _p = new URLSearchParams(window.location.search);
-        var _isCatalog = _p.has('store') || _p.has('token');
+        var _pathParts = window.location.pathname.split('/').filter(Boolean);
+        var _pathSlug = _pathParts.length === 1 ? _pathParts[0] : '';
+        var _reservedStorePaths = [
+          'api', 'market', 'search', 'admin', 'r', 'store', 'login', 'signup',
+          'account', 'settings', 'dashboard', 'referral', 'activate', 'auth',
+          'terms', 'privacy', 'support', 'help', 'about', 'contact', 'pricing',
+          'verify', 'reset', 'forgotpassword'
+        ];
+        var _isCleanStorePath = /^[a-z0-9]{1,60}$/.test(_pathSlug) &&
+          _reservedStorePaths.indexOf(_pathSlug) === -1;
+        var _isCatalog = _p.has('store') || _p.has('token') ||
+          document.body.classList.contains('qs-cat-early') || _isCleanStorePath;
         var _authIntent = false;
         try { _authIntent = sessionStorage.getItem('qs_auth_screen_intent') === 'true'; } catch (_) {}
         if (_isCatalog) {
+          // Public store identity wins over any vendor session left on this device.
+          // Set this before first paint so PWA/deep-link launches never expose app UI.
           document.body.classList.add('qs-cat-early');
         } else if (_authIntent) {
           // Keep an explicitly selected auth screen across reloads, before first paint.

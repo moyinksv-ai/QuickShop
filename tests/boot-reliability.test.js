@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const boot = require('../boot-recovery.js');
 
 const root = path.resolve(__dirname, '..');
@@ -67,9 +68,14 @@ test('script load failure and script timeout invoke recovery exactly once', asyn
     removeEventListener: name => { delete timedListeners[name]; }
   };
   const timeouts = [];
-  boot.watchScript(slowScript, reason => timeouts.push(reason), 5);
+  const bootClears = [];
+  boot.watchScript(slowScript, reason => timeouts.push(reason), 5, () => bootClears.push('late-load'));
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(timeouts, ['timeout']);
+  assert.equal(typeof timedListeners.load, 'function', 'late success listener must remain after timeout');
+  timedListeners.load();
+  assert.deepEqual(bootClears, ['late-load']);
+  assert.equal(timedListeners.load, undefined, 'late success listener must clean itself up');
 });
 
 test('navigation helper caches successful HTML and returns the network response', async () => {
@@ -168,6 +174,87 @@ test('startup recovery is reserved for returning vendors and remains separate fr
   assert.equal(typeof boot.settleWithin, 'function');
 });
 
+test('vendor startup watchdog never covers a public storefront, even with stale vendor state', () => {
+  function runWatchdogs(classNames, initReady) {
+    const timers = [];
+    let recoveryPanels = 0;
+    let recoveryPanel = null;
+    let recoveryHeading = null;
+    let recoveryDetail = null;
+    const names = new Set(classNames);
+    const classList = {
+      contains(name) { return names.has(name); },
+      add(name) { names.add(name); },
+      remove(name) { names.delete(name); }
+    };
+    const body = {
+      classList,
+      children: [],
+      appendChild(node) {
+        recoveryPanels += 1;
+        recoveryPanel = node;
+        this.children.push(node);
+      }
+    };
+    const document = {
+      body,
+      getElementById(id) {
+        if (id === 'qs-boot-recovery') return recoveryPanel;
+        if (id === 'qs-boot-recovery-title') return recoveryHeading;
+        if (id === 'qs-boot-recovery-message') return recoveryDetail;
+        return null;
+      },
+      createElement(tag) {
+        const node = {
+          style: {}, children: [],
+          setAttribute() {}, addEventListener() {},
+          appendChild(child) { this.children.push(child); },
+          textContent: ''
+        };
+        if (tag === 'section') recoveryPanel = node;
+        if (tag === 'h1') recoveryHeading = node;
+        if (tag === 'p') recoveryDetail = node;
+        return node;
+      }
+    };
+    const window = {
+      document,
+      location: { reload() {} },
+      __QS_INIT_READY: Boolean(initReady),
+      setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; }
+    };
+    vm.runInNewContext(bootSource, {
+      window,
+      setTimeout() { return 1; },
+      clearTimeout() {},
+      Promise
+    });
+    timers.forEach(timer => timer.callback());
+    return { panels: recoveryPanels, title: recoveryHeading && recoveryHeading.textContent };
+  }
+
+  assert.equal(
+    runWatchdogs(['qs-cat-early', 'qs-startup-pending'], true).panels,
+    0,
+    'a storefront whose loader initialized must not receive a vendor recovery overlay'
+  );
+  const stalledStorefront = runWatchdogs(['qs-cat-early', 'qs-startup-pending'], false);
+  assert.equal(stalledStorefront.panels, 1,
+    'a genuinely stalled storefront loader must receive its own recovery surface');
+  assert.equal(stalledStorefront.title, 'Storefront could not start');
+  assert.equal(
+    runWatchdogs(['qs-startup-pending'], false).panels,
+    1,
+    'a genuine returning-vendor startup failure must retain its recovery surface'
+  );
+});
+
+test('storefront script loading gets a longer timeout and route-specific recovery title', () => {
+  assert.match(initSource, /var scriptTimeoutMs = isCatalog \? 30000 : 15000/);
+  assert.match(initSource, /isCatalog \? 'Storefront could not finish loading' : undefined/);
+  assert.match(initSource, /if \(isCatalog && window\.QSBootRecovery[\s\S]{0,180}window\.QSBootRecovery\.hide\(\)/);
+});
+
 test('static and dynamically loaded scripts have bounded recovery paths', () => {
   assert.match(indexSource, /boot-recovery\.js/);
   assert.match(initSource, /QSBootRecovery\.watchScript/);
@@ -179,7 +266,7 @@ test('navigation service worker uses bounded fallback and a versioned app-shell 
   assert.match(swSource, /importScripts\('boot-recovery\.js'\)/);
   assert.match(swSource, /fetchNavigationResponse\(request/);
   assert.match(swSource, /timeoutMs: 15000/);
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.15'/);
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.17'/);
 });
 
 test('reduced-motion marketplace navigation bypasses the fade delay', () => {

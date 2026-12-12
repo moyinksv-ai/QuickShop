@@ -39,7 +39,7 @@ test('ordinary browser navigation gets the storefront shell without an extra Sup
 
   assert.equal(res.statusCode, 200);
   assert.match(res.body, /<body class="qs-cat-early">/);
-  assert.match(res.body, /qs-init\.js\?qs-clean=2.1.15/);
+  assert.match(res.body, /qs-init\.js\?qs-clean=2.1.17/);
   assert.equal(calls, 0);
   assert.equal(res.headers['cache-control'], 'private, no-store');
 });

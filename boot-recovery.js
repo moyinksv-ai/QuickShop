@@ -7,7 +7,7 @@
   if (root) root.QSBootRecovery = api;
 
   if (root && root.document) {
-    api.show = function (message) {
+    api.show = function (message, title) {
       var doc = root.document;
       var panel = doc.getElementById('qs-boot-recovery');
       if (!panel) {
@@ -19,7 +19,8 @@
         var inner = doc.createElement('div');
         inner.style.cssText = 'width:100%;max-width:420px;';
         var heading = doc.createElement('h1');
-        heading.textContent = 'QuickShop needs to reconnect';
+        heading.id = 'qs-boot-recovery-title';
+        heading.textContent = title || 'QuickShop needs to reconnect';
         heading.style.cssText = 'font-size:22px;line-height:1.2;margin:0 0 12px;';
         var detail = doc.createElement('p');
         detail.id = 'qs-boot-recovery-message';
@@ -35,6 +36,8 @@
         panel.appendChild(inner);
         doc.body.appendChild(panel);
       }
+      var titleNode = doc.getElementById('qs-boot-recovery-title');
+      if (titleNode) titleNode.textContent = title || 'QuickShop needs to reconnect';
       var detailNode = doc.getElementById('qs-boot-recovery-message');
       if (detailNode) detailNode.textContent = message || 'QuickShop could not finish loading. Check your connection and retry. Your locally saved data is not cleared.';
       doc.body.classList.add('qs-boot-recovery');
@@ -49,13 +52,19 @@
     // This watchdog is independent of DOMContentLoaded: a stalled static
     // qs-init.js request must not be able to block the only recovery surface.
     root.setTimeout(function () {
-      if (!root.__QS_INIT_READY && root.document.body.classList.contains('qs-startup-pending')) {
+      var body = root.document.body;
+      if (!root.__QS_INIT_READY && body.classList.contains('qs-cat-early')) {
+        api.show(
+          'This storefront could not start loading. Check your connection and retry.',
+          'Storefront could not start'
+        );
+      } else if (!root.__QS_INIT_READY && body.classList.contains('qs-startup-pending')) {
         api.show('QuickShop could not finish starting. Check your connection and retry. Your locally saved data is not cleared.');
       }
     }, 12000);
     // Catch an app script that loaded but failed before auth initialization.
     root.setTimeout(function () {
-      if (root.document.body.classList.contains('qs-startup-pending')) {
+      if (!root.document.body.classList.contains('qs-cat-early') && root.document.body.classList.contains('qs-startup-pending')) {
         api.show('QuickShop is taking longer than expected to start. Retry when your connection is stable. Your locally saved data is not cleared.');
       }
     }, 20000);
@@ -89,31 +98,42 @@
     }
   }
 
-  function watchScript(script, onFailure, timeoutMs) {
+  function watchScript(script, onFailure, timeoutMs, onLateLoad) {
     var settled = false;
+    var timedOut = false;
     var timer = setTimeout(function () { fail('timeout'); }, timeoutMs || 15000);
-    function cleanup() {
+    function cleanup(removeLoad) {
       clearTimeout(timer);
       if (script.removeEventListener) {
-        script.removeEventListener('load', onLoad);
+        if (removeLoad !== false) script.removeEventListener('load', onLoad);
         script.removeEventListener('error', onError);
       }
     }
     function fail(reason) {
       if (settled) return;
       settled = true;
-      cleanup();
+      timedOut = reason === 'timeout';
+      // Keep the load listener only when a timed-out script may still arrive.
+      // Its late success can then clear the recovery surface instead of leaving
+      // a stale Retry panel over an otherwise working page.
+      cleanup(!(timedOut && typeof onLateLoad === 'function'));
       if (typeof onFailure === 'function') onFailure(reason);
     }
     function onLoad() {
-      if (settled) return;
+      if (settled) {
+        if (timedOut && typeof onLateLoad === 'function') {
+          try { onLateLoad(); } catch (_) {}
+        }
+        cleanup(true);
+        return;
+      }
       settled = true;
-      cleanup();
+      cleanup(true);
     }
     function onError() { fail('network error'); }
     script.addEventListener('load', onLoad, { once: true });
     script.addEventListener('error', onError, { once: true });
-    return function cancel() { settled = true; cleanup(); };
+    return function cancel() { settled = true; cleanup(true); };
   }
 
   async function fetchNavigationResponse(request, options) {

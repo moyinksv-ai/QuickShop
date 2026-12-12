@@ -1025,7 +1025,7 @@ test('PWA worker validates the full app shell before activating an update', () =
   assert.match(swSource, /credentials: 'same-origin'/);
   assert.match(swSource, /await self\.skipWaiting\(\)/,
     'the worker may activate only after all required assets have been fetched and cached');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.15'/,
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.17'/,
     'use a new app-shell cache identity for each release so old and new static JS cannot be mixed');
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
@@ -1102,7 +1102,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.15'); return cache; },
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.17'); return cache; },
       keys: async () => ['qs-v2.1.15', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };

@@ -35,7 +35,7 @@ self.importScripts('boot-recovery.js');
  *    → Network-first with cache fallback to index.html.
  *      Ensures the app opens offline after first visit.
  */
-var CACHE_NAME    = 'qs-v2.1.15';
+var CACHE_NAME    = 'qs-v2.1.17';
 
 var IMAGE_CACHE   = 'qs-images-v4.0';
 var MARKET_CACHE  = 'qs-market-v2.1';
