@@ -475,7 +475,7 @@
     // Fetch a versioned catalogue script URL so that the first visit cannot run
     // a cached pre-clean-route catalog.js from the old app-shell cache.
     s.src = isCatalog && cleanPublicSlug && src === 'catalog.js'
-      ? 'catalog.js?qs-clean=2.1.15'
+      ? 'catalog.js?qs-clean=2.1.17'
       : src;
     if (ordered) s.async = false;
     if (window.QSBootRecovery && typeof window.QSBootRecovery.watchScript === 'function') {
