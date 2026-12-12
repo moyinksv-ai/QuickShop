@@ -1,13 +1,26 @@
 # QuickShop Engineering Handover
-**Updated:** 2026-12-11  
+**Updated:** 2026-12-12  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Latest main:** `579a39180f02392319a5d39ca8d874efe3c0a09a` (PR #33 production-release documentation).  
+**Latest main:** `bc38735949e330f0458e39c735b1fdb51e78bf99` (PR #34 squash merge).  
+**PR #34:** `bc38735949e330f0458e39c735b1fdb51e78bf99` merged existing-vendor QuickShop Store Upgrade. Owner confirmed authenticated preview behaviour worked as expected. Exact PR-head CI passed: Regression guards #1649 (260/260), Boot/navigation #213, and isolated public-store migration validation #151. No migration or production data backfill. Production Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` is BUILDING for this exact merge SHA as of 2026-12-12 03:11 UTC; verify READY/source SHA and run post-deployment smoke before treating it as live.  
 **PR #33:** `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1` merged clean public store URLs, permanent public slugs, legacy-link compatibility and crawler metadata. Production Supabase migration `20261211161000_clean_public_store_identity.sql` is applied; final production Vercel deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` is READY for docs-only main SHA `579a39180f02392319a5d39ca8d874efe3c0a09a`.  
 **PR #32:** `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5` merged the premium marketplace-to-WhatsApp ordering experience; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` was confirmed READY for the merge SHA.  
 **PR #31:** `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e` merged barcode decoding handoff, duplicate protection and flashlight; owner confirmed physical Android testing passed.  
 **Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
+
+## 2026-12-12 — PR #34 merged: existing-vendor QuickShop Store Upgrade
+
+- PR #34 was marked ready and squash-merged into `main`: `bc38735949e330f0458e39c735b1fdb51e78bf99`. The PR is closed and merged.
+- Owner completed authenticated preview QA and confirmed the existing-vendor invitation and Settings flow worked as expected.
+- Exact pre-merge PR head: `8708a9b8b2dc3ffba45a48698412fb886b0f1760`. Regression guards run #1649 passed **260/260** tests; undefined-identifier lint passed. Boot/navigation reliability run #213 passed. Isolated public-store PostgreSQL migration validation run #151 passed. No production database was accessed or changed by that isolated validation.
+- Scope: eligible pre-cutoff existing active vendors only; non-blocking post-login invitation; Settings attention marker and persistent Settings entry; reuse existing business-name and WhatsApp fields; preserve existing permanent public slugs and legacy UUID/slug/token links; allocate a new clean slug only after explicit vendor confirmation through the existing authenticated allocator.
+- Dismissal remains a presentation preference in Auth user metadata, not authorization. The login lookup is gated by immutable Auth created_at and dismissal state, runs once per user per page lifetime, and does not block app startup or catalogue/storefront sync.
+- Phone handling preserves saved values when blank, validates international format without guessing a country code, rejects Nigerian local-prefix and trunk-zero formats, and continues to resolve customer WhatsApp destinations through the existing `get_vendor_phone` path.
+- No schema migration, direct `public_slug` write, vendor backfill, production data mutation, production configuration change, or catalogue/egress/service-worker change was part of PR #34.
+- Vercel production deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` was observed BUILDING for merge SHA `bc38735949e330f0458e39c735b1fdb51e78bf99` at 2026-12-12 03:11 UTC. Deployment readiness and post-deploy production smoke remain outstanding; do not claim production is live until verified.
+- The historical PR #34 in-progress and end-of-session sections later in this file describe earlier states and are superseded by this completed-release entry.
 
 ## 2026-12-11 — PR #33 clean public store URLs and social previews (merged and production-released)
 
@@ -72,30 +85,14 @@
 - Device-local recovery note: already-created phantom drafts may remain in a vendor's localStorage. The new meaningful-content validation prevents cost/quantity-only records from prompting; do not bulk-delete vendor storage or touch server data.
 - Rollback: revert the hotfix commit; no database rollback required.
 
-## 0. Immediate priorities — current status 2026-12-11
+## 0. Immediate priorities — current status 2026-12-12
 
-1. **Current workstream: existing active-vendor QuickShop Store Upgrade.** Work is isolated on `feat/existing-vendor-store-upgrade-2026-12-11`, based on main `579a39180f02392319a5d39ca8d874efe3c0a09a`. The invitation is limited to accounts created before the PR #33 rollout cutoff (`2026-12-11T16:33:33Z`) that are currently active and founder/unexpired. New vendors and inactive/expired accounts must never receive it. The existing business-name and WhatsApp fields in Settings are reused; no duplicate profile editor.
-2. **PR #33 clean public URLs are complete and production-released.** Do not reopen the slug allocator, public route, crawler metadata, RLS/view grants, or rollback decisions absent new evidence. Preserve all legacy UUID, slug and token links.
-3. **PR #32 marketplace-to-WhatsApp ordering experience is merged and production-deployed.** Do not describe it as a pending draft/visual-QA PR. Reopen only for a new reproducible defect.
-4. **PR #31 scanner is merged and owner-tested.** The owner confirmed physical Android scanner and flashlight testing passed. Do not reopen absent a new reproducible failure.
-5. **Preserve earlier production decisions.** PR #23 onboarding/Add Product recovery, PR #25 storefront slug-cache correction, PR #26 CSV importer, PR #29 vendor-listing RLS, PR #30 privacy hardening, and the egress/catalogue fixes remain closed.
-6. **Earlier security follow-ups remain separate.** Supabase leaked-password protection remains a Free-tier limitation; GraphQL visibility warnings require object-by-object review. Do not fold either into the store-upgrade work.
-
-
-## 2026-12-11 — Existing active-vendor QuickShop Store Upgrade (in progress)
-
-- Feature branch: `feat/existing-vendor-store-upgrade-2026-12-11`, based on main `579a39180f02392319a5d39ca8d874efe3c0a09a`.
-- Eligibility is anchored to immutable Supabase Auth `user.created_at < 2026-12-11T16:33:33Z`, plus `profiles.is_active = true` and the same entitlement rule used by `get_vendor_phone`: founder OR no expiry OR `subscription_expires >= now()`. Do not use `profiles.created_at` for cohort eligibility: the legacy `upsert_my_profile` path can rewrite it during account edits.
-- Only the existing active cohort receives the invitation. New accounts, inactive vendors and expired non-founder vendors do not. A permanent Settings entry remains available to eligible existing vendors after they dismiss the one-time invitation.
-- Dismissal is stored in Auth user metadata as a presentation preference only; it must never be used for authorization. No new database column, migration, backfill or production data change is part of this workstream.
-- Allocate a clean URL only after the vendor confirms their business name through the existing authenticated `qs_get_or_create_public_slug()` RPC. Never write `public_slug` directly. The generated slug is permanent; later business-name edits do not change it. Preserve the old `slug`, UUID and token links.
-- Phone handling must be explicit: current QuickShop normalization strips non-digits and checks length; it does not infer/insert a country code. Require international format (for Nigeria, e.g. `2348012345678` or `+234 801 234 5678`), reject local-prefix `080...` and country-code-plus-trunk-zero `2340...` input, explain that a valid-looking number is not proof of an active WhatsApp account, and provide a user-initiated WhatsApp test link. A blank phone field must not erase a previously saved number. When the DB field is empty, a device-only saved number is prefilled and backfilled on save; an unchanged DB number is not redundantly rewritten.
-- Customer WhatsApp resolution remains through the existing server-authoritative `get_vendor_phone` RPC. Do not put phone numbers in public URLs or crawler metadata.
-- Automated tests behaviourally cover cohort cutoff, active/expired/founder entitlement, dismissal/completion, and phone normalization. PR #34 regression workflow #1570 passed **255/255** tests and no-undefined-identifier lint; boot/navigation workflow #177 passed **125/125** tests; public-store migration validation workflow #72 passed.
-- Vercel preview deployment `dpl_A9FbLwdvkzrm9DNgQ9exLmk3yWcJ` is READY for the feature branch head at the time of the run; Netlify deploy preview #34 also succeeded. Read-only HTTP smoke returned 200 for `/`, `/market`, `/appss.js` and `/share-catalog.js`; the served scripts contain the new invitation and phone guidance.
-- Production read-only aggregate joined `auth.users.created_at` to `profiles`: 19 eligible existing active vendors, 8 with a saved phone number, 0 with `public_slug`. No production rows were changed.
-- Authenticated vendor Settings visual/interaction acceptance remains owner-pending. Use Netlify preview `https://deploy-preview-34--quickshopperapp.netlify.app` for the latest branch snapshot. The preview is connected to production Supabase; do not dismiss the prompt or save account details during preview inspection unless the owner explicitly intends those production profile/auth-metadata writes.
-- No merge or production deployment without explicit approval.
+1. **PR #34 is merged.** Main is `bc38735949e330f0458e39c735b1fdb51e78bf99`. Do not continue work on the merged feature branch or reopen the store-upgrade implementation absent a reproducible defect.
+2. **Verify the PR #34 production deployment.** Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` was BUILDING for the exact merge SHA at the last check. Confirm READY and exact source SHA, then perform safe post-deployment smoke checks. No production Supabase migration or data backfill is expected for PR #34.
+3. **Preserve PR #33 clean public URLs**, legacy UUID/slug/token compatibility, secure lazy slug allocation and crawler metadata. Reopen only on new evidence.
+4. **Preserve PR #32 marketplace-to-WhatsApp ordering**, PR #31 scanner/flashlight, PR #29 vendor-listing RLS, and the earlier onboarding, CSV, privacy and catalogue egress/freshness decisions.
+5. **After deployment verification**, choose the next workstream from measured user/business impact. Do not infer a new priority from stale historical notes below.
+6. Earlier security follow-ups remain separate. Supabase leaked-password protection remains a Free-tier limitation; GraphQL visibility warnings require object-by-object review.
 
 ## 1. Product, workflow and non-negotiable engineering rules
 
