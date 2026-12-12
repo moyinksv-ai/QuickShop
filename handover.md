@@ -1,8 +1,8 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-12  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Latest main:** `bc38735949e330f0458e39c735b1fdb51e78bf99` (PR #34 squash merge).  
-**PR #34:** `bc38735949e330f0458e39c735b1fdb51e78bf99` merged existing-vendor QuickShop Store Upgrade. Owner confirmed authenticated preview behaviour worked as expected. Exact PR-head CI passed: Regression guards #1649 (260/260), Boot/navigation #213, and isolated public-store migration validation #151. No migration or production data backfill. Production Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` is BUILDING for this exact merge SHA as of 2026-12-12 03:11 UTC; verify READY/source SHA and run post-deployment smoke before treating it as live.  
+**Latest main:** `84db60794106d442451ee5e0aaaa1b887472c8b7` (PR #34 squash merge plus post-merge handover/regression documentation commits).  
+**PR #34:** `bc38735949e330f0458e39c735b1fdb51e78bf99` merged existing-vendor QuickShop Store Upgrade. Owner confirmed authenticated preview behaviour worked as expected. Exact PR-head CI passed: Regression guards #1649 (260/260), Boot/navigation #213, and isolated public-store migration validation #151. No migration or production data backfill. Production Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` is now **READY** and its recorded GitHub source SHA exactly matches the merge commit; production aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. A post-deployment HTTP/functional smoke check remains outstanding.  
 **PR #33:** `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1` merged clean public store URLs, permanent public slugs, legacy-link compatibility and crawler metadata. Production Supabase migration `20261211161000_clean_public_store_identity.sql` is applied; final production Vercel deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` is READY for docs-only main SHA `579a39180f02392319a5d39ca8d874efe3c0a09a`.  
 **PR #32:** `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5` merged the premium marketplace-to-WhatsApp ordering experience; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` was confirmed READY for the merge SHA.  
 **PR #31:** `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e` merged barcode decoding handoff, duplicate protection and flashlight; owner confirmed physical Android testing passed.  
@@ -19,7 +19,7 @@
 - Dismissal remains a presentation preference in Auth user metadata, not authorization. The login lookup is gated by immutable Auth created_at and dismissal state, runs once per user per page lifetime, and does not block app startup or catalogue/storefront sync.
 - Phone handling preserves saved values when blank, validates international format without guessing a country code, rejects Nigerian local-prefix and trunk-zero formats, and continues to resolve customer WhatsApp destinations through the existing `get_vendor_phone` path.
 - No schema migration, direct `public_slug` write, vendor backfill, production data mutation, production configuration change, or catalogue/egress/service-worker change was part of PR #34.
-- Vercel production deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` was observed BUILDING for merge SHA `bc38735949e330f0458e39c735b1fdb51e78bf99` at 2026-12-12 03:11 UTC. Deployment readiness and post-deploy production smoke remain outstanding; do not claim production is live until verified.
+- Vercel production deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` subsequently reached **READY** for the exact merge SHA `bc38735949e330f0458e39c735b1fdb51e78bf99`; production aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. A post-deployment HTTP/functional smoke check remains outstanding.
 - The historical PR #34 in-progress and end-of-session sections later in this file describe earlier states and are superseded by this completed-release entry.
 
 ## 2026-12-11 — PR #33 clean public store URLs and social previews (merged and production-released)
