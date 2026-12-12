@@ -435,7 +435,10 @@
       return;
     }
     if (window.QSBootRecovery && typeof window.QSBootRecovery.show === 'function') {
-      window.QSBootRecovery.show(recoveryMessage);
+      window.QSBootRecovery.show(
+        recoveryMessage,
+        isCatalog ? 'Storefront could not finish loading' : undefined
+      );
     } else {
       // The recovery helper is itself a static dependency. If it failed too,
       // build a minimal recovery surface here rather than leaving a hidden page.
@@ -476,9 +479,15 @@
       : src;
     if (ordered) s.async = false;
     if (window.QSBootRecovery && typeof window.QSBootRecovery.watchScript === 'function') {
+      var scriptTimeoutMs = isCatalog ? 30000 : 15000;
       window.QSBootRecovery.watchScript(s, function (reason) {
         showScriptRecovery(src, reason);
-      }, 15000);
+      }, scriptTimeoutMs, function () {
+        if (isCatalog && window.QSBootRecovery &&
+            typeof window.QSBootRecovery.hide === 'function') {
+          window.QSBootRecovery.hide();
+        }
+      });
     } else {
       s.onerror = function () { showScriptRecovery(src, 'network error'); };
     }
@@ -524,5 +533,11 @@
 
   // Mark the static loader as complete only after its guarded setup succeeds.
   window.__QS_INIT_READY = true;
+  // If the storefront loader arrived after the static watchdog, remove its
+  // temporary warning now that the catalogue bundle has been handed off.
+  if (isCatalog && window.QSBootRecovery &&
+      typeof window.QSBootRecovery.hide === 'function') {
+    window.QSBootRecovery.hide();
+  }
 
 })();
