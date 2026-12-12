@@ -1,7 +1,8 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-12  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Latest main:** `84db60794106d442451ee5e0aaaa1b887472c8b7` (PR #34 squash merge plus post-merge handover/regression documentation commits).  
+**Latest main:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` (PR #35 squash merge).  
+**PR #35:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` merged separator-free public store URLs. Production migration `20261212051255` (`separator_free_public_store_slugs`) is applied; the exact disposable test-account allocation `moyinks-vybez` was cleared while legacy `profiles.slug` remained unchanged. Owner confirmed the generated URL is `/moyinksvybez`. Production Vercel deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` is READY for the exact merge SHA.  
 **PR #34:** `bc38735949e330f0458e39c735b1fdb51e78bf99` merged existing-vendor QuickShop Store Upgrade. Owner confirmed authenticated preview behaviour worked as expected. Exact PR-head CI passed: Regression guards #1649 (260/260), Boot/navigation #213, and isolated public-store migration validation #151. No migration or production data backfill. Production Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` is now **READY** and its recorded GitHub source SHA exactly matches the merge commit; production aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. A post-deployment HTTP/functional smoke check remains outstanding.  
 **PR #33:** `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1` merged clean public store URLs, permanent public slugs, legacy-link compatibility and crawler metadata. Production Supabase migration `20261211161000_clean_public_store_identity.sql` is applied; final production Vercel deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` is READY for docs-only main SHA `579a39180f02392319a5d39ca8d874efe3c0a09a`.  
 **PR #32:** `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5` merged the premium marketplace-to-WhatsApp ordering experience; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` was confirmed READY for the merge SHA.  
@@ -9,6 +10,17 @@
 **Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
+
+## 2026-12-12 — PR #36 storefront startup isolation (draft; preview-ready, not released)
+
+- Active branch: `fix/public-store-startup-isolation-2026-12-12`; PR #36 targets `main`. Latest exact head: `51f54789e2edb3076110da94d7d276ba948ed97b`, based directly on main `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` (0 commits behind).
+- Root cause: the first inline script classified legacy `?store=`/`?token=` routes but not clean `/<public_slug>` paths. The API already injected `qs-cat-early`, but the inline script ignored it and still applied `mode-app` + `qs-startup-pending` when `qs_session_active=true`. CSS then allowed the vendor shell to appear, and the vendor-only boot-recovery watchdog could show its reconnect panel on a public storefront.
+- Fix on PR #36: identify lowercase alphanumeric one-segment store paths before first paint; let storefront CSS override any later vendor-mode toggle; skip the vendor recovery watchdog when `qs-cat-early` is present. Storefront-specific script/data-service errors remain visible. CSP hash updated with the inline script.
+- Added real-index JSDOM tests for clean URLs with saved vendor session, signed-out state, and stale auth intent; mutation guard; CSS late-toggle assertion; and a behavioural watchdog test that also confirms normal vendor recovery remains available.
+- Exact-head CI passed: Regression guards #1668 (266/266), undefined-identifier check, Boot/navigation #217, and isolated public-store migration validation #170. Push regression #1667 and push migration validation #169 also passed.
+- Exact-head Vercel preview deployment `dpl_EUYBSS6nFsoLFCEhVst7mkqsDrpL` is READY: `https://quickshopper-kjeuao8nd-moyinks-projects-5a3815db.vercel.app/`. Append `moyinksvybez` to test the public store route.
+- No changes to `catalog.js`, `search.html`, `sw.js`, `indexeddb_sync.js`, Supabase schema/data or egress policy. Existing catalogue cache, lightweight freshness probes, vendor-scoped storefront Realtime and marketplace snapshot/freshness logic are preserved.
+- Owner Android/PWA smoke test remains outstanding. PR #36 is draft and unmerged; no production deployment or production mutation has been made. Do not mark this fix released until the owner tests direct link, refresh, PWA open, signed-out and signed-in device states and approves merge.
 
 ## 2026-12-12 — PR #34 merged: existing-vendor QuickShop Store Upgrade
 
