@@ -1,4 +1,4 @@
-# QuickShop Regression Check — current status (2026-12-11)
+# QuickShop Regression Check — current status (2026-12-12)
 
 ## Current release and working state
 
@@ -7,6 +7,16 @@
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
 - **Current workstream:** existing active-vendor QuickShop Store Upgrade on `feat/existing-vendor-store-upgrade-2026-12-11`, based on `579a39180f02392319a5d39ca8d874efe3c0a09a`. No migration, production data write, merge or production deployment is part of this branch.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
+
+## 2026-12-12 — PR #34 merged and owner-accepted; production verification pending
+
+- PR #34 `Add existing-vendor QuickShop Store Upgrade` was squash-merged to `main` as `bc38735949e330f0458e39c735b1fdb51e78bf99`; PR is closed/merged.
+- Owner confirmed authenticated preview behaviour worked as expected, including the existing-vendor invitation and Settings flow.
+- Exact PR head before merge: `8708a9b8b2dc3ffba45a48698412fb886b0f1760`. Regression guards run #1649 passed 260/260 tests and undefined-identifier lint; Boot/navigation run #213 passed; isolated PostgreSQL public-store migration validation run #151 passed.
+- Production deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` was BUILDING for the exact merge SHA at the last check. Post-deployment production smoke has not yet been performed. Mark release as merged and owner-preview-accepted, but not production-verified until deployment reaches READY and the served source SHA matches.
+- No production migration, schema change, data write/backfill, direct `public_slug` write, or production configuration change was performed for PR #34.
+- No change to catalogue freshness/egress, storefront eligibility, marketplace ordering, scanner, service worker or existing legacy-link resolution was included.
+- The detailed historical PR #34 in-progress, preview-blocked and draft checkpoints below are chronological records and are superseded by this current release status.
 
 ## 2026-12-10 — Barcode scanner decoding handoff and duplicate prevention (merged and owner-tested)
 
