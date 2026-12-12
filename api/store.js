@@ -74,7 +74,7 @@ function withCatalogBodyClass(html) {
   // the new path-aware loader instead of a cached pre-feature qs-init.js.
   return withClass.replace(
     /<script src=(["'])qs-init\.js\1><\/script>/i,
-    '<script src="qs-init.js?qs-clean=2.1.15"></script>'
+    '<script src="qs-init.js?qs-clean=2.1.17"></script>'
   );
 }
 
