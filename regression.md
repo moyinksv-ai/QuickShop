@@ -5,15 +5,15 @@
 - **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production Supabase migration applied; final production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY. No slug backfill; allocation remains lazy.
 - **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
-- **Current workstream:** existing active-vendor QuickShop Store Upgrade on `feat/existing-vendor-store-upgrade-2026-12-11`, based on `579a39180f02392319a5d39ca8d874efe3c0a09a`. No migration, production data write, merge or production deployment is part of this branch.
+- **Latest main:** `84db60794106d442451ee5e0aaaa1b887472c8b7` (PR #34 merge plus documentation updates). **No active PR #34 work remains**; it is merged and owner-preview-accepted. Production deployment is READY for exact merge SHA; post-deploy smoke remains outstanding.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
 
 ## 2026-12-12 — PR #34 merged and owner-accepted; production verification pending
 
 - PR #34 `Add existing-vendor QuickShop Store Upgrade` was squash-merged to `main` as `bc38735949e330f0458e39c735b1fdb51e78bf99`; PR is closed/merged.
 - Owner confirmed authenticated preview behaviour worked as expected, including the existing-vendor invitation and Settings flow.
-- Exact PR head before merge: `8708a9b8b2dc3ffba45a48698412fb886b0f1760`. Regression guards run #1649 passed 260/260 tests and undefined-identifier lint; Boot/navigation run #213 passed; isolated PostgreSQL public-store migration validation run #151 passed.
-- Production deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` was BUILDING for the exact merge SHA at the last check. Post-deployment production smoke has not yet been performed. Mark release as merged and owner-preview-accepted, but not production-verified until deployment reaches READY and the served source SHA matches.
+- Exact PR head before merge: `8708a9b8b2dc3ffba45a48698412fb886b0f1760`. Regression guards run #1649 passed 260/260 tests and undefined-identifier lint; Boot/navigation run #213 passed; isolated PostgreSQL public-store migration validation run #151 passed. Post-merge push workflows Regression guards #1650 and public-store migration validation #152 also passed on the merge SHA.
+- Production deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` subsequently reached READY and its recorded GitHub source SHA matches the exact merge SHA. Production aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. Post-deployment HTTP/functional smoke has not yet been performed; mark the deployment READY but do not claim runtime behaviour has been smoke-tested.
 - No production migration, schema change, data write/backfill, direct `public_slug` write, or production configuration change was performed for PR #34.
 - No change to catalogue freshness/egress, storefront eligibility, marketplace ordering, scanner, service worker or existing legacy-link resolution was included.
 - The detailed historical PR #34 in-progress, preview-blocked and draft checkpoints below are chronological records and are superseded by this current release status.
