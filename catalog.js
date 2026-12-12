@@ -3367,7 +3367,7 @@
     var _phoneFetchPromise = (SELLER_PHONE || !storeId) ? null
       : client.rpc('get_vendor_phone', { store_id: storeId });
     if (_phoneFetchPromise && typeof _phoneFetchPromise.then === 'function') {
-      _phoneFetchPromise.then(function (_phoneRes) {
+      Promise.resolve(_phoneFetchPromise).then(function (_phoneRes) {
         var _rpcPhone = (_phoneRes && _phoneRes.data)
           ? String(_phoneRes.data).replace(/\D/g, '').slice(0, 15) : '';
         if (/^\d{7,15}$/.test(_rpcPhone)) SELLER_PHONE = _rpcPhone;
