@@ -187,7 +187,12 @@ test('vendor startup watchdog never covers a public storefront, even with stale 
     };
     const body = {
       classList,
-      appendChild(node) { recoveryPanels += 1; recoveryPanel = node; }
+      children: [],
+      appendChild(node) {
+        recoveryPanels += 1;
+        recoveryPanel = node;
+        this.children.push(node);
+      }
     };
     const document = {
       body,
