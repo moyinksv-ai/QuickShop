@@ -1,6 +1,30 @@
 -- Enforce separator-free public store identities.
 -- Existing legacy profiles.slug aliases and the public-store resolver remain untouched.
 
+-- The sole pre-existing clean slug is the owner's explicitly disposable test
+-- account. Clear it through the same one-use guard marker used by the allocator.
+-- The predicate makes this a no-op if the row/value has already changed.
+DO $reset_test_slug$
+BEGIN
+  PERFORM pg_catalog.set_config(
+    'request.jwt.claim.sub',
+    'ab1d8119-bdc3-4948-9339-bcf706331fa1',
+    true
+  );
+  PERFORM pg_catalog.set_config(
+    'qs.public_slug_write',
+    'ab1d8119-bdc3-4948-9339-bcf706331fa1',
+    true
+  );
+  UPDATE public.profiles
+  SET public_slug = NULL
+  WHERE id = 'ab1d8119-bdc3-4948-9339-bcf706331fa1'
+    AND public_slug = 'moyinks-vybez';
+  PERFORM pg_catalog.set_config('qs.public_slug_write', '', true);
+  PERFORM pg_catalog.set_config('request.jwt.claim.sub', '', true);
+END
+$reset_test_slug$;
+
 ALTER TABLE public.profiles
   DROP CONSTRAINT IF EXISTS profiles_public_slug_format;
 
@@ -63,7 +87,7 @@ BEGIN
     v_base := pg_catalog.lower(
       pg_catalog.regexp_replace(v_name, '[^a-zA-Z0-9]+', '', 'g')
     );
-    v_base := pg_catalog.regexp_replace(v_base, '[0-9]{7,15}', '', 'g');
+    v_base := pg_catalog.regexp_replace(v_base, '[0-9]{7,}', '', 'g');
   END IF;
 
   v_base := pg_catalog.left(v_base, 40);
