@@ -1102,7 +1102,7 @@ test('PWA install failure leaves the old app-shell cache untouched and does not 
       clients: { claim: async () => {} }
     };
     const caches = {
-      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.15'); return cache; },
+      open: async (name) => { cacheOpened = true; assert.equal(name, 'qs-v2.1.16'); return cache; },
       keys: async () => ['qs-v2.1.15', 'qs-images-v4.0', 'qs-market-v2.1'],
       delete: async () => true
     };
