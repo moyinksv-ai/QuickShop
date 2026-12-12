@@ -173,16 +173,20 @@ test('vendor startup watchdog never covers a public storefront, even with stale 
   function runWatchdogs(classNames) {
     const timers = [];
     let recoveryPanels = 0;
+    let recoveryPanel = null;
     const names = new Set(classNames);
     const classList = {
       contains(name) { return names.has(name); },
       add(name) { names.add(name); },
       remove(name) { names.delete(name); }
     };
-    const body = { classList, appendChild() { recoveryPanels += 1; } };
+    const body = {
+      classList,
+      appendChild(node) { recoveryPanels += 1; recoveryPanel = node; }
+    };
     const document = {
       body,
-      getElementById() { return null; },
+      getElementById(id) { return id === 'qs-boot-recovery' ? recoveryPanel : null; },
       createElement() {
         return {
           style: {},
