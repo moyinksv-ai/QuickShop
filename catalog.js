@@ -3360,12 +3360,19 @@
         .maybeSingle();
     }
 
-    // Phone RPC — fires concurrently, non-blocking, non-fatal.
-    // Always attempt when the phone is missing, regardless of which
-    // store-resolution path is used below — the qs_get_store fast path
-    // does not return a phone number, so it must not skip this fetch.
+    // Phone lookup is optional storefront enhancement, never a render dependency.
+    // Start it in parallel, then let it populate the WhatsApp destination whenever
+    // it completes. An authenticated session may need token refresh before this RPC;
+    // the product catalogue must not wait for that unrelated request.
     var _phoneFetchPromise = (SELLER_PHONE || !storeId) ? null
       : client.rpc('get_vendor_phone', { store_id: storeId });
+    if (_phoneFetchPromise && typeof _phoneFetchPromise.then === 'function') {
+      _phoneFetchPromise.then(function (_phoneRes) {
+        var _rpcPhone = (_phoneRes && _phoneRes.data)
+          ? String(_phoneRes.data).replace(/\\D/g, '').slice(0, 15) : '';
+        if (/^\\d{7,15}$/.test(_rpcPhone)) SELLER_PHONE = _rpcPhone;
+      }).catch(function () { /* non-fatal — checkout falls back gracefully */ });
+    }
 
     if (!_rpcDone) {
       var profileResult, productsResult;
@@ -3389,18 +3396,6 @@
 
       profile          = profileResult.data;
       _productsPayload = productsResult.data || [];
-    }
-
-    // Resolve phone from RPC — runs on BOTH the fast path (qs_get_store)
-    // and the fallback path. The RPC promise was already in-flight, so
-    // this await is near-instant on the fallback path.
-    if (!SELLER_PHONE && _phoneFetchPromise) {
-      try {
-        var _phoneRes = await _phoneFetchPromise;
-        var _rpcPhone = (_phoneRes && _phoneRes.data)
-          ? String(_phoneRes.data).replace(/\D/g, '').slice(0, 15) : '';
-        if (/^\d{7,15}$/.test(_rpcPhone)) SELLER_PHONE = _rpcPhone;
-      } catch (_) { /* non-fatal — checkout falls back gracefully */ }
     }
 
     // ── From here: profile and _productsPayload are set by both paths ───────
