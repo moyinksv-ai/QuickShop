@@ -5,8 +5,20 @@
 - **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production Supabase migration applied; final production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY. No slug backfill; allocation remains lazy.
 - **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
-- **Latest main:** `84db60794106d442451ee5e0aaaa1b887472c8b7` (PR #34 merge plus documentation updates). **No active PR #34 work remains**; it is merged and owner-preview-accepted. Production deployment is READY for exact merge SHA; post-deploy smoke remains outstanding.
+- **PR #35 separator-free public store URLs:** merged as `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`; production migration `20261212051255` applied; owner confirmed `/moyinksvybez` generation; production deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` READY.  
+- **Latest main:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` (PR #35 merge). **No active PR #34 work remains**; it is merged and owner-preview-accepted. Production deployment is READY for exact merge SHA; post-deploy smoke remains outstanding.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
+
+## 2026-12-12 — PR #36 clean-storefront startup isolation (draft; CI green, owner QA pending)
+
+- PR #36 is open as a draft from `fix/public-store-startup-isolation-2026-12-12`, exact head `51f54789e2edb3076110da94d7d276ba948ed97b`, based on current main `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`.
+- Confirmed source root cause: clean `/<public_slug>` pages were already server-marked `qs-cat-early`, but the early inline classifier ignored both that marker and the clean pathname. A saved `qs_session_active=true` marker then enabled `mode-app` and `qs-startup-pending`; the later vendor-mode CSS could expose the vendor skeleton. The vendor recovery watchdog did not exclude catalog mode and could show the reconnect panel while the public storefront was still loading.
+- Fix: classify clean one-segment lowercase alphanumeric store paths before first paint, give `qs-cat-early` CSS final precedence over vendor mode, and prevent the vendor-only watchdog from displaying on storefront routes. Real storefront-specific load errors are not suppressed.
+- Behavioural coverage: clean direct path with signed-in vendor storage, signed-out storage, stale auth intent, late vendor-mode CSS toggle, and watchdog route exclusion while preserving genuine vendor recovery. CSP inline-script hash is verified by the suite.
+- Exact-head checks: Regression guards #1668 passed **266/266** plus undefined-identifier check; Boot/navigation #217 passed; isolated PostgreSQL migration validation #170 passed. Push workflows #1667 and #169 passed too.
+- Exact-head Vercel preview `dpl_EUYBSS6nFsoLFCEhVst7mkqsDrpL` READY at `https://quickshopper-kjeuao8nd-moyinks-projects-5a3815db.vercel.app/`; append `moyinksvybez` for the test store.
+- Egress work is untouched: no modifications to `catalog.js`, `search.html`, `sw.js` or `indexeddb_sync.js`. Existing storefront local snapshot + metadata reconciliation and marketplace snapshot/freshness logic remain in place. No new billed-egress measurement was made.
+- Physical Android/PWA acceptance is still required. PR #36 remains draft/unmerged; no production deployment or database action has occurred.
 
 ## 2026-12-12 — PR #34 merged and owner-accepted; production verification pending
 
