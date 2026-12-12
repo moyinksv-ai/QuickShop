@@ -1433,3 +1433,13 @@ Before release, verify these invariants on the exact PR head:
 - Remaining acceptance is authenticated visual/interaction QA on a fresh Vercel preview built from exact latest PR head. Do not use the older READY Vercel deployment or disconnected Netlify frontend preview as evidence of authenticated Supabase behavior. Verify current Vercel deployment quota tomorrow before attempting one fresh preview.
 - After preview is available, test eligible existing-vendor login invitation, Review opening Settings, attention marker clearing on Settings open, Not now persistence and badge reset, persistent Settings store-link entry, new-vendor exclusion, and absence of automatic slug/profile/phone writes. Preserve existing vendor/customer links and catalogue freshness/egress behavior.
 - PR #34 remains draft; no merge, production deployment, migration application, or production data/config change is authorized by this checkpoint.
+
+
+## 2026-12-12 — Separator-free clean public store URL invariant
+
+- Generated `public_slug` contains lowercase ASCII letters and digits only. Word boundaries, spaces, punctuation and hyphens are removed, not converted to hyphens.
+- Duplicate names use directly appended numeric suffixes (`name`, `name2`, `name3`); allocation remains atomic and collision-safe.
+- Reserved routes are checked after normalization (including `forgotpassword`); reserved names append `shop` without a separator.
+- DB constraint, allocator, Vercel rewrite, browser route parser, social metadata validator and vendor UI validator must agree.
+- Existing legacy `profiles.slug` UUID/slug/token links remain unchanged. No public-slug backfill. Clear only the owner's explicitly disposable test allocation after code/migration release approval.
+- SQL validation covers concatenation, phone-digit removal, reserved names, immutability and numeric collision suffixes; route/API tests reject hyphenated clean paths.

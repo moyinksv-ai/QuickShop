@@ -6,8 +6,10 @@ const route = require('../public-store-route.js');
 
 test('clean public store paths accept only one lowercase slug segment', () => {
   assert.equal(route.parsePath('/shopwithsuccie'), 'shopwithsuccie');
-  assert.equal(route.parsePath('/shop-with-succie/'), 'shop-with-succie');
-  assert.equal(route.parsePath('/shop-2026'), 'shop-2026');
+  assert.equal(route.parsePath('/shopsuccie/'), 'shopsuccie');
+  assert.equal(route.parsePath('/shop2026'), 'shop2026');
+  assert.equal(route.parsePath('/shop-with-succie'), null);
+  assert.equal(route.parsePath('/shop-2026'), null);
 });
 
 test('reserved application routes are never interpreted as public stores', () => {
@@ -34,7 +36,8 @@ test('UUIDs, files, encoded separators and multi-segment routes remain outside c
 
 test('reserved check is exact and does not block ordinary vendor names', () => {
   assert.equal(route.isReserved('market'), true);
-  assert.equal(route.isReserved('market-hub'), false);
+  assert.equal(route.isReserved('marketshop'), false);
+  assert.equal(route.isReserved('forgotpassword'), true);
 });
 
  

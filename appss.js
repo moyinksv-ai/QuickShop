@@ -7699,7 +7699,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           if (storeUpgradeFlow) {
             const { data: publicSlug, error: slugError } = await sb.rpc('qs_get_or_create_public_slug');
             if (slugError) throw slugError;
-            if (typeof publicSlug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(publicSlug)) {
+            if (typeof publicSlug !== 'string' || !/^[a-z0-9]+$/.test(publicSlug)) {
               throw new Error('QuickShop could not create your store link. Please try again.');
             }
             slugCreated = true;
