@@ -179,6 +179,8 @@ test('vendor startup watchdog never covers a public storefront, even with stale 
     const timers = [];
     let recoveryPanels = 0;
     let recoveryPanel = null;
+    let recoveryHeading = null;
+    let recoveryDetail = null;
     const names = new Set(classNames);
     const classList = {
       contains(name) { return names.has(name); },
@@ -197,18 +199,22 @@ test('vendor startup watchdog never covers a public storefront, even with stale 
     const document = {
       body,
       getElementById(id) {
-        function find(node) {
-          if (node && node.id === id) return node;
-          for (const child of (node && node.children) || []) {
-            const found = find(child);
-            if (found) return found;
-          }
-          return null;
-        }
-        return find(body);
+        if (id === 'qs-boot-recovery') return recoveryPanel;
+        if (id === 'qs-boot-recovery-title') return recoveryHeading;
+        if (id === 'qs-boot-recovery-message') return recoveryDetail;
+        return null;
       },
-      createElement() {
-        return { style: {}, children: [], setAttribute() {}, addEventListener() {}, appendChild(child) { this.children.push(child); }, textContent: '' };
+      createElement(tag) {
+        const node = {
+          style: {}, children: [],
+          setAttribute() {}, addEventListener() {},
+          appendChild(child) { this.children.push(child); },
+          textContent: ''
+        };
+        if (tag === 'section') recoveryPanel = node;
+        if (tag === 'h1') recoveryHeading = node;
+        if (tag === 'p') recoveryDetail = node;
+        return node;
       }
     };
     const window = {
@@ -224,7 +230,7 @@ test('vendor startup watchdog never covers a public storefront, even with stale 
       Promise
     });
     timers.forEach(timer => timer.callback());
-    return { panels: recoveryPanels, title: document.getElementById('qs-boot-recovery-title')?.textContent };
+    return { panels: recoveryPanels, title: recoveryHeading && recoveryHeading.textContent };
   }
 
   assert.equal(
