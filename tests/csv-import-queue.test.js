@@ -331,7 +331,7 @@ test('CSV import handler uses prepared stable IDs and one atomic queue batch bef
 
 test('CSV queue and importer assets are delivered together by a new app-shell cache without purging image or marketplace caches', () => {
   const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.16'/);
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.17'/);
   assert.match(swSource, /var IMAGE_CACHE\s*=\s*'qs-images-v4\.0'/);
   assert.match(swSource, /var MARKET_CACHE\s*=\s*'qs-market-v2\.1'/);
   const dynamicStart = swSource.indexOf('var UPDATE_DYNAMIC_ASSETS = [');
