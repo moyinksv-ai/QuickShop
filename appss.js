@@ -911,6 +911,179 @@ function handleTouchEnd() {
     } catch (e) { errlog('getUserProfile', e); return null; }
   }
 
+  // Existing-vendor cohort is anchored to Supabase Auth's immutable account
+  // creation timestamp. profiles.created_at is not suitable: older clients
+  // historically rewrote it during account edits.
+  const QS_STORE_UPGRADE_CUTOFF = Date.parse('2026-12-11T16:33:33Z');
+
+  function isExistingActiveVendorForStoreUpgrade(user, profile, now) {
+    if (!user || !profile) return false;
+    const createdAt = Date.parse(user.created_at || '');
+    if (!Number.isFinite(createdAt) || createdAt >= QS_STORE_UPGRADE_CUTOFF) return false;
+    if (profile.is_active !== true) return false;
+    if (profile.is_founder !== true && profile.subscription_expires) {
+      const expiresAt = Date.parse(profile.subscription_expires);
+      if (!Number.isFinite(expiresAt) || expiresAt < (now || Date.now())) return false;
+    }
+    return true;
+  }
+
+  function shouldShowExistingVendorStoreUpgrade(user, profile, now) {
+    return isExistingActiveVendorForStoreUpgrade(user, profile, now) &&
+      !profile.public_slug &&
+      !(user.user_metadata && user.user_metadata.qs_store_upgrade_dismissed_at);
+  }
+
+  function shouldCheckExistingVendorStoreUpgradeProfile(user) {
+    if (!user) return false;
+    const createdAt = Date.parse(user.created_at || '');
+    return Number.isFinite(createdAt) &&
+      createdAt < QS_STORE_UPGRADE_CUTOFF &&
+      !(user.user_metadata && user.user_metadata.qs_store_upgrade_dismissed_at);
+  }
+
+  // One profile lookup per authenticated user per page lifetime. This is a
+  // scoped profile read only; it does not trigger a catalogue/storefront pull.
+  let _storeUpgradeNoticeCheckedUserId = null;
+
+  function setStoreUpgradeSettingsAttention(visible) {
+    const nav = $('navSettings');
+    if (!nav) return;
+    const label = nav.querySelector('div');
+    if (!label) return;
+
+    let badge = label.querySelector('.qs-store-upgrade-nav-badge');
+    if (visible) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'qs-store-upgrade-nav-badge';
+        badge.textContent = '!';
+        badge.setAttribute('aria-label', 'Store link needs your attention');
+        badge.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:5px;border-radius:50%;background:#d97706;color:#fff;font-size:10px;font-weight:900;line-height:1;vertical-align:middle;';
+        label.appendChild(badge);
+      }
+      nav.setAttribute('aria-label', 'Settings — store link needs your attention');
+    } else {
+      if (badge) badge.remove();
+      nav.setAttribute('aria-label', 'Settings');
+    }
+
+    if (!nav.__qsStoreUpgradeAttentionBound) {
+      nav.addEventListener('click', function () {
+        setStoreUpgradeSettingsAttention(false);
+        const notice = document.getElementById('qs-store-upgrade-login-notice');
+        if (notice) notice.remove();
+      });
+      nav.__qsStoreUpgradeAttentionBound = true;
+    }
+  }
+
+  function showExistingVendorStoreUpgradeLoginNotice(user, profile) {
+    if (!shouldShowExistingVendorStoreUpgrade(user, profile, Date.now())) return;
+
+    const settingsPanel = $('settingsPanel');
+    const settingsAlreadyOpen = settingsPanel && settingsPanel.classList.contains('active');
+    setStoreUpgradeSettingsAttention(!settingsAlreadyOpen);
+    if (settingsAlreadyOpen || document.getElementById('qs-store-upgrade-login-notice')) return;
+
+    const notice = document.createElement('aside');
+    notice.id = 'qs-store-upgrade-login-notice';
+    notice.setAttribute('role', 'region');
+    notice.setAttribute('aria-label', 'QuickShop store link upgrade');
+    notice.setAttribute('aria-live', 'polite');
+    notice.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;right:12px;z-index:1200;width:auto;max-width:520px;margin:0 auto;padding:16px;border:1px solid var(--border-glass);border-radius:18px;background:var(--card-glass, var(--bg-glass));box-shadow:0 12px 36px rgba(0,0,0,.22);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);';
+
+    const brand = document.createElement('div');
+    brand.textContent = 'QUICKSHOP STORE LINK';
+    brand.style.cssText = 'font-size:10px;font-weight:850;letter-spacing:.9px;color:var(--brand-text);margin-bottom:6px;';
+    const title = document.createElement('div');
+    title.textContent = 'Give your store a cleaner link.';
+    title.style.cssText = 'font-size:17px;line-height:1.3;font-weight:850;color:var(--text-primary);margin-bottom:6px;';
+    const copy = document.createElement('div');
+    copy.textContent = 'Your store can now have a memorable link based on your business name. Review your business name and WhatsApp contact to get started. No extra payment is needed, and your existing customer links will keep working.';
+    copy.style.cssText = 'font-size:12.5px;line-height:1.55;color:var(--text-secondary);margin-bottom:12px;';
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+    const review = document.createElement('button');
+    review.type = 'button';
+    review.className = 'qs-save-btn';
+    review.textContent = 'Review store details';
+    review.addEventListener('click', function () {
+      notice.remove();
+      const nav = $('navSettings');
+      if (nav) nav.click();
+    });
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'qs-ghost-btn';
+    dismiss.textContent = 'Not now';
+    dismiss.addEventListener('click', async function () {
+      const sb = getClient();
+      const activeUser = getUser() || currentUser || user;
+      if (!sb || !activeUser) {
+        toast('Please reconnect and try again.', 'error');
+        return;
+      }
+      dismiss.disabled = true;
+      try {
+        const metadata = Object.assign({}, activeUser.user_metadata || {}, {
+          qs_store_upgrade_dismissed_at: new Date().toISOString()
+        });
+        const result = await sb.auth.updateUser({ data: metadata });
+        if (result.error) throw result.error;
+        if (!result.data || !result.data.user) throw new Error('QuickShop could not confirm your choice was saved.');
+        currentUser = result.data.user;
+        setSupabaseUser(currentUser);
+        try {
+          localStorage.setItem('qs_user_cache', JSON.stringify({
+            id: currentUser.id,
+            email: currentUser.email || '',
+            user_metadata: currentUser.user_metadata || {}
+          }));
+        } catch (_) {}
+        setStoreUpgradeSettingsAttention(false);
+        notice.remove();
+        toast('No problem. You can find your store link option in Settings.');
+      } catch (error) {
+        errlog('store upgrade login notice dismissal', error);
+        toast('Could not save your choice. Please try again.', 'error');
+        dismiss.disabled = false;
+      }
+    });
+    actions.appendChild(review);
+    actions.appendChild(dismiss);
+    notice.appendChild(brand);
+    notice.appendChild(title);
+    notice.appendChild(copy);
+    notice.appendChild(actions);
+    document.body.appendChild(notice);
+  }
+
+  function normalizeQuickShopWhatsAppPhone(value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (!digits) return { digits: '', valid: false, reason: 'empty' };
+    if (digits.charAt(0) === '0' || digits.indexOf('2340') === 0) return { digits: digits, valid: false, reason: 'country-code' };
+    if (!/^[1-9]\d{6,14}$/.test(digits)) return { digits: digits, valid: false, reason: 'length' };
+    return { digits: digits, valid: true, reason: '' };
+  }
+
+  function resolveQuickShopPhoneSaveState(inputValue, initialValue, profileValue) {
+    const input = String(inputValue || '').trim();
+    const initial = String(initialValue || '').trim();
+    const candidate = input || initial;
+    const parsed = normalizeQuickShopWhatsAppPhone(candidate);
+    const candidateDigits = String(candidate || '').replace(/\D/g, '');
+    const initialDigits = String(initial || '').replace(/\D/g, '');
+    const profileDigits = String(profileValue || '').replace(/\D/g, '');
+    return {
+      digits: parsed.valid ? parsed.digits : '',
+      valid: parsed.valid,
+      reason: parsed.reason,
+      unchanged: !!initialDigits && candidateDigits === initialDigits,
+      shouldSave: parsed.valid && (!profileDigits || parsed.digits !== profileDigits)
+    };
+  }
+
   // Email confirmation is enabled: signUp deliberately has no authenticated
   // session, so profile writes must wait until a verified auth event. Recover
   // the signup metadata after verification (including on another device),
@@ -2096,6 +2269,20 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       userDisplayNameEl.textContent = displayName ? `Name: ${displayName}` : '';
     }
     loadLocalData(user.id);
+
+    // Show the existing-vendor invitation as soon as the authenticated app
+    // shell is available. The profile read is non-blocking and scoped; it does
+    // not wait for or initiate another catalogue/storefront fetch.
+    if (shouldCheckExistingVendorStoreUpgradeProfile(user) && _storeUpgradeNoticeCheckedUserId !== user.id) {
+      _storeUpgradeNoticeCheckedUserId = user.id;
+      getUserProfile(user.id).then(function (profile) {
+        if (!profile || !currentUser || currentUser.id !== user.id) return;
+        showExistingVendorStoreUpgradeLoginNotice(user, profile);
+      }).catch(function (error) {
+        errlog('store upgrade login notice profile lookup', error);
+      });
+    }
+
     const initialSyncResult = await syncCloudData(user, { force: true });
 
     // ── Durable referral attribution ─────────────────────────────────────
@@ -6664,10 +6851,87 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     const settingsPanel = $('settingsPanel');
     if (!settingsPanel) return;
     settingsPanel.style.background = '';
+    const settingsRenderToken = (settingsPanel.__qsSettingsRenderToken || 0) + 1;
+    settingsPanel.__qsSettingsRenderToken = settingsRenderToken;
+    let storeUpgradeFlow = false;
+    let loadedStoreProfile = null;
+    let initialPhoneValue = '';
+
+    function showStoreUpgradeLinkCard(url, hasPhone) {
+      const body = settingsPanel.querySelector('.qs-settings-body');
+      if (!body || !url) return;
+      const previous = settingsPanel.querySelector('#qs-store-upgrade-link-card');
+      if (previous) previous.remove();
+
+      const card = document.createElement('section');
+      card.id = 'qs-store-upgrade-link-card';
+      card.style.cssText = 'margin:14px 14px 18px;padding:16px;border:1px solid var(--border-glass);border-radius:16px;background:var(--settings-row-icon-bg);';
+      const heading = document.createElement('div');
+      heading.style.cssText = 'font-size:16px;font-weight:800;color:var(--text-primary);margin-bottom:6px;';
+      heading.textContent = 'Your QuickShop store link is ready';
+      const intro = document.createElement('div');
+      intro.style.cssText = 'font-size:13px;line-height:1.6;color:var(--text-secondary);margin-bottom:10px;';
+      intro.textContent = 'Your permanent store link is ready to copy or share with customers.';
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = url;
+      link.style.cssText = 'display:block;overflow-wrap:anywhere;color:var(--brand-text);font-size:13px;font-weight:700;margin-bottom:12px;';
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'qs-ghost-btn';
+      copy.textContent = 'Copy link';
+      copy.addEventListener('click', async function () {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+          } else {
+            const area = document.createElement('textarea');
+            area.value = url;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            const copied = document.execCommand('copy');
+            area.remove();
+            if (!copied) throw new Error('Clipboard unavailable');
+          }
+          toast('QuickShop link copied ✓');
+        } catch (_) {
+          toast('Copy is unavailable here. Long-press the link to copy it.', 'error');
+        }
+      });
+      const share = document.createElement('button');
+      share.type = 'button';
+      share.className = 'qs-ghost-btn';
+      share.textContent = 'Share on WhatsApp';
+      share.addEventListener('click', function () {
+        const message = 'Visit my QuickShop store: ' + url;
+        window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
+      });
+      card.appendChild(heading);
+      card.appendChild(intro);
+      card.appendChild(link);
+      actions.appendChild(copy);
+      actions.appendChild(share);
+      card.appendChild(actions);
+      if (!hasPhone) {
+        const warning = document.createElement('div');
+        warning.style.cssText = 'margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(245,158,11,.10);color:var(--text-secondary);font-size:12px;line-height:1.55;';
+        warning.textContent = 'Your store link works, but customers may not be able to message you from the store until you add a valid WhatsApp number in Edit Account.';
+        card.appendChild(warning);
+      }
+      body.insertBefore(card, body.firstChild);
+    }
 
     // Load avatar + tagline from DB (non-blocking)
     getUserProfile(user.id).then(function(profile) {
-      if (!profile) return;
+      if (settingsPanel.__qsSettingsRenderToken !== settingsRenderToken || !profile) return;
+      loadedStoreProfile = profile;
       if (profile.avatar_url && !state._avatarUrl) {
         // Validate https:// scheme before storing or injecting into DOM.
         // escapeHtml() alone does not block javascript: URIs as attribute values.
@@ -6688,9 +6952,111 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       // Pre-fill location
       const locationInput = settingsPanel.querySelector('#qs-location-input');
       if (locationInput && profile.location) locationInput.value = profile.location;
-      // Pre-fill phone number
+      // Prefer the database profile as the source of truth for editable details.
+      const businessInput = settingsPanel.querySelector('#qs-account-business');
+      if (businessInput && profile.business_name) businessInput.value = profile.business_name;
+      // Prefer the owner-only DB value. Older clients may have saved the
+      // number only on this device; reuse that value too, then backfill DB on
+      // save. Invalid legacy values remain visible so the vendor can correct them.
       const phoneInput = settingsPanel.querySelector('#qs-account-phone');
-      if (phoneInput && profile.phone_number) phoneInput.value = profile.phone_number;
+      initialPhoneValue = String(profile.phone_number || '').trim();
+      if (!initialPhoneValue) {
+        try { initialPhoneValue = String(localStorage.getItem('qs_seller_phone') || '').trim(); } catch (_) {}
+      }
+      if (phoneInput && initialPhoneValue) phoneInput.value = initialPhoneValue;
+      // Existing-vendor upgrade is limited to accounts created before the clean-URL release
+      // and vendors who currently satisfy the marketplace active/entitlement rule.
+      const upgradeRow = settingsPanel.querySelector('#qs-store-upgrade-row');
+      if (upgradeRow && isExistingActiveVendorForStoreUpgrade(user, profile, Date.now())) {
+        upgradeRow.hidden = false;
+        upgradeRow.style.display = 'flex';
+        const rowTitle = upgradeRow.querySelector('[data-upgrade-title]');
+        const rowSub = upgradeRow.querySelector('[data-upgrade-sub]');
+        if (rowTitle) rowTitle.textContent = profile.public_slug ? 'Your QuickShop Store Link' : 'Create Your New Store Link';
+        if (rowSub) rowSub.textContent = profile.public_slug
+          ? 'Copy your permanent store link'
+          : 'Use your business name to create a clean link';
+        upgradeRow.addEventListener('click', function () {
+          if (profile.public_slug) {
+            const url = window.location.origin + '/' + encodeURIComponent(profile.public_slug);
+            showStoreUpgradeLinkCard(url, normalizeQuickShopWhatsAppPhone(profile.phone_number).valid);
+            return;
+          }
+          storeUpgradeFlow = true;
+          const saveBtn = settingsPanel.querySelector('#qs-account-save');
+          if (saveBtn) saveBtn.textContent = 'Save & create my store link';
+          const drawer = settingsPanel.querySelector('#qs-drawer-account');
+          if (drawer && !drawer.classList.contains('open')) toggleDrawer('qs-drawer-account', 'qs-btn-edit-account');
+          if (drawer && drawer.scrollIntoView) drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+
+      if (upgradeRow && shouldShowExistingVendorStoreUpgrade(user, profile, Date.now()) &&
+          !settingsPanel.querySelector('#qs-store-upgrade-invitation')) {
+        const body = settingsPanel.querySelector('.qs-settings-body');
+        if (body) {
+          const invitation = document.createElement('section');
+          invitation.id = 'qs-store-upgrade-invitation';
+          invitation.style.cssText = 'margin:14px 14px 18px;padding:18px;border:1px solid var(--border-glass);border-radius:18px;background:linear-gradient(145deg,rgba(16,185,129,.12),var(--settings-row-icon-bg));';
+          const brand = document.createElement('div');
+          brand.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--brand-text);margin-bottom:8px;';
+          brand.textContent = 'QuickShop Store Link';
+          const title = document.createElement('div');
+          title.style.cssText = 'font-size:19px;line-height:1.25;font-weight:850;color:var(--text-primary);margin-bottom:8px;';
+          title.textContent = 'Give your store a cleaner link.';
+          const copy = document.createElement('div');
+          copy.style.cssText = 'font-size:13px;line-height:1.65;color:var(--text-secondary);margin-bottom:14px;';
+          copy.textContent = 'Create a memorable QuickShop link based on the business name customers know. Review your store name and WhatsApp contact first. This is included with your active QuickShop account — no extra payment is needed, and your existing customer links will keep working.';
+          const review = document.createElement('button');
+          review.type = 'button';
+          review.className = 'qs-save-btn';
+          review.textContent = 'Review my store details';
+          review.addEventListener('click', function () {
+            storeUpgradeFlow = true;
+            const saveBtn = settingsPanel.querySelector('#qs-account-save');
+            if (saveBtn) saveBtn.textContent = 'Save & create my store link';
+            const drawer = settingsPanel.querySelector('#qs-drawer-account');
+            if (drawer && !drawer.classList.contains('open')) toggleDrawer('qs-drawer-account', 'qs-btn-edit-account');
+            if (drawer && drawer.scrollIntoView) drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+          const dismiss = document.createElement('button');
+          dismiss.type = 'button';
+          dismiss.className = 'qs-ghost-btn';
+          dismiss.style.cssText = 'margin-top:9px;width:100%;';
+          dismiss.textContent = 'Not now';
+          dismiss.addEventListener('click', async function () {
+            const sb = getClient();
+            const activeUser = getUser() || user;
+            if (!sb || !activeUser) { toast('Please reconnect and try again.', 'error'); return; }
+            dismiss.disabled = true;
+            try {
+              const metadata = Object.assign({}, activeUser.user_metadata || {}, {
+                qs_store_upgrade_dismissed_at: new Date().toISOString()
+              });
+              const result = await sb.auth.updateUser({ data: metadata });
+              if (result.error) throw result.error;
+              if (!result.data || !result.data.user) throw new Error('QuickShop could not confirm your choice was saved.');
+              currentUser = result.data.user;
+              storeUpgradeFlow = false;
+              const saveBtn = settingsPanel.querySelector('#qs-account-save');
+              if (saveBtn) saveBtn.textContent = 'Save Changes';
+              invitation.remove();
+              toast('No problem. You can upgrade later from Settings.');
+            } catch (error) {
+              errlog('store upgrade dismissal', error);
+              toast('Could not save your choice. Please try again.', 'error');
+              dismiss.disabled = false;
+            }
+          });
+          invitation.appendChild(brand);
+          invitation.appendChild(title);
+          invitation.appendChild(copy);
+          invitation.appendChild(review);
+          invitation.appendChild(dismiss);
+          body.insertBefore(invitation, body.firstChild);
+        }
+      }
+
       // Pre-fill delivery radio
       if (typeof profile.delivery_available === 'boolean') {
         const radioId = profile.delivery_available ? '#qs-delivery-yes' : '#qs-delivery-no';
@@ -6777,16 +7143,24 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
                     </div>
                     <div>
                       <div class="qs-field-label">Business Name</div>
-                      <div class="qs-field-sub">Shown on your catalog header and share link</div>
+                      <div class="qs-field-sub">Use the name customers recognise. When you create your clean QuickShop link, this name forms the permanent URL. You can change the displayed name later, but the link itself will stay the same.</div>
                       <input id="qs-account-business" class="qs-input" type="text" maxlength="80"
                         placeholder="Your store or business name"
                         value="${escapeHtml(businessName)}" />
                     </div>
                     <div>
-                      <div class="qs-field-label">WhatsApp Number</div>
-                      <div class="qs-field-sub">Include country code, digits only — e.g. 2348012345678</div>
-                      <input id="qs-account-phone" class="qs-input" type="tel" maxlength="15"
-                        placeholder="e.g. 2348012345678" />
+                      <div class="qs-field-label">WhatsApp Contact Number</div>
+                      <div class="qs-field-sub">Use the full international number, including country code. Example: 2348012345678 or +234 801 234 5678.</div>
+                      <input id="qs-account-phone" class="qs-input" type="tel" inputmode="tel" maxlength="24"
+                        placeholder="+234 801 234 5678" />
+                      <div style="margin-top:9px;padding:12px;border-radius:12px;background:var(--settings-row-icon-bg);border:1px solid var(--border-glass);font-size:12px;line-height:1.65;color:var(--text-secondary);">
+                        <strong style="color:var(--text-primary);display:block;margin-bottom:4px;">Why this matters</strong>
+                        Customers use this number to contact you and place orders from your QuickShop store. If it is missing, incorrect, or not connected to an active WhatsApp account, customers may not be able to reach you and you could miss enquiries or orders.
+                        <div style="margin-top:7px;">QuickShop removes non-digit characters (including spaces, + signs and punctuation), but it does not add a missing country code or correct a wrong number. A local number such as 08012345678 is not the same as the international format 2348012345678. When adding +234, remove the local leading 0; do not enter 23408012345678.</div>
+                        <div style="margin-top:7px;">Leave the field blank or unchanged to keep your saved number. To change it, replace it with the correct international number.</div>
+                      </div>
+                      <button id="qs-test-whatsapp" type="button" class="qs-ghost-btn" style="margin-top:10px;width:100%;">Open WhatsApp to check this number</button>
+                      <div style="margin-top:6px;font-size:11px;line-height:1.5;color:var(--text-muted);">This opens WhatsApp only. QuickShop does not send a message or automatically verify that the number has an active WhatsApp account.</div>
                     </div>
                     <button id="qs-account-save" class="qs-save-btn">Save Changes</button>
                   </div>
@@ -6873,6 +7247,21 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
                   </div>
                 </div>
               </div>
+
+              <!-- Existing active vendors receive the clean-link upgrade here. -->
+              <button id="qs-store-upgrade-row" class="qs-action-btn" type="button" hidden style="display:none;">
+                <div class="qs-row-icon">🔗</div>
+                <div class="qs-action-label">
+                  <div data-upgrade-title>Create Your New Store Link</div>
+                  <div class="qs-action-sub" data-upgrade-sub>Create a clean link using your business name</div>
+                </div>
+                <div class="qs-row-chevron">
+                  <svg width="7" height="12" viewBox="0 0 7 12" fill="none">
+                    <path d="M1 1l5 5-5 5" stroke="currentColor" stroke-width="1.6"
+                          stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+              </button>
 
               <!-- Share Catalog row -->
               <button id="qs-action-share" class="qs-action-btn qs-action-share-btn" type="button"
@@ -7094,7 +7483,30 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     const editAccountBtn = settingsPanel.querySelector('#qs-btn-edit-account');
     if (editAccountBtn) {
       editAccountBtn.addEventListener('click', function () {
+        const drawer = settingsPanel.querySelector('#qs-drawer-account');
+        if (drawer && drawer.classList.contains('open') && storeUpgradeFlow) {
+          storeUpgradeFlow = false;
+          const saveBtn = settingsPanel.querySelector('#qs-account-save');
+          if (saveBtn) saveBtn.textContent = 'Save Changes';
+        }
         toggleDrawer('qs-drawer-account', 'qs-btn-edit-account');
+      });
+    }
+
+    // Let vendors check the destination in WhatsApp themselves. This opens a
+    // chat attempt only; it cannot prove that the number is registered/active.
+    const testWhatsAppBtn = settingsPanel.querySelector('#qs-test-whatsapp');
+    if (testWhatsAppBtn) {
+      testWhatsAppBtn.addEventListener('click', function () {
+        const input = settingsPanel.querySelector('#qs-account-phone');
+        const parsed = normalizeQuickShopWhatsAppPhone(input ? input.value : '');
+        if (!parsed.valid) {
+          toast(parsed.reason === 'country-code'
+            ? 'For Nigerian numbers, use 2348012345678 — not 08012345678 or 23408012345678.'
+            : 'Enter a valid international number with country code.', 'error');
+          return;
+        }
+        window.open('https://wa.me/' + parsed.digits, '_blank', 'noopener,noreferrer');
       });
     }
 
@@ -7222,8 +7634,14 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const phoneInput    = settingsPanel.querySelector('#qs-account-phone');
         const newName     = (nameInput     ? nameInput.value     : '').trim().slice(0, 80);
         const newBusiness = (businessInput ? businessInput.value : '').trim().slice(0, 80);
-        const rawPhone    = (phoneInput    ? phoneInput.value    : '').replace(/\D/g, '').slice(0, 15);
-        const newPhone    = /^\d{7,15}$/.test(rawPhone) ? rawPhone : '';
+        const phoneRaw    = phoneInput ? phoneInput.value.trim() : '';
+        const phoneState  = resolveQuickShopPhoneSaveState(
+          phoneRaw, initialPhoneValue, loadedStoreProfile && loadedStoreProfile.phone_number
+        );
+        const parsedPhone = { valid: phoneState.valid, reason: phoneState.reason };
+        const newPhone    = phoneState.digits;
+        const phoneUnchanged = phoneState.unchanged;
+        const shouldSavePhone = phoneState.shouldSave;
         const u  = getUser();
         const sb = getClient();
         if (!u || !sb) { toast('Not logged in', 'error'); return; }
@@ -7231,35 +7649,84 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           toast('Please enter at least a name or business name', 'error');
           return;
         }
+        if (storeUpgradeFlow && !newBusiness) {
+          toast('Enter the business name customers should recognise before creating your store link.', 'error');
+          if (businessInput) businessInput.focus();
+          return;
+        }
+        if (phoneRaw && !parsedPhone.valid && !phoneUnchanged) {
+          toast(parsedPhone.reason === 'country-code'
+            ? 'For Nigerian numbers, use 2348012345678 — not 08012345678 or 23408012345678.'
+            : 'Enter 7–15 digits with the international country code.', 'error');
+          if (phoneInput) phoneInput.focus();
+          return;
+        }
         accountSaveBtn.disabled = true;
-        accountSaveBtn.textContent = 'Saving…';
+        accountSaveBtn.textContent = storeUpgradeFlow ? 'Saving store details…' : 'Saving…';
+        let profileWriteSucceeded = false;
+        let phoneWriteSucceeded = !shouldSavePhone;
+        let slugCreated = false;
         try {
           const { data: authData, error: authErr } = await sb.auth.updateUser({
-            data: { full_name: newName || null, business_name: newBusiness || null }
+            data: Object.assign({}, u.user_metadata || {}, {
+              full_name: newName || null,
+              business_name: newBusiness || null
+            })
           });
           if (authErr) throw authErr;
-          await setUserProfile(u.id, {
+          if (authData && authData.user) currentUser = authData.user;
+          const profileSaved = await setUserProfile(u.id, {
             name: newName || '', businessName: newBusiness || '',
-            email: u.email || '', createdAt: Date.now(),
+            email: u.email || ''
           });
-          // Public store identity is permanent and independent of the
-          // editable business name. Keep the legacy slug as an alias too:
-          // existing customer links must not be released or reassigned.
-          // Phone: DB is authoritative on profile edit. Write directly, then
-          // sync localStorage so this device stays consistent without re-entry.
+          if (!profileSaved) throw new Error('Your account details could not be saved to your QuickShop profile.');
+          profileWriteSucceeded = true;
+          // A blank phone field never erases a saved number. A supplied number
+          // must be accepted by the DB before local storage is updated.
+          if (shouldSavePhone) {
+            const { data: phoneSaved, error: phoneError } = await sb.from('profiles')
+              .update({ phone_number: newPhone })
+              .eq('id', u.id)
+              .select('id')
+              .single();
+            if (phoneError) throw phoneError;
+            if (!phoneSaved) throw new Error('WhatsApp number was not saved. Please try again.');
+            phoneWriteSucceeded = true;
+          }
           if (newPhone) {
-            await sb.from('profiles').update({ phone_number: newPhone }).eq('id', u.id);
             try { localStorage.setItem('qs_seller_phone', newPhone); } catch (_) {}
           }
-          if (authData && authData.user) currentUser = authData.user;
+          if (storeUpgradeFlow) {
+            const { data: publicSlug, error: slugError } = await sb.rpc('qs_get_or_create_public_slug');
+            if (slugError) throw slugError;
+            if (typeof publicSlug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(publicSlug)) {
+              throw new Error('QuickShop could not create your store link. Please try again.');
+            }
+            slugCreated = true;
+            const storeUrl = window.location.origin + '/' + encodeURIComponent(publicSlug);
+            const existingPhoneStatus = normalizeQuickShopWhatsAppPhone(loadedStoreProfile && loadedStoreProfile.phone_number);
+            const hasPhone = !!newPhone || existingPhoneStatus.valid;
+            storeUpgradeFlow = false;
+            toast('Your QuickShop store link is ready ✓');
+            renderSettingsPanel();
+            showStoreUpgradeLinkCard(storeUrl, hasPhone);
+            return;
+          }
+
           toast('Account updated ✓', 'success');
           renderSettingsPanel();
         } catch (e) {
           errlog('account save', e);
-          toast('Failed to save: ' + (e.message || 'unknown error'), 'error');
+          let failureMessage = e.message || 'unknown error';
+          if (profileWriteSucceeded && newPhone && !phoneWriteSucceeded) {
+            failureMessage = 'Your business details were saved, but the WhatsApp number was not. Please retry the number.';
+          } else if (storeUpgradeFlow && profileWriteSucceeded && phoneWriteSucceeded && !slugCreated) {
+            failureMessage = 'Your details were saved, but QuickShop could not create the store link yet. Tap the button again to retry.';
+          }
+          toast('Failed to save: ' + failureMessage, 'error');
         } finally {
           accountSaveBtn.disabled = false;
-          accountSaveBtn.textContent = 'Save Changes';
+          accountSaveBtn.textContent = storeUpgradeFlow ? 'Retry store link creation' : 'Save Changes';
         }
       });
     }
