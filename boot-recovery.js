@@ -49,13 +49,13 @@
     // This watchdog is independent of DOMContentLoaded: a stalled static
     // qs-init.js request must not be able to block the only recovery surface.
     root.setTimeout(function () {
-      if (!root.__QS_INIT_READY && root.document.body.classList.contains('qs-startup-pending')) {
+      if (!root.__QS_INIT_READY && !root.document.body.classList.contains('qs-cat-early') && root.document.body.classList.contains('qs-startup-pending')) {
         api.show('QuickShop could not finish starting. Check your connection and retry. Your locally saved data is not cleared.');
       }
     }, 12000);
     // Catch an app script that loaded but failed before auth initialization.
     root.setTimeout(function () {
-      if (root.document.body.classList.contains('qs-startup-pending')) {
+      if (!root.document.body.classList.contains('qs-cat-early') && root.document.body.classList.contains('qs-startup-pending')) {
         api.show('QuickShop is taking longer than expected to start. Retry when your connection is stable. Your locally saved data is not cleared.');
       }
     }, 20000);
