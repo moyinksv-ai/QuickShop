@@ -266,7 +266,7 @@ test('navigation service worker uses bounded fallback and a versioned app-shell 
   assert.match(swSource, /importScripts\('boot-recovery\.js'\)/);
   assert.match(swSource, /fetchNavigationResponse\(request/);
   assert.match(swSource, /timeoutMs: 15000/);
-  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.15'/);
+  assert.match(swSource, /var CACHE_NAME\s*=\s*'qs-v2\.1\.16'/);
 });
 
 test('reduced-motion marketplace navigation bypasses the fade delay', () => {
