@@ -1673,3 +1673,12 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Outstanding release gate: authenticated vendor visual/interaction QA on a fresh Vercel preview built from the latest PR head. The currently READY Vercel preview is stale; Netlify preview is frontend/build-only and has no Supabase connection. A fresh Vercel preview was previously blocked by the team's daily deployment limit. Recheck availability tomorrow; do not infer that the quota has reset.
 - Next session: verify current branch/PR head and Vercel deployment allowance; request/build exactly one fresh preview for the latest PR head when available; conduct cautious authenticated vendor QA for login invitation, Review-to-Settings, attention marker clear, Not now persistence, existing store-link row, and no unintended slug/profile writes. Do not merge/deploy or change production until visual QA passes and the owner explicitly approves.
 - No production data, database migration, production config, or deployment was changed today.
+
+
+## 2026-12-12 — Separator-free public store URL correction (active PR)
+
+- Public URL rule: lowercase alphanumeric only; concatenate words without separators (for example, `Moyinks Vybez` → `moyinksvybez`; duplicates append digits directly, e.g. `moyinksvybez2`).
+- Root cause: the applied PR #33 migration converted separators to hyphens; DB constraint, browser route, Vercel rewrite, metadata API and vendor UI validation all accepted hyphenated slugs.
+- Production read-only snapshot: exactly one allocated `public_slug`, `moyinks-vybez`, on the owner's disposable test account; no other vendor currently has a clean slug. Owner explicitly authorized clearing this test allocation only.
+- Work branch: `fix/separator-free-public-store-slugs-2026-12-12`, based on main `8c89d0de9ee443e9a1156bb08207fc1bc8c7758a`. No production mutation, migration application, merge or deployment has been performed.
+- Preserve legacy `profiles.slug`, UUID/token links, WhatsApp ordering and unrelated vendor data. No slug backfill. The new migration conditionally clears only profile id `ab1d8119-bdc3-4948-9339-bcf706331fa1` when its current value still equals `moyinks-vybez`, before enforcing the new constraint. Apply it only after explicit release approval; no other row can match that predicate.

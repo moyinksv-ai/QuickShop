@@ -35,7 +35,7 @@
       "destination": "/admin.html"
     },
     {
-      "source": "/:slug([a-z0-9][a-z0-9-]{0,59})",
+      "source": "/:slug([a-z0-9]{1,60})",
       "destination": "/api/store?qs_store_slug=:slug"
     }
   ],

@@ -38,6 +38,9 @@ jobs:
       - name: Apply public store identity migration
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261211161000_clean_public_store_identity.sql
 
+      - name: Apply separator-free public store slug migration
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261212040000_separator_free_public_store_slugs.sql
+
       - name: Verify allocation, immutability, legacy isolation and least-privilege access
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/public-store-identity-verify.sql
 
@@ -56,14 +59,14 @@ jobs:
             SET ROLE authenticated;
             SET request.jwt.claim.sub = '00000000-0000-4000-8000-000000000008';
             SELECT public.qs_get_or_create_public_slug();
-          " | grep -E '^race-shop[0-9]*$' > /tmp/qs-public-slug-a &
+          " | grep -E '^raceshop[0-9]*$' > /tmp/qs-public-slug-a &
           pid_a=$!
 
           psql -qAt "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
             SET ROLE authenticated;
             SET request.jwt.claim.sub = '00000000-0000-4000-8000-000000000009';
             SELECT public.qs_get_or_create_public_slug();
-          " | grep -E '^race-shop[0-9]*$' > /tmp/qs-public-slug-b &
+          " | grep -E '^raceshop[0-9]*$' > /tmp/qs-public-slug-b &
           pid_b=$!
 
           wait "$pid_a"
@@ -71,6 +74,6 @@ jobs:
 
           sort -u /tmp/qs-public-slug-a /tmp/qs-public-slug-b > /tmp/qs-public-slugs
           test "$(wc -l < /tmp/qs-public-slugs)" -eq 2
-          grep -Fxq 'race-shop' /tmp/qs-public-slugs
-          grep -Fxq 'race-shop2' /tmp/qs-public-slugs
-          echo "Concurrent slug allocation passed: race-shop and race-shop2"
+          grep -Fxq 'raceshop' /tmp/qs-public-slugs
+          grep -Fxq 'raceshop2' /tmp/qs-public-slugs
+          echo "Concurrent slug allocation passed: raceshop and raceshop2"

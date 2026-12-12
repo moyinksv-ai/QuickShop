@@ -8,7 +8,8 @@ VALUES
   ('00000000-0000-4000-8000-000000000003', 'market', 'Owner Three', NULL, NULL, true, false),
   ('550e8400-e29b-41d4-a716-446655440000', '550e8400-e29b-41d4-a716-446655440000', 'Owner Four', NULL, NULL, true, false),
   ('00000000-0000-4000-8000-000000000005', 'shared', 'Owner Five', NULL, NULL, true, false),
-  ('00000000-0000-4000-8000-000000000006', 'Old Alias Owner', 'Owner Six', 'shared', NULL, true, false);
+  ('00000000-0000-4000-8000-000000000006', 'Old Alias Owner', 'Owner Six', 'shared', NULL, true, false),
+  ('00000000-0000-4000-8000-000000000010', 'Moyinks Vybez', 'Owner Ten', NULL, NULL, true, false);
 
 DO $$
 DECLARE
@@ -39,13 +40,18 @@ BEGIN
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000003', true);
-  IF public.qs_get_or_create_public_slug() <> 'market-shop' THEN
+  IF public.qs_get_or_create_public_slug() <> 'marketshop' THEN
     RAISE EXCEPTION 'reserved route name was not protected';
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', '550e8400-e29b-41d4-a716-446655440000', true);
-  IF public.qs_get_or_create_public_slug() <> 'store-shop' THEN
+  IF public.qs_get_or_create_public_slug() <> 'storeshop' THEN
     RAISE EXCEPTION 'UUID-shaped business name was not replaced with a safe slug';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000010', true);
+  IF public.qs_get_or_create_public_slug() <> 'moyinksvybez' THEN
+    RAISE EXCEPTION 'business-name words were not concatenated';
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000005', true);

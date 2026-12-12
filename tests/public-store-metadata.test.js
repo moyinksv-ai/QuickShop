@@ -61,7 +61,7 @@ test('social crawler receives escaped store metadata and an absolute image URL',
           is_founder: false,
           subscription_expires: null,
           avatar_url: null,
-          public_slug: 'shop-succie'
+          public_slug: 'shopsuccie'
         }]
       };
     }
@@ -77,14 +77,14 @@ test('social crawler receives escaped store metadata and an absolute image URL',
 
   const res = await invoke({
     method: 'GET',
-    query: { qs_store_slug: 'shop-succie' },
+    query: { qs_store_slug: 'shopsuccie' },
     headers: { 'user-agent': 'WhatsApp/2.0' }
   });
 
   assert.equal(res.statusCode, 200);
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url.pathname, '/rest/v1/public_catalog_profiles');
-  assert.equal(calls[0].url.searchParams.get('public_slug'), 'eq.shop-succie');
+  assert.equal(calls[0].url.searchParams.get('public_slug'), 'eq.shopsuccie');
   assert.equal(calls[0].options.headers.apikey, 'test-anon-key');
   assert.equal(calls[1].url.pathname, '/rest/v1/public_catalog_products');
   assert.match(res.body, /Shop &lt;Succie&gt; &amp; Co — QuickShop/);
@@ -93,7 +93,7 @@ test('social crawler receives escaped store metadata and an absolute image URL',
   assert.match(res.body, /property="og:description"/);
   assert.match(res.body, /property="og:image"/);
   assert.match(res.body, /name="twitter:card" content="summary_large_image"/);
-  assert.match(res.body, /https:\/\/quickshopper\.vercel\.app\/shop-succie/);
+  assert.match(res.body, /https:\/\/quickshopper\.vercel\.app\/shopsuccie/);
   assert.match(res.body, /product\.webp/);
   assert.doesNotMatch(res.body, /phone_number|wa\.me|234[0-9]{7,}/);
   assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
@@ -120,7 +120,7 @@ test('ineligible vendors do not receive public social metadata or product image 
 
   const res = await invoke({
     method: 'GET',
-    query: { qs_store_slug: 'expired-shop' },
+    query: { qs_store_slug: 'expiredshop' },
     headers: { 'user-agent': 'facebookexternalhit/1.1' }
   });
 
@@ -136,7 +136,7 @@ test('reserved and malformed paths are rejected before metadata lookup', async (
   global.fetch = async () => { calls += 1; throw new Error('must not fetch'); };
   t.after(() => { global.fetch = originalFetch; });
 
-  for (const slug of ['api', 'market', 'search', 'admin', 'bad/name', 'A-uppercase']) {
+  for (const slug of ['api', 'market', 'search', 'admin', 'bad/name', 'bad-name', 'A-uppercase']) {
     const res = await invoke({
       method: 'GET',
       query: { qs_store_slug: slug },
