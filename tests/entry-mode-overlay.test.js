@@ -14,12 +14,12 @@ const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
 const marketplaceSource = fs.readFileSync(path.join(root, 'search.html'), 'utf8');
 const supabaseLoaderSource = fs.readFileSync(path.join(root, 'supabase-loader.js'), 'utf8');
 
-function renderEntry(search, sessionActive, html = indexHtml, authIntent = false) {
+function renderEntry(search, sessionActive, html = indexHtml, authIntent = false, pathname = '/') {
   // Inline the repository's actual stylesheet so jsdom can compute the same
   // startup-overlay selector without making network requests for CSS/scripts.
   const renderedHtml = html.replace('</head>', '<style>' + styleSource + '</style></head>');
   const dom = new JSDOM(renderedHtml, {
-    url: 'https://quickshopper.vercel.app/' + (search || ''),
+    url: 'https://quickshopper.vercel.app' + (pathname || '/') + (search || ''),
     runScripts: 'dangerously',
     pretendToBeVisual: true,
     beforeParse(window) {
@@ -46,10 +46,11 @@ function renderEntry(search, sessionActive, html = indexHtml, authIntent = false
   };
 }
 
-function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html = indexHtml) {
-  const entry = renderEntry(query, sessionActive, html);
+function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html = indexHtml, pathname = '/') {
+  const entry = renderEntry(query, sessionActive, html, false, pathname);
   assert.equal(entry.body.classList.contains('qs-cat-early'), true, 'catalog routes must be identified before first paint');
   assert.equal(entry.body.classList.contains('qs-startup-pending'), false, 'catalog routes must not inherit vendor startup state');
+  assert.equal(entry.body.classList.contains('mode-app'), false, 'catalog routes must not inherit vendor app mode');
   assert.equal(entry.display, 'none', 'catalog must not show the generic full-screen startup overlay');
   for (const selector of ['#qs-landing', '#loginScreen', '.app', '.bottom-nav']) {
     const surface = entry.dom.window.document.querySelector(selector);
@@ -60,6 +61,16 @@ function assertCatalogEntryHasNoGenericStartupOverlay(query, sessionActive, html
         'public storefront entry must hide unrelated landing/vendor surface: ' + selector
       );
     }
+  }
+  // Even if a later/stale script toggles vendor mode, route ownership must win.
+  entry.body.classList.add('mode-app');
+  for (const selector of ['.app', '.bottom-nav']) {
+    const surface = entry.dom.window.document.querySelector(selector);
+    if (surface) assert.equal(
+      entry.dom.window.getComputedStyle(surface).display,
+      'none',
+      'catalog route CSS must suppress late vendor-mode toggles: ' + selector
+    );
   }
   entry.dom.window.close();
 }
@@ -94,6 +105,32 @@ test('real index.html keeps the generic startup overlay hidden for first-time la
     assertCatalogEntryHasNoGenericStartupOverlay(query, true);
     assertCatalogEntryHasNoGenericStartupOverlay(query, false);
   }
+});
+
+test('clean public store paths win over saved vendor sessions and auth intent before first paint', () => {
+  for (const pathname of ['/moyinksvybez', '/shopwithsuccie2/']) {
+    assertCatalogEntryHasNoGenericStartupOverlay('', true, indexHtml, pathname);
+    assertCatalogEntryHasNoGenericStartupOverlay('', false, indexHtml, pathname);
+  }
+
+  const staleAuth = renderEntry('', true, indexHtml, true, '/moyinksvybez');
+  assert.equal(staleAuth.body.classList.contains('qs-cat-early'), true);
+  assert.equal(staleAuth.body.classList.contains('qs-show-auth'), false);
+  assert.equal(staleAuth.body.classList.contains('mode-app'), false);
+  assert.equal(staleAuth.display, 'none');
+  staleAuth.dom.window.close();
+});
+
+test('mutation check: losing clean-path detection is caught for a returning vendor', () => {
+  const mutant = indexHtml.replace(
+    'var _isCleanStorePath = /^[a-z0-9]{1,60}$/.test(_pathSlug) &&',
+    'var _isCleanStorePath = false &&'
+  );
+  assert.notEqual(mutant, indexHtml, 'the mutation must remove clean public-path detection');
+  assert.throws(
+    () => assertCatalogEntryHasNoGenericStartupOverlay('', true, mutant, '/moyinksvybez'),
+    /catalog routes must be identified before first paint/
+  );
 });
 
 test('marketplace vendor CTA carries a public storefront handoff and storefront skeleton', () => {
