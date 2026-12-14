@@ -1491,3 +1491,8 @@ Before release, verify these invariants on the exact PR head:
 - Password login must not set qs_session_active or add body.mode-app directly after signInWithPassword. Only the verified Supabase auth-state path may expose the vendor shell, after profile hydration and user-scoped local state initialization.
 - If an asynchronous auth callback resumes after another account has signed in or the user has signed out, it must compare currentUser.id with the callback's user.id after awaited profile hydration and cloud sync, then stop if superseded. A previous account's rendered home must never be visible to a newly authenticated account.
 - tests/boot-reliability.test.js covers the early-shell exposure invariant and stale-callback identity checks. Keep this as a behavioural release gate; do not replace it with a timeout/delay-based visual mask.
+
+
+## 2026-12-15 — Landing promise wording
+
+- Landing hero and closing brand line use the complete promise **“Your shop. Your products. One link.”** Keep “products” plural because the store link represents the seller's catalogue. Do not shorten it to “Your shop. One link.” or change it to singular.
