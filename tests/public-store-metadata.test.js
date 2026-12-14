@@ -87,8 +87,11 @@ test('social crawler receives escaped store metadata and an absolute image URL',
   assert.equal(calls[0].url.searchParams.get('public_slug'), 'eq.shopsuccie');
   assert.equal(calls[0].options.headers.apikey, 'test-anon-key');
   assert.equal(calls[1].url.pathname, '/rest/v1/public_catalog_products');
-  assert.match(res.body, /Shop &lt;Succie&gt; &amp; Co — QuickShop/);
-  assert.match(res.body, /Quality &lt;goods&gt; &amp; care/);
+  assert.match(res.body, /<title>Shop &lt;Succie&gt; &amp; Co<\/title>/);
+  assert.match(res.body, /property="og:site_name" content="Shop &lt;Succie&gt; &amp; Co"/);
+  assert.match(res.body, /property="og:title" content="Shop &lt;Succie&gt; &amp; Co"/);
+  assert.match(res.body, /property="og:description" content="Quality &lt;goods&gt; &amp; care/);
+  assert.doesNotMatch(res.body, /Shop &lt;Succie&gt; &amp; Co — QuickShop/);
   assert.match(res.body, /property="og:title"/);
   assert.match(res.body, /property="og:description"/);
   assert.match(res.body, /property="og:image"/);
