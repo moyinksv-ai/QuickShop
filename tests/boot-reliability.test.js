@@ -317,3 +317,25 @@ test('clean public store navigation never substitutes the root landing cache', a
   assert.equal(response.status, 503);
   assert.doesNotMatch(await response.text(), /vendor landing/);
 });
+
+
+test('password login never reveals the previous vendor shell before auth-scoped hydration', () => {
+  const loginStart = appSource.indexOf('const handleLoginSubmit = async (e) =>');
+  const loginEnd = appSource.indexOf("loginForm.addEventListener('submit', handleLoginSubmit)", loginStart);
+  assert.ok(loginStart >= 0 && loginEnd > loginStart, 'password login handler must be present');
+  const loginHandler = appSource.slice(loginStart, loginEnd);
+  assert.doesNotMatch(loginHandler, /classList\.add\(['"]mode-app['"]\)/,
+    'only the verified auth-state handler may expose the vendor app shell');
+  assert.doesNotMatch(loginHandler, /setItem\(['"]qs_session_active['"],\s*['"]true['"]\)/,
+    'login form must not mark a session active before auth-scoped boot completes');
+
+  const authStart = appSource.indexOf('async function handleAuthUser(user)');
+  const authEnd = appSource.indexOf('let _signOutRequestInProgress', authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart, 'verified auth-state handler must be present');
+  const authHandler = appSource.slice(authStart, authEnd);
+  const hydrate = authHandler.indexOf('await Promise.race([');
+  const scopedLoad = authHandler.indexOf('loadLocalData(user.id)');
+  const expose = authHandler.indexOf("document.body.classList.add('mode-app')");
+  assert.ok(hydrate >= 0 && scopedLoad > hydrate && expose > scopedLoad,
+    'the authenticated shell must remain hidden until profile hydration and user-scoped local state loading complete');
+});
