@@ -1,7 +1,7 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-14
 **Repository:** `moyinksv-ai/QuickShop`  
-**Latest main:** `72a37d30811504b802230b7cd5748b0b8d26e168` (PR #38 squash merge; production deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` READY for exact SHA; owner-confirmed Android preview acceptance; desktop/laptop visual acceptance remains outstanding).
+**Latest application release:** `72a37d30811504b802230b7cd5748b0b8d26e168` (PR #38 squash merge; production deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` READY for exact SHA; owner-confirmed Android preview acceptance; desktop/laptop visual acceptance remains outstanding).
 **PR #36:** `1be79215a83fce796e5b528596bf396fd5f74ffb` merged storefront startup isolation; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` is READY and owner-confirmed Android smoke passed 2026-12-14.  
 **PR #35:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` merged separator-free public store URLs. Production migration `20261212051255` (`separator_free_public_store_slugs`) is applied; the exact disposable test-account allocation `moyinks-vybez` was cleared while legacy `profiles.slug` remained unchanged. Owner confirmed the generated URL is `/moyinksvybez`. Production Vercel deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` is READY for the exact merge SHA.  
 **PR #34:** `bc38735949e330f0458e39c735b1fdb51e78bf99` merged existing-vendor QuickShop Store Upgrade. Owner confirmed authenticated preview behaviour worked as expected. Exact PR-head CI passed: Regression guards #1649 (260/260), Boot/navigation #213, and isolated public-store migration validation #151. No migration or production data backfill. Production Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` is now **READY** and its recorded GitHub source SHA exactly matches the merge commit; production aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. A post-deployment HTTP/functional smoke check remains outstanding.  
@@ -31,14 +31,14 @@
 - Vendor-first identity presentation is live: tagline before store name, stronger two-line store name, vendor-only browser/social title, and vendor-focused store-link card. This is the released baseline; subsequent work may refine the storefront but must preserve URL identity and legacy-link compatibility.
 - No database migration or production data change was part of PR #37.
 
-## 2026-12-14 — PR #38 draft: buyer-friendly public storefront polish
+## Historical implementation record — PR #38 buyer-friendly public storefront polish (merged; see current release entry above)
 
 - Active branch: `design/premium-storefront-buyer-experience-2026-12-14`, based directly on main `408772d87418fd878e3b654736acb647d573d581`.
 - Requested correction: restore the tagline to its former supporting position after the store name and status row. Keep it wrapped, small, subdued and visually secondary.
 - Visual refinement in `catalog.js`: retain the existing dark QuickShop identity; give the storefront search/filter/results area a consistent content width; keep a comfortable two-column product grid on phones, expand to three columns at 620px and four at 980px; refine product-card surfaces, category labels, price emphasis and add-to-cart controls. Loading skeletons follow the same responsive grid.
 - Added `tests/storefront-presentation.test.js` to exercise emitted CSS and guard tagline hierarchy/wrapping and responsive product-grid/card treatment.
 - No changes to product/catalogue queries, cache/freshness/Realtime, Supabase egress, cart state, WhatsApp ordering, store URL allocation/legacy aliases, service-worker caching, schema/data or production settings.
-- No merge, production deployment, migration or data write. Run exact branch CI and review the complete diff before requesting owner preview acceptance.
+- Historical pre-merge checkpoint only; superseded by the merged/production-released PR #38 entry above. Android preview acceptance is confirmed; desktop/laptop visual acceptance remains outstanding.
 
 
 ## Historical checkpoint — PR #36 storefront startup isolation (merged and production-released; see current release entry above)
