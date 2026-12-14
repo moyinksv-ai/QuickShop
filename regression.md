@@ -2,21 +2,26 @@
 
 ## Current release and working state
 
-- **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production Supabase migration applied; final production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY. No slug backfill; allocation remains lazy.
+- **PR #38 storefront presentation:** merged as `72a37d30811504b802230b7cd5748b0b8d26e168`; production deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` READY for the exact SHA. Owner-confirmed Android preview acceptance is recorded. Desktop/laptop visual acceptance remains outstanding.
+- **PR #37 vendor-first storefront identity:** merged as `408772d87418fd878e3b654736acb647d573d581`; production deployment `dpl_7Wir2FwobLUCcB6Gq4m8nw6Vk7h1` READY.
+- **PR #36 storefront startup isolation:** merged as `1be79215a83fce796e5b528596bf396fd5f74ffb`; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` READY; owner confirmed public storefront, vendor login and navigation smoke on Android 2026-12-14.
+- **PR #35 separator-free public store URLs:** merged as `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`; production migration `20261212051255` applied; owner confirmed `/moyinksvybez` generation; production deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` READY.
+- **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production migration applied; production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY.
 - **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
-- **PR #35 separator-free public store URLs:** merged as `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`; production migration `20261212051255` applied; owner confirmed `/moyinksvybez` generation; production deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` READY.  
-- **PR #36 storefront startup isolation:** merged as `1be79215a83fce796e5b528596bf396fd5f74ffb`; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` READY; owner confirmed public storefront, vendor login and navigation smoke on Android 2026-12-14.
-- **Latest main:** `408772d87418fd878e3b654736acb647d573d581` (PR #37 merge). Production domain `quickshopper.vercel.app` points to the exact merge SHA; owner smoke passed.
+- **Latest main:** PR #38 merge SHA `72a37d30811504b802230b7cd5748b0b8d26e168`. Production domain `quickshopper.vercel.app` is served by the READY deployment for that exact SHA.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
 
-## 2026-12-14 — PR #38 buyer-friendly storefront presentation (draft)
+## PR #38 — merged and production-released (2026-12-14)
 
-- Branch: `design/premium-storefront-buyer-experience-2026-12-14`, based on main `408772d87418fd878e3b654736acb647d573d581`.
-- Tagline must render after store name and store metadata, remain wrapped and understated, and never visually lead the product catalogue.
-- Storefront CSS is emitted by `catalog.js`; regression coverage in `tests/storefront-presentation.test.js` invokes the CSS injector and checks the rendered stylesheet plus the identity hierarchy.
-- Phone grid remains two columns; tablet (620px+) uses three; wide screens (980px+) use four. Product cards emphasize imagery, product name, price and add-to-cart without changing product data or cart behavior.
-- No catalogue/Supabase query, egress, cache, Realtime, WhatsApp, URL, service-worker or schema/data changes are intended. Exact branch CI and diff review are required before preview acceptance. No merge or production deployment without owner approval.
+- Storefront tagline remains wrapped and visually secondary; it must not compete with the product catalogue.
+- Storefront CSS is emitted by `catalog.js`; `tests/storefront-presentation.test.js` covers emitted CSS, tagline hierarchy/wrapping and responsive product-grid/card treatment.
+- Phone grid remains two columns; tablet (620px+) uses three; wide screens (980px+) use four. Product cards emphasize imagery, product name, price and add-to-cart without changing product data or cart behaviour.
+- Production Vercel deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` is READY for exact merge SHA `72a37d30811504b802230b7cd5748b0b8d26e168`. Android preview acceptance is owner-confirmed. Desktop/laptop visual acceptance is not yet recorded.
+- PR #38 changed presentation only. No catalogue/Supabase query, egress, cache, Realtime, cart, WhatsApp, URL, service-worker or schema/data change.
+- Next planned workstream is landing-page positioning and onboarding copy, not another storefront redesign. Preserve QuickShop's existing identity; use “All your products. One link.” as the lead promise. See the current handover planning section. No landing-page implementation is authorized by this note.
+
+## Historical checkpoints
 
 ## Historical checkpoint — PR #36 clean-storefront startup isolation (merged and production-released; see current release status above)
 
