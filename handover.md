@@ -12,16 +12,21 @@
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
-## 2026-12-14 — PR #37 vendor-first storefront presentation (draft; preview READY)
+## 2026-12-14 — PR #37 merged and production-released
 
-- Active branch: `design/vendor-first-storefront-preview-2026-12-14`; PR #37 targets `main`, based directly on production main `1be79215a83fce796e5b528596bf396fd5f74ffb`.
-- Application/test head: `69348cacec87a0b58c416ed2391343ca18e793a0`. UI changes keep the existing store logo in place, move the vendor tagline above the business name, strengthen the business-name typography, and allow the name to wrap to two lines on narrow screens.
-- Public browser/social preview titles no longer append `— QuickShop`; the vendor name becomes the social site name and the share description leads with the vendor tagline.
-- Existing-vendor store-link card uses vendor-focused copy and displays the host and full `/businessname` path separately, with wrapping and sizing for narrow screens.
-- Regression guards run #1732 passed; undefined-identifier check passed. Isolated public-store migration validation run #234 passed. No production database was accessed.
-- Vercel preview deployment `dpl_9wNFvVjJBiThzQxc9Wy92d3c4ULr` is READY at `https://quickshopper-eood7r6uz-moyinks-projects-5a3815db.vercel.app/`; owner test route: `/moyinksvybezz`.
-- No change to public slug allocation/format, legacy links, catalogue queries/freshness/Realtime, Supabase egress strategy, WhatsApp ordering or service-worker caching. No schema/data/config change, merge or production deployment.
-- Pending: owner visual acceptance on the 2019 itel/narrow Android and a larger phone. Do not merge or deploy without explicit owner approval.
+- PR #37 merge SHA: `408772d87418fd878e3b654736acb647d573d581`; production Vercel deployment `dpl_7Wir2FwobLUCcB6Gq4m8nw6Vk7h1` is READY for the exact SHA. Production aliases include `quickshopper.vercel.app`.
+- Vendor-first identity presentation is live: tagline before store name, stronger two-line store name, vendor-only browser/social title, and vendor-focused store-link card. This is the released baseline; subsequent work may refine the storefront but must preserve URL identity and legacy-link compatibility.
+- No database migration or production data change was part of PR #37.
+
+## 2026-12-14 — PR #38 draft: buyer-friendly public storefront polish
+
+- Active branch: `design/premium-storefront-buyer-experience-2026-12-14`, based directly on main `408772d87418fd878e3b654736acb647d573d581`.
+- Requested correction: restore the tagline to its former supporting position after the store name and status row. Keep it wrapped, small, subdued and visually secondary.
+- Visual refinement in `catalog.js`: retain the existing dark QuickShop identity; give the storefront search/filter/results area a consistent content width; keep a comfortable two-column product grid on phones, expand to three columns at 620px and four at 980px; refine product-card surfaces, category labels, price emphasis and add-to-cart controls. Loading skeletons follow the same responsive grid.
+- Added `tests/storefront-presentation.test.js` to exercise emitted CSS and guard tagline hierarchy/wrapping and responsive product-grid/card treatment.
+- No changes to product/catalogue queries, cache/freshness/Realtime, Supabase egress, cart state, WhatsApp ordering, store URL allocation/legacy aliases, service-worker caching, schema/data or production settings.
+- No merge, production deployment, migration or data write. Run exact branch CI and review the complete diff before requesting owner preview acceptance.
+
 
 ## Historical checkpoint — PR #36 storefront startup isolation (merged and production-released; see current release entry above)
 
