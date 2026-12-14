@@ -9,7 +9,7 @@
 - **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production migration applied; production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY.
 - **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
-- **Latest main:** PR #38 merge SHA `72a37d30811504b802230b7cd5748b0b8d26e168`. Production domain `quickshopper.vercel.app` is served by the READY deployment for that exact SHA.
+- **Latest application release:** PR #38 merge SHA `72a37d30811504b802230b7cd5748b0b8d26e168`. Production domain `quickshopper.vercel.app` is served by the READY deployment for that exact SHA.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
 
 ## PR #38 — merged and production-released (2026-12-14)
@@ -25,7 +25,7 @@
 
 ## Historical checkpoint — PR #36 clean-storefront startup isolation (merged and production-released; see current release status above)
 
-## 2026-12-14 — PR #37 vendor-first storefront presentation (draft; preview READY)
+## Historical checkpoint — PR #37 vendor-first storefront presentation (merged and production-released; see current release status above)
 
 - PR #37 merge SHA `408772d87418fd878e3b654736acb647d573d581`; production deployment `dpl_7Wir2FwobLUCcB6Gq4m8nw6Vk7h1` READY for exact SHA.
 - Storefront hero keeps the existing logo in its original position, displays the tagline before the vendor's name, and upgrades the name to responsive two-line typography so long names are not clipped on narrow phones.
@@ -34,7 +34,7 @@
 - Regression guards run #1732 and undefined-identifier lint passed. Isolated PostgreSQL public-store migration validation run #234 passed. No production DB touched.
 - Exact code-head Vercel preview deployment `dpl_9wNFvVjJBiThzQxc9Wy92d3c4ULr` READY: `https://quickshopper-eood7r6uz-moyinks-projects-5a3815db.vercel.app/moyinksvybezz`.
 - No changes to public URL generation/legacy aliases, catalogue fetch/freshness/Realtime/egress, WhatsApp ordering, service-worker caches, Supabase schema/data or production settings. No merge or production deployment.
-- Pending owner visual acceptance on the small 2019 itel and a larger phone. Do not merge or deploy without explicit approval.
+- Historical pre-merge acceptance checkpoint; superseded by the merged/production-released PR #37 entry above.
 
 
 - PR #36 is open as a draft from `fix/public-store-startup-isolation-2026-12-12`; latest application-code/test head is `0418e51fa34d42d62f945fda14946ba5a931aabc`; current branch head after docs-only reconciliation is `45f48b92ef37f2893fc55b31bc482fe3483ad15c`, based on current main `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`.
