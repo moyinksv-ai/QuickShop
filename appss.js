@@ -2240,6 +2240,9 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       })
     ]);
     if (_profileHydrationTimer) clearTimeout(_profileHydrationTimer);
+    // A newer sign-in or sign-out may have superseded this async auth callback.
+    // Never let a stale profile response reveal or hydrate the previous account.
+    if (!currentUser || currentUser.id !== user.id) return;
     if (_profileHydrationResult === false) {
       toast('Your account is ready. We will finish setting up your store details when the connection is available.', 'info');
     }
@@ -2286,6 +2289,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     }
 
     const initialSyncResult = await syncCloudData(user, { force: true });
+    if (!currentUser || currentUser.id !== user.id) return;
 
     // ── Durable referral attribution ─────────────────────────────────────
     // Pending click survives navigation, refresh, PWA restarts, and OTP delay.
