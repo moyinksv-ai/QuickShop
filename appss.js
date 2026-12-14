@@ -1727,8 +1727,10 @@ function handleTouchEnd() {
             toast('Please verify your email before logging in', 'error');
             return;
           }
-          localStorage.setItem('qs_session_active', 'true');
-          document.body.classList.add('mode-app');
+          // Do not expose the vendor shell here. SIGNED_IN is handled by
+          // initAuth/handleAuthUser, which loads the authenticated user's
+          // scoped local state before enabling mode-app. Activating it here
+          // can briefly reveal the previous account's already-rendered home.
           toast('Login successful');
         } catch (e) {
           errlog('login error', e);
