@@ -343,7 +343,7 @@
       '#cat-hdr-expanded{',
         'position:relative;z-index:2;',
         'display:flex;flex-direction:column;align-items:center;justify-content:center;',
-        'padding:20px 18px 18px;gap:7px;}',
+        'padding:22px 18px 20px;gap:9px;}',
 
       /* Large avatar */
       '#cat-avatar{width:54px;height:54px;border-radius:15px;flex-shrink:0;',
@@ -354,12 +354,13 @@
         'font-size:19px;font-weight:900;color:#fff;overflow:hidden;}',
       '#cat-avatar img{width:100%;height:100%;object-fit:cover;border-radius:13px;}',
 
-      /* Store name */
-      '#cat-store-name{font-size:20px;font-weight:800;color:#fff;',
-        'letter-spacing:-.45px;line-height:1.1;text-align:center;',
-        'text-shadow:0 1px 8px rgba(0,0,0,0.6);',
-        'width:100%;overflow:hidden;text-overflow:ellipsis;',
-        'display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;}',
+      /* Store name — vendor identity is the hero, not platform branding. */
+      '#cat-store-name{font-size:clamp(23px,5.8vw,30px);font-weight:850;color:#fff;',
+        'letter-spacing:-.7px;line-height:1.08;text-align:center;',
+        'text-shadow:0 2px 14px rgba(0,0,0,0.48);',
+        'width:100%;max-width:720px;min-width:0;overflow:hidden;',
+        'overflow-wrap:anywhere;text-wrap:balance;',
+        'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}',
 
       /* Meta row */
       '#cat-hdr-meta{display:flex;align-items:center;justify-content:center;',
@@ -387,13 +388,14 @@
       '.cat-delivery-no{background:rgba(255,255,255,0.07);',
         'border:1px solid rgba(255,255,255,0.12);color:rgba(255,255,255,0.45);}',
 
-      /* Tagline */
-      '#cat-tagline{display:none;width:100%;',
-        'padding:5px 12px;box-sizing:border-box;',
-        'font-size:11px;font-style:italic;font-weight:400;text-align:center;',
-        'color:rgba(255,255,255,0.5);line-height:1.5;',
-        'background:rgba(0,0,0,0.18);',
-        'border:1px solid rgba(255,255,255,0.08);border-radius:8px;}',
+      /* Tagline — a subtle brand line above the vendor's name. */
+      '#cat-tagline{display:none;width:100%;max-width:640px;min-width:0;',
+        'padding:6px 14px;box-sizing:border-box;',
+        'font-size:12px;font-style:normal;font-weight:650;text-align:center;',
+        'color:rgba(255,255,255,0.88);line-height:1.45;',
+        'background:rgba(124,58,237,0.16);',
+        'border:1px solid rgba(167,139,250,0.28);border-radius:999px;',
+        'overflow-wrap:anywhere;word-break:normal;}',
       '#cat-tagline.visible{display:block;}',
 
       /* ── STICKY COMPACT BAR ──────────────────────────────────────────────
@@ -976,9 +978,9 @@
     taglineEl.setAttribute('aria-label', 'Store tagline');
 
     expanded.appendChild(avatar);
+    expanded.appendChild(taglineEl);
     expanded.appendChild(sname);
     expanded.appendChild(hdrMeta);
-    expanded.appendChild(taglineEl);
     hero.appendChild(expanded);
     root.appendChild(hero);
 
@@ -3424,7 +3426,7 @@
 
     // ── Page title and meta description ─────────────────────────────────────
     // Makes browser tabs readable and WhatsApp/social link previews meaningful.
-    document.title = storeName + ' — QuickShop';
+    document.title = storeName;
     var _metaDesc = document.querySelector('meta[name="description"]');
     if (!_metaDesc) {
       _metaDesc = document.createElement('meta');
@@ -3432,9 +3434,9 @@
       document.head.appendChild(_metaDesc);
     }
     var _tagline = (profile && profile.tagline && profile.tagline.trim()) || '';
-    _metaDesc.content = _tagline
-      ? storeName + '. ' + _tagline
-      : 'Browse ' + storeName + '\'s catalog and order via WhatsApp.';
+    _metaDesc.content = (_tagline
+      ? _tagline + ' · Shop ' + storeName + ' directly.'
+      : 'Browse ' + storeName + '\'s products and order directly via WhatsApp.').slice(0, 180);
 
     // Update header
     var sname = document.getElementById('cat-store-name');
