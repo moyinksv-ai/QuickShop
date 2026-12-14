@@ -1,4 +1,4 @@
-# QuickShop Regression Check — current status (2026-12-12)
+# QuickShop Regression Check — current status (2026-12-14)
 
 ## Current release and working state
 
@@ -6,10 +6,23 @@
 - **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
 - **PR #35 separator-free public store URLs:** merged as `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`; production migration `20261212051255` applied; owner confirmed `/moyinksvybez` generation; production deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` READY.  
-- **Latest main:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` (PR #35 merge). **No active PR #34 work remains**; it is merged and owner-preview-accepted. Production deployment is READY for exact merge SHA; post-deploy smoke remains outstanding.
+- **PR #36 storefront startup isolation:** merged as `1be79215a83fce796e5b528596bf396fd5f74ffb`; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` READY; owner confirmed public storefront, vendor login and navigation smoke on Android 2026-12-14.
+- **Latest main:** `1be79215a83fce796e5b528596bf396fd5f74ffb` (PR #36 merge). Production domain `quickshopper.vercel.app` points to the exact merge SHA; owner smoke passed.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
 
-## 2026-12-12 — PR #36 clean-storefront startup isolation (draft; CI green, owner QA pending)
+## Historical checkpoint — PR #36 clean-storefront startup isolation (merged and production-released; see current release status above)
+
+## 2026-12-14 — PR #37 vendor-first storefront presentation (draft; preview READY)
+
+- Based directly on production main `1be79215a83fce796e5b528596bf396fd5f74ffb`; branch `design/vendor-first-storefront-preview-2026-12-14`; application/test head `69348cacec87a0b58c416ed2391343ca18e793a0`.
+- Storefront hero keeps the existing logo in its original position, displays the tagline before the vendor's name, and upgrades the name to responsive two-line typography so long names are not clipped on narrow phones.
+- Browser title and crawler Open Graph/Twitter titles use the vendor's name without the trailing QuickShop brand suffix. The social description leads with the vendor tagline.
+- Store-link card copy is vendor-focused; URL host and full `/businessname` path are separate lines with wrapping so the path is visible on small screens.
+- Regression guards run #1732 and undefined-identifier lint passed. Isolated PostgreSQL public-store migration validation run #234 passed. No production DB touched.
+- Exact code-head Vercel preview deployment `dpl_9wNFvVjJBiThzQxc9Wy92d3c4ULr` READY: `https://quickshopper-eood7r6uz-moyinks-projects-5a3815db.vercel.app/moyinksvybezz`.
+- No changes to public URL generation/legacy aliases, catalogue fetch/freshness/Realtime/egress, WhatsApp ordering, service-worker caches, Supabase schema/data or production settings. No merge or production deployment.
+- Pending owner visual acceptance on the small 2019 itel and a larger phone. Do not merge or deploy without explicit approval.
+
 
 - PR #36 is open as a draft from `fix/public-store-startup-isolation-2026-12-12`; latest application-code/test head is `0418e51fa34d42d62f945fda14946ba5a931aabc`; current branch head after docs-only reconciliation is `45f48b92ef37f2893fc55b31bc482fe3483ad15c`, based on current main `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`.
 - Confirmed root cause: clean `/<public_slug>` pages were already server-marked `qs-cat-early`, but the early inline classifier ignored the marker and clean pathname. A saved `qs_session_active=true` then enabled `mode-app` and `qs-startup-pending`; vendor-mode CSS exposed the vendor skeleton. The vendor watchdog and generic script recovery could also show “QuickShop needs to reconnect” on a customer storefront.

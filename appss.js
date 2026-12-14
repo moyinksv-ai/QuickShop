@@ -989,12 +989,12 @@ function handleTouchEnd() {
     const notice = document.createElement('aside');
     notice.id = 'qs-store-upgrade-login-notice';
     notice.setAttribute('role', 'region');
-    notice.setAttribute('aria-label', 'QuickShop store link upgrade');
+    notice.setAttribute('aria-label', 'Store link invitation');
     notice.setAttribute('aria-live', 'polite');
     notice.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;right:12px;z-index:1200;width:auto;max-width:520px;margin:0 auto;padding:16px;border:1px solid var(--border-glass);border-radius:18px;background:var(--card-glass, var(--bg-glass));box-shadow:0 12px 36px rgba(0,0,0,.22);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);';
 
     const brand = document.createElement('div');
-    brand.textContent = 'QUICKSHOP STORE LINK';
+    brand.textContent = 'YOUR ONLINE STORE';
     brand.style.cssText = 'font-size:10px;font-weight:850;letter-spacing:.9px;color:var(--brand-text);margin-bottom:6px;';
     const title = document.createElement('div');
     title.textContent = 'Give your store a cleaner link.';
@@ -6865,19 +6865,28 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
 
       const card = document.createElement('section');
       card.id = 'qs-store-upgrade-link-card';
-      card.style.cssText = 'margin:14px 14px 18px;padding:16px;border:1px solid var(--border-glass);border-radius:16px;background:var(--settings-row-icon-bg);';
+      card.style.cssText = 'box-sizing:border-box;width:calc(100% - 28px);max-width:640px;min-width:0;margin:14px auto 18px;padding:16px;border:1px solid var(--border-glass);border-radius:18px;background:var(--settings-row-icon-bg);';
       const heading = document.createElement('div');
       heading.style.cssText = 'font-size:16px;font-weight:800;color:var(--text-primary);margin-bottom:6px;';
-      heading.textContent = 'Your QuickShop store link is ready';
+      heading.textContent = 'Your store link is ready';
       const intro = document.createElement('div');
       intro.style.cssText = 'font-size:13px;line-height:1.6;color:var(--text-secondary);margin-bottom:10px;';
-      intro.textContent = 'Your permanent store link is ready to copy or share with customers.';
+      intro.textContent = 'Share your store with customers so they can browse your products and order directly from you.';
       const link = document.createElement('a');
       link.href = url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = url;
-      link.style.cssText = 'display:block;overflow-wrap:anywhere;color:var(--brand-text);font-size:13px;font-weight:700;margin-bottom:12px;';
+      const storeUrlParts = new URL(url, window.location.origin);
+      const hostLabel = document.createElement('span');
+      hostLabel.textContent = storeUrlParts.host;
+      hostLabel.style.cssText = 'display:block;font-size:11px;font-weight:650;line-height:1.35;color:var(--text-secondary);overflow-wrap:anywhere;';
+      const pathLabel = document.createElement('span');
+      pathLabel.textContent = storeUrlParts.pathname;
+      pathLabel.style.cssText = 'display:block;margin-top:3px;font-size:clamp(16px,4.6vw,19px);font-weight:850;line-height:1.3;letter-spacing:-.35px;color:var(--brand-text);overflow-wrap:anywhere;word-break:break-word;';
+      link.appendChild(hostLabel);
+      link.appendChild(pathLabel);
+      link.setAttribute('aria-label', 'Open your store: ' + url);
+      link.style.cssText = 'display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;padding:11px 12px;margin:0 0 12px;border:1px solid var(--border-glass);border-radius:12px;background:var(--card-glass,rgba(0,0,0,.12));text-decoration:none;overflow-wrap:anywhere;';
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
       const copy = document.createElement('button');
@@ -6900,7 +6909,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             area.remove();
             if (!copied) throw new Error('Clipboard unavailable');
           }
-          toast('QuickShop link copied ✓');
+          toast('Store link copied ✓');
         } catch (_) {
           toast('Copy is unavailable here. Long-press the link to copy it.', 'error');
         }
@@ -6910,7 +6919,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       share.className = 'qs-ghost-btn';
       share.textContent = 'Share on WhatsApp';
       share.addEventListener('click', function () {
-        const message = 'Visit my QuickShop store: ' + url;
+        const message = 'Visit my store: ' + url;
         window.open('https://wa.me/?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
       });
       card.appendChild(heading);
@@ -6972,7 +6981,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         upgradeRow.style.display = 'flex';
         const rowTitle = upgradeRow.querySelector('[data-upgrade-title]');
         const rowSub = upgradeRow.querySelector('[data-upgrade-sub]');
-        if (rowTitle) rowTitle.textContent = profile.public_slug ? 'Your QuickShop Store Link' : 'Create Your New Store Link';
+        if (rowTitle) rowTitle.textContent = profile.public_slug ? 'Your Store Link' : 'Create Your Store Link';
         if (rowSub) rowSub.textContent = profile.public_slug
           ? 'Copy your permanent store link'
           : 'Use your business name to create a clean link';
@@ -7000,13 +7009,13 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           invitation.style.cssText = 'margin:14px 14px 18px;padding:18px;border:1px solid var(--border-glass);border-radius:18px;background:linear-gradient(145deg,rgba(16,185,129,.12),var(--settings-row-icon-bg));';
           const brand = document.createElement('div');
           brand.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--brand-text);margin-bottom:8px;';
-          brand.textContent = 'QuickShop Store Link';
+          brand.textContent = 'YOUR ONLINE STORE';
           const title = document.createElement('div');
           title.style.cssText = 'font-size:19px;line-height:1.25;font-weight:850;color:var(--text-primary);margin-bottom:8px;';
           title.textContent = 'Give your store a cleaner link.';
           const copy = document.createElement('div');
           copy.style.cssText = 'font-size:13px;line-height:1.65;color:var(--text-secondary);margin-bottom:14px;';
-          copy.textContent = 'Create a memorable QuickShop link based on the business name customers know. Review your store name and WhatsApp contact first. This is included with your active QuickShop account — no extra payment is needed, and your existing customer links will keep working.';
+          copy.textContent = 'Create a memorable store link based on the business name your customers know. Review your store name and WhatsApp contact first. This is included with your active account — no extra payment is needed, and your existing customer links will keep working.';
           const review = document.createElement('button');
           review.type = 'button';
           review.className = 'qs-save-btn';
@@ -7707,7 +7716,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
             const existingPhoneStatus = normalizeQuickShopWhatsAppPhone(loadedStoreProfile && loadedStoreProfile.phone_number);
             const hasPhone = !!newPhone || existingPhoneStatus.valid;
             storeUpgradeFlow = false;
-            toast('Your QuickShop store link is ready ✓');
+            toast('Your store link is ready ✓');
             renderSettingsPanel();
             showStoreUpgradeLinkCard(storeUrl, hasPhone);
             return;
