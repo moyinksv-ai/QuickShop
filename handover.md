@@ -1,7 +1,8 @@
 # QuickShop Engineering Handover
 **Updated:** 2026-12-12  
 **Repository:** `moyinksv-ai/QuickShop`  
-**Latest main:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` (PR #35 squash merge).  
+**Latest main:** `1be79215a83fce796e5b528596bf396fd5f74ffb` (PR #36 squash merge; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` READY; owner confirmed Android storefront/vendor-navigation smoke test on 2026-12-14).  
+**PR #36:** `1be79215a83fce796e5b528596bf396fd5f74ffb` merged storefront startup isolation; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` is READY and owner-confirmed Android smoke passed 2026-12-14.  
 **PR #35:** `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` merged separator-free public store URLs. Production migration `20261212051255` (`separator_free_public_store_slugs`) is applied; the exact disposable test-account allocation `moyinks-vybez` was cleared while legacy `profiles.slug` remained unchanged. Owner confirmed the generated URL is `/moyinksvybez`. Production Vercel deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` is READY for the exact merge SHA.  
 **PR #34:** `bc38735949e330f0458e39c735b1fdb51e78bf99` merged existing-vendor QuickShop Store Upgrade. Owner confirmed authenticated preview behaviour worked as expected. Exact PR-head CI passed: Regression guards #1649 (260/260), Boot/navigation #213, and isolated public-store migration validation #151. No migration or production data backfill. Production Vercel deployment `dpl_CbTXSJVagm9yyUqt4zPdTT2ot7kv` is now **READY** and its recorded GitHub source SHA exactly matches the merge commit; production aliases include `quickshopper.vercel.app` and `quickshoppify.vercel.app`. A post-deployment HTTP/functional smoke check remains outstanding.  
 **PR #33:** `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1` merged clean public store URLs, permanent public slugs, legacy-link compatibility and crawler metadata. Production Supabase migration `20261211161000_clean_public_store_identity.sql` is applied; final production Vercel deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` is READY for docs-only main SHA `579a39180f02392319a5d39ca8d874efe3c0a09a`.  
@@ -11,7 +12,18 @@
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
 
-## 2026-12-12 — PR #36 storefront startup isolation (draft; preview-ready, not released)
+## 2026-12-14 — PR #37 vendor-first storefront presentation (draft; preview READY)
+
+- Active branch: `design/vendor-first-storefront-preview-2026-12-14`; PR #37 targets `main`, based directly on production main `1be79215a83fce796e5b528596bf396fd5f74ffb`.
+- Application/test head: `69348cacec87a0b58c416ed2391343ca18e793a0`. UI changes keep the existing store logo in place, move the vendor tagline above the business name, strengthen the business-name typography, and allow the name to wrap to two lines on narrow screens.
+- Public browser/social preview titles no longer append `— QuickShop`; the vendor name becomes the social site name and the share description leads with the vendor tagline.
+- Existing-vendor store-link card uses vendor-focused copy and displays the host and full `/businessname` path separately, with wrapping and sizing for narrow screens.
+- Regression guards run #1732 passed; undefined-identifier check passed. Isolated public-store migration validation run #234 passed. No production database was accessed.
+- Vercel preview deployment `dpl_9wNFvVjJBiThzQxc9Wy92d3c4ULr` is READY at `https://quickshopper-eood7r6uz-moyinks-projects-5a3815db.vercel.app/`; owner test route: `/moyinksvybezz`.
+- No change to public slug allocation/format, legacy links, catalogue queries/freshness/Realtime, Supabase egress strategy, WhatsApp ordering or service-worker caching. No schema/data/config change, merge or production deployment.
+- Pending: owner visual acceptance on the 2019 itel/narrow Android and a larger phone. Do not merge or deploy without explicit owner approval.
+
+## Historical checkpoint — PR #36 storefront startup isolation (merged and production-released; see current release entry above)
 
 - Active branch: `fix/public-store-startup-isolation-2026-12-12`; PR #36 targets `main`. Latest application-code/test head: `0418e51fa34d42d62f945fda14946ba5a931aabc`; current branch/PR head after docs-only reconciliation: `45f48b92ef37f2893fc55b31bc482fe3483ad15c`, based directly on main `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38` (0 commits behind).
 - Root cause: the first inline script classified legacy `?store=`/`?token=` routes but not clean `/<public_slug>` paths. The API already injected `qs-cat-early`, but the inline script ignored it and still applied `mode-app` + `qs-startup-pending` when `qs_session_active=true`. CSS then allowed the vendor shell to appear, and the vendor-only boot-recovery watchdog could show its reconnect panel on a public storefront.
@@ -23,7 +35,7 @@
 - Follow-up Regression guards #1722 passed **269/269** tests and undefined-identifier checks; isolated public-store migration validation run #221 passed. Earlier PR #36 boot/navigation checks passed on the startup-isolation implementation before the catalog phone lookup follow-up.
 - Exact application-code/test-head Vercel preview deployment `dpl_HgewJQ8nJrL5L8YxXSC6Dywy36Ur` is READY for `0418e51fa34d42d62f945fda14946ba5a931aabc`: `https://quickshopper-mukgs4usi-moyinks-projects-5a3815db.vercel.app/`; test route is `/moyinksvybezz`. Later commits are documentation-only.
 - `catalog.js` changes only optional `get_vendor_phone` RPC sequencing: it resolves in the background and cannot delay catalog rendering. No changes to storefront product queries, local snapshot, lightweight metadata reconciliation, vendor-scoped Realtime, marketplace snapshot/freshness logic, `search.html`, or `indexeddb_sync.js`. No Supabase schema/data changes. `sw.js` changes only the app-shell cache version to `qs-v2.1.17`; image and marketplace cache names/strategies remain unchanged. No measured billed-egress comparison was made.
-- Owner Android/PWA smoke test remains outstanding. PR #36 is draft and unmerged; no production deployment or production mutation has been made. Do not mark this fix released until owner tests direct link, refresh, PWA open, signed-out and signed-in device states and approves merge.
+- At the time of this checkpoint, owner Android/PWA smoke testing and release approval were outstanding. Superseded: PR #36 was subsequently merged and production-released; the owner confirmed public storefront, vendor login and store navigation on Android on 2026-12-14.
 
 ## 2026-12-12 — PR #34 merged: existing-vendor QuickShop Store Upgrade
 
