@@ -29,9 +29,9 @@ function emittedCatalogCss() {
 
 test('storefront tagline remains secondary, wrapped, and follows the store identity', () => {
   const css = emittedCatalogCss();
-  assert.match(css, /#cat-tagline\\{display:none;width:100%;max-width:640px;min-width:0;/);
-  assert.match(css, /font-size:11px;font-style:italic;font-weight:400;text-align:center;/);
-  assert.match(css, /white-space:normal;overflow-wrap:anywhere;word-break:normal;/);
+  assert.ok(css.includes('#cat-tagline{display:none;width:100%;max-width:640px;min-width:0;'));
+  assert.ok(css.includes('font-size:11px;font-style:italic;font-weight:400;text-align:center;'));
+  assert.ok(css.includes('white-space:normal;overflow-wrap:anywhere;word-break:normal;'));
 
   const avatar = catalogSource.indexOf('expanded.appendChild(avatar);');
   const name = catalogSource.indexOf('expanded.appendChild(sname);', avatar);
@@ -43,10 +43,10 @@ test('storefront tagline remains secondary, wrapped, and follows the store ident
 
 test('storefront product browsing keeps a phone-first grid and scales up on larger screens', () => {
   const css = emittedCatalogCss();
-  assert.match(css, /grid-template-columns:repeat\\(2,minmax\\(0,1fr\\)\\);gap:12px;padding:0 14px;/);
-  assert.match(css, /@media\\(min-width:620px\\).*repeat\\(3,minmax\\(0,1fr\\)\\)/);
-  assert.match(css, /@media\\(min-width:980px\\).*repeat\\(4,minmax\\(0,1fr\\)\\)/);
-  assert.match(css, /\\.cat-card\\{min-width:0;background:linear-gradient/);
-  assert.match(css, /\\.cat-price\\{font-size:16px;font-weight:850/);
-  assert.match(css, /\\.cat-add-btn\\{display:flex;align-items:center;justify-content:center/);
+  assert.ok(css.includes('grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 14px;'));
+  assert.ok(css.includes('@media(min-width:620px){#cat-grid{grid-template-columns:repeat(3,minmax(0,1fr))'));
+  assert.ok(css.includes('@media(min-width:980px){#cat-grid{grid-template-columns:repeat(4,minmax(0,1fr))'));
+  assert.ok(css.includes('.cat-card{min-width:0;background:linear-gradient'));
+  assert.ok(css.includes('.cat-price{font-size:16px;font-weight:850'));
+  assert.ok(css.includes('.cat-add-btn{display:flex;align-items:center;justify-content:center'));
 });
