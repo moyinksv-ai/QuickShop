@@ -7,14 +7,22 @@
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
 - **PR #35 separator-free public store URLs:** merged as `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`; production migration `20261212051255` applied; owner confirmed `/moyinksvybez` generation; production deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` READY.  
 - **PR #36 storefront startup isolation:** merged as `1be79215a83fce796e5b528596bf396fd5f74ffb`; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` READY; owner confirmed public storefront, vendor login and navigation smoke on Android 2026-12-14.
-- **Latest main:** `1be79215a83fce796e5b528596bf396fd5f74ffb` (PR #36 merge). Production domain `quickshopper.vercel.app` points to the exact merge SHA; owner smoke passed.
+- **Latest main:** `408772d87418fd878e3b654736acb647d573d581` (PR #37 merge). Production domain `quickshopper.vercel.app` points to the exact merge SHA; owner smoke passed.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
+
+## 2026-12-14 — PR #38 buyer-friendly storefront presentation (draft)
+
+- Branch: `design/premium-storefront-buyer-experience-2026-12-14`, based on main `408772d87418fd878e3b654736acb647d573d581`.
+- Tagline must render after store name and store metadata, remain wrapped and understated, and never visually lead the product catalogue.
+- Storefront CSS is emitted by `catalog.js`; regression coverage in `tests/storefront-presentation.test.js` invokes the CSS injector and checks the rendered stylesheet plus the identity hierarchy.
+- Phone grid remains two columns; tablet (620px+) uses three; wide screens (980px+) use four. Product cards emphasize imagery, product name, price and add-to-cart without changing product data or cart behavior.
+- No catalogue/Supabase query, egress, cache, Realtime, WhatsApp, URL, service-worker or schema/data changes are intended. Exact branch CI and diff review are required before preview acceptance. No merge or production deployment without owner approval.
 
 ## Historical checkpoint — PR #36 clean-storefront startup isolation (merged and production-released; see current release status above)
 
 ## 2026-12-14 — PR #37 vendor-first storefront presentation (draft; preview READY)
 
-- Based directly on production main `1be79215a83fce796e5b528596bf396fd5f74ffb`; branch `design/vendor-first-storefront-preview-2026-12-14`; application/test head `69348cacec87a0b58c416ed2391343ca18e793a0`.
+- PR #37 merge SHA `408772d87418fd878e3b654736acb647d573d581`; production deployment `dpl_7Wir2FwobLUCcB6Gq4m8nw6Vk7h1` READY for exact SHA.
 - Storefront hero keeps the existing logo in its original position, displays the tagline before the vendor's name, and upgrades the name to responsive two-line typography so long names are not clipped on narrow phones.
 - Browser title and crawler Open Graph/Twitter titles use the vendor's name without the trailing QuickShop brand suffix. The social description leads with the vendor tagline.
 - Store-link card copy is vendor-focused; URL host and full `/businessname` path are separate lines with wrapping so the path is visible on small screens.
