@@ -332,7 +332,7 @@
       ['Bank',    BANK_NAME],
       ['Acct No', ACCOUNT_NUMBER],
       ['Name',    ACCOUNT_NAME],
-      ['Amount',  '\u20a61,500'],
+      ['Amount',  '\u20a63,000'],
     ];
     lines.forEach(function (pair, idx) {
       var row = document.createElement('div');
@@ -418,8 +418,8 @@
       var sub = document.createElement('p');
       sub.style.cssText = 'color:rgba(255,255,255,0.5);font-size:14px;text-align:center;margin:0 0 24px;line-height:1.6;';
       sub.textContent = isRenewal
-        ? 'Your subscription has expired. Renew for ₦1,500/month to restore your catalog link.'
-        : 'One-time payment of ₦1,500. Your catalog link is yours for life — no monthly fees. Bank transfer. Activated in minutes.';
+        ? 'Your subscription has expired. Renew for ₦3,000 every 3 months to restore your catalog link.'
+        : '₦3,000 covers your first 3 months. Your first quarterly payment activates your store; there is no separate activation fee. Bank transfer.';
 
       // Price badge
       var priceBadge = document.createElement('div');
@@ -431,13 +431,13 @@
       priceRow.style.cssText = 'display:flex;align-items:baseline;justify-content:center;gap:6px;margin-bottom:4px;';
       var priceAmt = document.createElement('span');
       priceAmt.style.cssText = 'color:#a78bfa;font-size:32px;font-weight:900;letter-spacing:-1px;';
-      priceAmt.textContent = '₦1,500';
+      priceAmt.textContent = '₦3,000';
       var pricePer = document.createElement('span');
       pricePer.style.cssText = 'color:rgba(255,255,255,0.4);font-size:14px;';
-      pricePer.textContent = 'one time';
+      pricePer.textContent = 'every 3 months';
       var priceNote = document.createElement('div');
       priceNote.style.cssText = 'color:rgba(255,255,255,0.35);font-size:12px;text-align:center;';
-      priceNote.textContent = 'Inventory management stays free forever';
+      priceNote.textContent = 'Your first quarterly payment activates your store and covers the first 3 months';
       priceRow.appendChild(priceAmt);
       priceRow.appendChild(pricePer);
       priceBadge.appendChild(priceRow);
@@ -458,7 +458,7 @@
         ['Bank',       'Opay (Paycom)'],
         ['Account No', '7035023138'],
         ['Name',       'Moses Olayinka O'],
-        ['Amount',     '₦1,500'],
+        ['Amount',     '₦3,000'],
       ];
       bankLines.forEach(function (pair, idx) {
         var row = document.createElement('div');
@@ -501,7 +501,7 @@
         try { localStorage.setItem(pendingKey(userId), String(Date.now())); } catch (_) {}
 
         // 2. Build pre-filled WhatsApp message
-        var msg = 'Hi, I just transferred ₦1,500 for QuickShop catalog access.\nAccount email: ' + (userEmail || 'N/A') + '\nPlease activate my store link. 🙏';
+        var msg = 'Hi, I just transferred ₦3,000 for QuickShop store access.\nAccount email: ' + (userEmail || 'N/A') + '\nPlease activate my store link. 🙏';
         var waUrl = 'https://wa.me/' + VENDOR_WHATSAPP + '?text=' + encodeURIComponent(msg);
         window.open(waUrl, '_blank', 'noopener,noreferrer');
 
@@ -544,7 +544,7 @@
 
     var msg = document.createElement('p');
     msg.style.cssText = 'color:rgba(255,255,255,0.5);font-size:13px;text-align:center;margin:0 0 20px;line-height:1.65;';
-    msg.textContent = "We've received your WhatsApp message. Once we confirm your \u20a61,500 transfer below, your store link goes live \u2014 usually within a few minutes.";
+    msg.textContent = "We've received your WhatsApp message. Once we confirm your \u20a63,000 transfer below, your store link goes live \u2014 usually within a few minutes.";
 
     // Always show bank details so they can complete the transfer if they haven't yet
     var bankBlock = _buildBankBlock();
@@ -644,7 +644,7 @@
       payBtn.addEventListener('click', function () {
         try { localStorage.setItem(pendingKey(userId), String(Date.now())); } catch (_) {}
         var email = userEmail || 'N/A';
-        var msg = 'Hi, I just transferred \u20a61,500 for QuickShop catalog access.\nAccount email: ' + email + '\nPlease activate my store link. \uD83D\uDE4F';
+        var msg = 'Hi, I just transferred \u20a63,000 for QuickShop store access.\nAccount email: ' + email + '\nPlease activate my store link. \uD83D\uDE4F';
         window.open('https://wa.me/' + VENDOR_WHATSAPP + '?text=' + encodeURIComponent(msg), '_blank', 'noopener,noreferrer');
         backdrop.remove();
         _showSentConfirmation(userId);
@@ -655,7 +655,7 @@
       var followUp = document.createElement('a');
       var followMsg = elapsed > 15 * 60 * 1000
         ? "Hi, I'm following up on my QuickShop catalog payment. Has my store been activated?"
-        : "Hi, I sent a transfer for QuickShop catalog access. Can you confirm receipt? \uD83D\uDE4F";
+        : "Hi, I sent a transfer for QuickShop store access. Can you confirm receipt? \uD83D\uDE4F";
       followUp.href = 'https://wa.me/' + VENDOR_WHATSAPP + '?text=' + encodeURIComponent(followMsg);
       followUp.target = '_blank';
       followUp.rel = 'noopener noreferrer';
