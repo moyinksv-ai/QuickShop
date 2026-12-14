@@ -94,7 +94,7 @@ function renderMetadata(shell, metadata) {
     '<link rel="canonical" href="' + canonical + '" />',
     '<meta name="robots" content="index, follow" />',
     '<meta property="og:type" content="website" />',
-    '<meta property="og:site_name" content="QuickShop" />',
+    '<meta property="og:site_name" content="' + title + '" />',
     '<meta property="og:title" content="' + title + '" />',
     '<meta property="og:description" content="' + description + '" />',
     '<meta property="og:url" content="' + canonical + '" />',
@@ -158,8 +158,10 @@ async function getPublicStore(slug) {
   const name = String(profile.business_name || profile.name || 'Store').trim().slice(0, 200) || 'Store';
   const tagline = String(profile.tagline || '').trim().slice(0, 120);
   return {
-    title: name + ' — QuickShop',
-    description: tagline ? name + '. ' + tagline : 'Browse ' + name + '\'s catalog and order via WhatsApp.',
+    title: name,
+    description: (tagline
+      ? tagline + ' · Shop ' + name + ' directly.'
+      : 'Browse ' + name + '\'s products and order directly via WhatsApp.').slice(0, 180),
     image: image || SITE_ORIGIN + '/pwa-512.png'
   };
 }
