@@ -334,8 +334,13 @@ test('password login never reveals the previous vendor shell before auth-scoped 
   assert.ok(authStart >= 0 && authEnd > authStart, 'verified auth-state handler must be present');
   const authHandler = appSource.slice(authStart, authEnd);
   const hydrate = authHandler.indexOf('await Promise.race([');
-  const scopedLoad = authHandler.indexOf('loadLocalData(user.id)');
+  const staleGuard = authHandler.indexOf('if (!currentUser || currentUser.id !== user.id) return;', hydrate);
   const expose = authHandler.indexOf("document.body.classList.add('mode-app')");
-  assert.ok(hydrate >= 0 && scopedLoad > hydrate && expose > scopedLoad,
-    'the authenticated shell must remain hidden until profile hydration and user-scoped local state loading complete');
+  const scopedLoad = authHandler.indexOf('loadLocalData(user.id)');
+  const sync = authHandler.indexOf('await syncCloudData(user, { force: true })');
+  const postSyncGuard = authHandler.indexOf('if (!currentUser || currentUser.id !== user.id) return;', sync);
+  assert.ok(hydrate >= 0 && staleGuard > hydrate && expose > staleGuard && scopedLoad > expose,
+    'only the current verified user may expose the shell, after profile hydration and identity revalidation');
+  assert.ok(sync > scopedLoad && postSyncGuard > sync,
+    'a superseded auth callback must stop after its in-flight cloud sync resolves');
 });
