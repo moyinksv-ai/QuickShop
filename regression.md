@@ -1484,3 +1484,36 @@ Before release, verify these invariants on the exact PR head:
 - DB constraint, allocator, Vercel rewrite, browser route parser, social metadata validator and vendor UI validator must agree.
 - Existing legacy `profiles.slug` UUID/slug/token links remain unchanged. No public-slug backfill. Clear only the owner's explicitly disposable test allocation after code/migration release approval.
 - SQL validation covers concatenation, phone-digit removal, reserved names, immutability and numeric collision suffixes; route/API tests reject hyphenated clean paths.
+
+
+## 2026-12-14 — Login account-switch stale-home flash
+
+- Password login must not set qs_session_active or add body.mode-app directly after signInWithPassword. Only the verified Supabase auth-state path may expose the vendor shell, after profile hydration and user-scoped local state initialization.
+- If an asynchronous auth callback resumes after another account has signed in or the user has signed out, it must compare currentUser.id with the callback's user.id after awaited profile hydration and cloud sync, then stop if superseded. A previous account's rendered home must never be visible to a newly authenticated account.
+- tests/boot-reliability.test.js covers the early-shell exposure invariant and stale-callback identity checks. Keep this as a behavioural release gate; do not replace it with a timeout/delay-based visual mask.
+
+
+## 2026-12-15 — Landing promise wording
+
+- Landing hero and closing brand line use the complete promise **“Your shop. Your products. One link.”** Keep “products” plural because the store link represents the seller's catalogue. Do not shorten it to “Your shop. One link.” or change it to singular.
+
+
+## 2026-12-15 — Auth transition generation and shell ordering
+
+- Every `handleAuthUser` invocation starts a new auth-transition generation. A delayed callback may continue only while both its generation token and user ID remain current; user-ID equality alone is insufficient because the same user can sign out and sign back in.
+- `handleAuthLogout` invalidates all outstanding auth-transition generations.
+- When the auth identity changes, remove `mode-app`, enter the auth-pending state and clear the prior in-memory vendor state immediately. Never leave vendor A's home visible while vendor B's profile/local state is loading.
+- For a verified current user, complete profile hydration and identity/generation revalidation, then call `loadLocalData(user.id)` before adding `mode-app`. Do not expose the shell or navigation before the user-scoped local snapshot and UI have initialized.
+- Password login and OTP verification handlers must not set `qs_session_active` or add `mode-app` directly. The verified Supabase auth-state handler owns session activation and shell exposure.
+- `tests/boot-reliability.test.js` must keep a deferred-promise behavioural test proving that A cannot apply after B starts, that a newer generation for the same user invalidates the earlier callback, and that sign-out invalidates pending work. Integration assertions also cover OTP and local-state-before-shell ordering.
+- No delay-based masking substitute. Preserve offline recovery only for the exact cached user identity; do not weaken the existing startup/offline identity checks.
+
+- Extend the generation guard after every awaited account-sensitive operation in `handleAuthUser`, including referral resolution/attribution and pending queue recovery; a guard only after profile hydration and initial sync is insufficient.
+
+
+## 2026-12-15 — Landing metadata and hero hierarchy
+
+- Root page `title`, description, Open Graph and Twitter title/description must accurately describe QuickShop as an online store and shareable product link, not the legacy inventory/sales/notes positioning.
+- The hero must retain the full three-part promise. The “One link.” span uses 1.23× base headline size, restrained `#a5b4fc` brand accent and a brief initial fade/translate reveal (no bounce); the 1.23 ratio is based on Inter ExtraBold text advances with the existing headline letter spacing. Preserve line-width parity with “Your shop.”.
+- The emphasis animation must only run when `prefers-reduced-motion: no-preference`; users requesting reduced motion receive the static emphasized text.
+- Tests assert metadata, hero span, sizing, color, reveal and absence of legacy title/description copy.

@@ -60,8 +60,18 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="QuickShop">
-  <meta name="description" content="QuickShop — Inventory, sales, and profits in real time. Works offline." />
-  <title>QuickShop — Inventory + Sales + Notes</title>
+  <meta name="description" content="Create your online store with QuickShop. Bring your products together in one shareable link for WhatsApp, Instagram and customers." />
+  <meta name="robots" content="index,follow" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="QuickShop" />
+  <meta property="og:locale" content="en_NG" />
+  <meta property="og:url" content="https://quickshopper.vercel.app/" />
+  <meta property="og:title" content="QuickShop — Your Shop. Your Products. One Link." />
+  <meta property="og:description" content="Create your online store with QuickShop. Bring your products together in one shareable link for WhatsApp, Instagram and customers." />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="QuickShop — Your Shop. Your Products. One Link." />
+  <meta name="twitter:description" content="Create your online store with QuickShop. Bring your products together in one shareable link for WhatsApp, Instagram and customers." />
+  <title>QuickShop — Your Shop. Your Products. One Link.</title>
   <script src="referral-capture.js" defer></script>
   <link rel="stylesheet" href="styless.css">
   <!-- Sentry error monitoring — load first so it catches all subsequent errors -->
@@ -303,6 +313,28 @@
       color: #fff; margin: 0 0 18px;
     }
     #qs-landing .ql-h1 em { font-style: normal; color: rgba(255,255,255,0.5); }
+    /* Inter ExtraBold glyph metrics at 100px: "Your shop." is 534.03px
+       and "One link." is 437.48px. With the headline's -0.04em tracking,
+       the matching size ratio is 1.2304; 1.23 keeps both visible lines
+       effectively the same rendered width while giving the promise hierarchy. */
+    #qs-landing .ql-one-link {
+      display: inline-block;
+      font-size: 1.23em;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      white-space: nowrap;
+      color: #a5b4fc;
+    }
+    @keyframes ql-one-link-arrive {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #qs-landing .ql-one-link {
+        animation: ql-one-link-arrive .46s cubic-bezier(.16,1,.3,1) .24s both;
+      }
+    }
     #qs-landing .ql-sub {
       font-size: 16px; line-height: 1.65; color: rgba(255,255,255,0.58);
       margin: 0 0 28px; max-width: 38ch; font-weight: 400;
@@ -767,13 +799,12 @@
 
         <h1 class="ql-h1 ql-anim-2">
           Your shop.<br>
-          <em>Your profits.</em><br>
-          In your pocket.
+          <em>Your products.</em><br>
+          <span class="ql-one-link">One link.</span>
         </h1>
 
         <p class="ql-sub ql-anim-3">
-          Track inventory, record sales, and see where you stand —
-          even without internet.
+          Give your products a proper home online. Share one store link on WhatsApp, Instagram and anywhere customers find you.
         </p>
       </div>
     </div>
@@ -781,7 +812,7 @@
     <!-- CTA zone: sits below image in plain dark background -->
     <div class="ql-hero-cta-zone">
       <div class="ql-hero-btns ql-anim-4">
-        <button class="ql-btn-main" id="qs-hero-up">Start for free</button>
+        <button class="ql-btn-main" id="qs-hero-up">Create your store</button>
         <a class="ql-btn-ghost" href="search.html">Browse market →</a>
       </div>
       <div class="ql-signin-row ql-anim-5">
@@ -794,43 +825,43 @@
 
   <div class="ql-stats" aria-label="Social proof">
     <div class="ql-stat">
-      <span class="ql-stat-n">5k+</span>
-      <span class="ql-stat-l">Vendors active</span>
+      <span class="ql-stat-n">One link</span>
+      <span class="ql-stat-l">Your products in one place</span>
     </div>
     <div class="ql-stat">
-      <span class="ql-stat-n">₦2.4B</span>
-      <span class="ql-stat-l">Sales recorded</span>
+      <span class="ql-stat-n">Your store</span>
+      <span class="ql-stat-l">Your name and products</span>
     </div>
     <div class="ql-stat">
-      <span class="ql-stat-n">Works</span>
-      <span class="ql-stat-l">Without internet</span>
+      <span class="ql-stat-n">WhatsApp</span>
+      <span class="ql-stat-l">Customers contact you directly</span>
     </div>
     <div class="ql-stat">
-      <span class="ql-stat-n">Free</span>
-      <span class="ql-stat-l">To start, always</span>
+      <span class="ql-stat-n">Offline</span>
+      <span class="ql-stat-l">Keep working without internet</span>
     </div>
   </div>
 
   <div class="ql-screens" aria-label="App screenshots" role="img">
     <div class="ql-screen-wrap">
-      <img src="home.png" alt="QuickShop home screen" loading="lazy" />
-      <div class="ql-screen-caption">Home</div>
+      <img src="home.png" alt="QuickShop vendor dashboard" loading="lazy" />
+      <div class="ql-screen-caption">Your dashboard</div>
     </div>
     <div class="ql-screen-wrap">
-      <img src="inventory.png" alt="Inventory view" loading="lazy" />
-      <div class="ql-screen-caption">Inventory</div>
+      <img src="inventory.png" alt="QuickShop vendor inventory with scan, import and product controls" loading="lazy" />
+      <div class="ql-screen-caption">Manage products</div>
     </div>
     <div class="ql-screen-wrap">
-      <img src="store.png" alt="AI Insights" loading="lazy" />
-      <div class="ql-screen-caption">Store front</div>
+      <img src="store.png" alt="Customer-facing QuickShop online storefront" loading="lazy" />
+      <div class="ql-screen-caption">Your online store</div>
     </div>
     <div class="ql-screen-wrap">
-      <img src="store-front.png" alt="Reports" loading="lazy" />
-      <div class="ql-screen-caption">Store front</div>
+      <img src="store-front.png" alt="Customer view of a product in a QuickShop store" loading="lazy" />
+      <div class="ql-screen-caption">Product details</div>
     </div>
     <div class="ql-screen-wrap">
-      <img src="reports.png" alt="Reports" loading="lazy" />
-      <div class="ql-screen-caption">Reports</div>
+      <img src="reports.png" alt="QuickShop vendor sales and performance reports" loading="lazy" />
+      <div class="ql-screen-caption">Sales reports</div>
     </div>
   </div>
   <p class="ql-screens-hint">← swipe to explore →</p>
@@ -839,8 +870,8 @@
 
   <section class="ql-section" aria-label="How it works">
     <div class="ql-eyebrow ql-reveal">How it works</div>
-    <h2 class="ql-h2 ql-reveal ql-reveal-delay-1">From first product to first sale in under 5 minutes.</h2>
-    <p class="ql-h2-sub ql-reveal ql-reveal-delay-2">No manual. No tutorial. Just three steps and you're running.</p>
+    <h2 class="ql-h2 ql-reveal ql-reveal-delay-1">Set up your shop. Share it with customers.</h2>
+    <p class="ql-h2-sub ql-reveal ql-reveal-delay-2">A simple place for your products, with one link you can share anywhere.</p>
 
     <div class="ql-steps">
       <div class="ql-step ql-reveal ql-reveal-delay-1">
@@ -857,9 +888,9 @@
       <div class="ql-step ql-reveal ql-reveal-delay-2">
         <div class="ql-step-num">02</div>
         <div class="ql-step-body">
-          <div class="ql-step-title">Record sales as they happen</div>
-          <p class="ql-step-desc">Tap a product, enter how many you sold, confirm. Stock drops automatically. Revenue and profit update in real time. Works the same whether you're online or not — everything syncs when you reconnect.</p>
-          <div class="ql-step-tip">💡 Scan barcodes at checkout for even faster recording</div>
+          <div class="ql-step-title">Share your store link</div>
+          <p class="ql-step-desc">Your products appear in a customer-friendly online store with photos, prices and product details. Copy your link and share it on WhatsApp, Instagram or anywhere your customers already reach you.</p>
+          <div class="ql-step-tip">💡 Your catalogue stays up to date as you manage your products</div>
         </div>
       </div>
 
@@ -868,9 +899,9 @@
       <div class="ql-step ql-reveal ql-reveal-delay-3">
         <div class="ql-step-num">03</div>
         <div class="ql-step-body">
-          <div class="ql-step-title">Share your catalog on WhatsApp</div>
-          <p class="ql-step-desc">Go to Settings → Share Catalog. Copy the link. Paste it anywhere — WhatsApp, Instagram, a group chat. Customers tap the link, see your full product list with photos and prices, and message you directly to order. No app download. No account needed on their end.</p>
-          <div class="ql-step-tip">💡 Your catalog updates automatically when you add, sell or edit products</div>
+          <div class="ql-step-title">Customers contact you to order</div>
+          <p class="ql-step-desc">Customers open your store link, browse your products and message you directly on WhatsApp. They do not need to install QuickShop or create an account to view your store.</p>
+          <div class="ql-step-tip">💡 Keep using the WhatsApp and Instagram channels your customers know</div>
         </div>
       </div>
     </div>
@@ -920,30 +951,30 @@
 
   <section class="ql-section" aria-label="QuickShop Marketplace">
     <div class="ql-eyebrow ql-reveal">Marketplace</div>
-    <h2 class="ql-h2 ql-reveal ql-reveal-delay-1">Your products, searchable by anyone.</h2>
-    <p class="ql-h2-sub ql-reveal ql-reveal-delay-2">Every product you add becomes discoverable on the QuickShop Marketplace — a public search page where buyers find and compare vendors. No extra setup.</p>
+    <h2 class="ql-h2 ql-reveal ql-reveal-delay-1">Get discovered on the QuickShop Marketplace.</h2>
+    <p class="ql-h2-sub ql-reveal ql-reveal-delay-2">The QuickShop Marketplace gives shoppers another place to discover products and explore participating vendors. It's in trial as we continue improving the buyer experience.</p>
 
     <div class="ql-market-grid ql-reveal ql-reveal-delay-2">
       <div class="ql-market-card">
         <div class="ql-market-icon">🔍</div>
-        <div class="ql-market-title">Buyers search, you get found</div>
-        <p class="ql-market-body">Customers type a product name and see every vendor selling it — including you. Your price, your store, one tap away.</p>
+        <div class="ql-market-title">Buyers discover products</div>
+        <p class="ql-market-body">Shoppers can search for products and explore listings from participating QuickShop stores in one place.</p>
       </div>
       <div class="ql-market-card">
         <div class="ql-market-icon">📊</div>
-        <div class="ql-market-title">Compare prices, win on value</div>
-        <p class="ql-market-body">Buyers see all vendors side by side. Being on the marketplace means your price speaks for itself — no middleman, no commission.</p>
+        <div class="ql-market-title">Explore vendors and offers</div>
+        <p class="ql-market-body">The marketplace helps shoppers browse available products and compare what participating vendors offer.</p>
       </div>
       <div class="ql-market-card">
         <div class="ql-market-icon">💬</div>
-        <div class="ql-market-title">Order directly on WhatsApp</div>
-        <p class="ql-market-body">There's no cart, no checkout, no platform fee. A buyer taps your store, opens WhatsApp, and messages you directly. That's it.</p>
+        <div class="ql-market-title">Connect with vendors</div>
+        <p class="ql-market-body">When shoppers find something they like, they can move from browsing to contacting the vendor directly on WhatsApp.</p>
       </div>
     </div>
 
     <div class="ql-market-cta ql-reveal ql-reveal-delay-3">
       <a href="search.html" class="ql-market-link">Browse the marketplace →</a>
-      <span class="ql-market-note">See what buyers see when they search for your products</span>
+      <span class="ql-market-note">Explore products from participating QuickShop stores</span>
     </div>
   </section>
 
@@ -978,32 +1009,30 @@
 
   <section class="ql-section" aria-label="Pricing">
     <div class="ql-eyebrow ql-reveal">Pricing</div>
-    <h2 class="ql-h2 ql-reveal ql-reveal-delay-1">Start free. Upgrade when ready.</h2>
-    <p class="ql-h2-sub ql-reveal ql-reveal-delay-2">No credit card. No trial. The free plan is free forever.</p>
+    <h2 class="ql-h2 ql-reveal ql-reveal-delay-1">Straightforward pricing. No extra activation charge.</h2>
+    <p class="ql-h2-sub ql-reveal ql-reveal-delay-2">One quarterly payment gives your store its first three months.</p>
 
     <div class="ql-plans">
       <div class="ql-plan ql-plan-free ql-reveal ql-reveal-delay-1">
-        <div class="ql-pill ql-pill-free">Free forever</div>
-        <div class="ql-plan-name">Starter</div>
-        <div class="ql-plan-price">₦0 <span>/ month</span></div>
-        <p class="ql-plan-sub">Everything you need to run a solo operation from day one.</p>
+        <div class="ql-pill ql-pill-free">Before activation</div>
+        <div class="ql-plan-name">Set up your shop</div>
+        <div class="ql-plan-price">Create <span>your account</span></div>
+        <p class="ql-plan-sub">Create your account, add your products and get your store ready before making your first quarterly payment.</p>
         <div class="ql-plan-feats">
-          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Unlimited products</div>
-          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Sales recording &amp; profit tracking</div>
-          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Offline mode + auto-sync</div>
-          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Notes &amp; activity log</div>
-          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Basic reports (7 days)</div>
+          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Set up your business profile</div>
+          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Add and organise products</div>
+          <div class="ql-plan-feat"><span class="ql-pf-emerald">✓</span>Prepare your online store</div>
         </div>
-        <button class="ql-plan-btn ql-plan-btn-free" id="qs-plan-free">Get Started Free</button>
+        <button class="ql-plan-btn ql-plan-btn-free" id="qs-plan-free">Create your account</button>
       </div>
 
       <div class="ql-plan ql-plan-pro ql-reveal ql-reveal-delay-2">
-        <div class="ql-pill ql-pill-pro">Most popular</div>
-        <div class="ql-plan-name">Pro</div>
-        <div class="ql-plan-price">₦1,500 <span>/ month</span></div>
-        <p class="ql-plan-sub">Deeper insight and more control as your business grows.</p>
+        <div class="ql-pill ql-pill-pro">Quarterly</div>
+        <div class="ql-plan-name">QuickShop Store</div>
+        <div class="ql-plan-price">₦3,000 <span>/ 3 months</span></div>
+        <p class="ql-plan-sub">Your public online store, catalogue link and tools to manage your products and sales.</p>
         <div class="ql-plan-feats">
-          <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>Everything in Starter</div>
+          <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>Product, stock and sales tools</div>
           <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>6-month reports &amp; trend analysis</div>
           <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>CSV export for all data</div>
           <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>WhatsApp catalog sharing</div>
@@ -1011,7 +1040,8 @@
           <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>Smart stock insights</div>
           <div class="ql-plan-feat"><span class="ql-pf-indigo">✓</span>Priority support</div>
         </div>
-        <button class="ql-plan-btn ql-plan-btn-pro" id="qs-plan-pro">Start with Pro</button>
+        <p class="ql-plan-sub">Your first quarterly payment activates your store and covers the first three months. No separate activation fee.</p>
+        <button class="ql-plan-btn ql-plan-btn-pro" id="qs-plan-pro">Continue to create account</button>
       </div>
     </div>
   </section>
@@ -1021,11 +1051,11 @@
   <section class="ql-final" aria-label="Call to action">
     <div class="ql-final-orb" aria-hidden="true"></div>
     <div class="ql-final-inner ql-reveal">
-      <h2 class="ql-final-h">Your stock isn't going<br>to track itself.</h2>
-      <p class="ql-final-sub">Less than 2 minutes to set up. Free to start. See exactly where your business stands — right now.</p>
-      <button class="ql-final-btn" id="qs-final">Create Your Free Account</button>
-      <p class="ql-final-friction">Add your first product in under 60 seconds. No tutorial needed.</p>
-      <div class="ql-final-note">No credit card &nbsp;·&nbsp; No expiry &nbsp;·&nbsp; Cancel anytime</div>
+      <h2 class="ql-final-h">Give your products<br>a place of their own.</h2>
+      <p class="ql-final-sub">Bring your products together, create your store link and share it with the customers you already reach.</p>
+      <button class="ql-final-btn" id="qs-final">Create your QuickShop account</button>
+      <p class="ql-final-friction">Your shop. Your products. One link.</p>
+      <div class="ql-final-note">₦3,000 every 3 months &nbsp;·&nbsp; No separate activation fee</div>
     </div>
   </section>
 
@@ -1052,7 +1082,7 @@
         <button id="btnShowSignup" type="button">Create a free account →</button>
       </div><div id="signupForm" style="display:none;flex-direction:column;">
     <div class="auth-form-title">Create your account</div>
-    <div class="auth-form-sub">Free forever. No credit card needed.</div>
+    <div class="auth-form-sub">Create your account and set up your shop.</div>
     <input id="signupName" placeholder="Your full name" type="text" class="auth-input" autocomplete="name" />
     <input id="signupBusiness" placeholder="Business name (optional)" type="text" class="auth-input" autocomplete="organization" />
     <input id="signupEmail" placeholder="Email address" type="email" class="auth-input" autocomplete="email" />

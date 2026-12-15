@@ -317,3 +317,99 @@ test('clean public store navigation never substitutes the root landing cache', a
   assert.equal(response.status, 503);
   assert.doesNotMatch(await response.text(), /vendor landing/);
 });
+
+
+test('landing metadata and hero one-link emphasis match the product promise', () => {
+  assert.match(indexSource, /<title>QuickShop — Your Shop\. Your Products\. One Link\.<\/title>/);
+  assert.match(indexSource, /name="description" content="Create your online store with QuickShop\./);
+  assert.match(indexSource, /property="og:title" content="QuickShop — Your Shop\. Your Products\. One Link\."/);
+  assert.match(indexSource, /property="og:description" content="Create your online store with QuickShop\./);
+  assert.match(indexSource, /name="twitter:card" content="summary"/);
+  assert.match(indexSource, /name="twitter:title" content="QuickShop — Your Shop\. Your Products\. One Link\."/);
+  assert.match(indexSource, /<span class="ql-one-link">One link\.<\/span>/);
+  assert.match(indexSource, /\.ql-one-link\s*\{[^}]*font-size:\s*1\.23em;[^}]*color:\s*#a5b4fc;/);
+  assert.match(indexSource, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*#qs-landing \.ql-one-link\s*\{\s*animation: ql-one-link-arrive/);
+  assert.match(indexSource, /@keyframes ql-one-link-arrive\s*\{\s*from \{ opacity: 0; transform: translateY\(8px\); \}\s*to \{ opacity: 1; transform: translateY\(0\); \}/);
+  assert.doesNotMatch(indexSource, /QuickShop — Inventory \+ Sales \+ Notes|Inventory, sales, and profits in real time/);
+});
+
+test('auth transition gate rejects delayed callbacks from another account or generation', async () => {
+  const gate = boot.createAuthTransitionGate();
+  const effects = [];
+  let resolveA;
+  let resolveB;
+  const waitA = new Promise(resolve => { resolveA = resolve; });
+  const waitB = new Promise(resolve => { resolveB = resolve; });
+
+  const tokenA = gate.begin('vendor-A');
+  const callbackA = (async () => {
+    await waitA;
+    if (gate.isCurrent(tokenA, 'vendor-A')) effects.push('vendor-A');
+  })();
+
+  const tokenB = gate.begin('vendor-B');
+  const callbackB = (async () => {
+    await waitB;
+    if (gate.isCurrent(tokenB, 'vendor-B')) effects.push('vendor-B');
+  })();
+
+  resolveA();
+  await callbackA;
+  assert.deepEqual(effects, [], 'a delayed previous account must not apply after account B starts');
+  resolveB();
+  await callbackB;
+  assert.deepEqual(effects, ['vendor-B']);
+
+  const oldSameUserGeneration = gate.begin('vendor-A');
+  gate.begin('vendor-A');
+  assert.equal(gate.isCurrent(oldSameUserGeneration, 'vendor-A'), false,
+    'a repeated auth event for the same user must invalidate its earlier async callback');
+  const beforeSignOut = gate.begin('vendor-A');
+  gate.invalidate();
+  assert.equal(gate.isCurrent(beforeSignOut, 'vendor-A'), false,
+    'sign-out must invalidate every pending auth callback');
+});
+
+test('auth shell is isolated, user-local state loads first, and OTP cannot expose it early', () => {
+  const loginStart = appSource.indexOf('const handleLoginSubmit = async (e) =>');
+  const loginEnd = appSource.indexOf("loginForm.addEventListener('submit', handleLoginSubmit)", loginStart);
+  assert.ok(loginStart >= 0 && loginEnd > loginStart, 'password login handler must be present');
+  const loginHandler = appSource.slice(loginStart, loginEnd);
+  assert.doesNotMatch(loginHandler, /classList\.add\(['"]mode-app['"]\)/);
+  assert.doesNotMatch(loginHandler, /setItem\(['"]qs_session_active['"],\s*['"]true['"]\)/);
+
+  const otpStart = appSource.indexOf("const btnCheckVerification = $('btnCheckVerification')");
+  const otpEnd = appSource.indexOf("const btnLogoutFromVerification", otpStart);
+  assert.ok(otpStart >= 0 && otpEnd > otpStart, 'OTP verification handler must be present');
+  const otpHandler = appSource.slice(otpStart, otpEnd);
+  assert.doesNotMatch(otpHandler, /classList\.add\(['"]mode-app['"]\)/,
+    'OTP must wait for the verified Supabase auth-state transition');
+  assert.doesNotMatch(otpHandler, /setItem\(['"]qs_session_active['"],\s*['"]true['"]\)/);
+
+  const authStart = appSource.indexOf('async function handleAuthUser(user)');
+  const authEnd = appSource.indexOf('let _signOutRequestInProgress', authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart);
+  const authHandler = appSource.slice(authStart, authEnd);
+  const hydration = authHandler.indexOf('await Promise.race([');
+  const hydrateGuard = authHandler.indexOf('_authTransitionGate.isCurrent(authTransitionToken, user.id)', hydration);
+  const scopedLoad = authHandler.indexOf('loadLocalData(user.id)');
+  const expose = authHandler.indexOf("document.body.classList.add('mode-app')");
+  const sync = authHandler.indexOf('await syncCloudData(user, { force: true })');
+  const syncGuard = authHandler.indexOf('_authTransitionGate.isCurrent(authTransitionToken, user.id)', sync);
+  assert.ok(hydration >= 0 && hydrateGuard > hydration);
+  assert.ok(scopedLoad > hydrateGuard && expose > scopedLoad,
+    'the current account local snapshot and UI must be ready before exposing mode-app');
+  assert.ok(sync > expose && syncGuard > sync,
+    'a superseded account must stop after cloud sync resolves');
+  assert.match(authHandler, /await _refClient\.rpc\('resolve_referral_code'[\s\S]{0,220}_authTransitionGate\.isCurrent/);
+  assert.match(authHandler, /await _refClient\.rpc\('set_my_referrer'[\s\S]{0,220}_authTransitionGate\.isCurrent/);
+  assert.match(authHandler, /await window\.qsdb\.getAllPending\(user\.id\)[\s\S]{0,220}_authTransitionGate\.isCurrent/);
+  assert.match(authHandler, /previousUserId !== user\.id[\s\S]*?classList\.remove\('mode-app'\)[\s\S]*?loadLocalData\(null\)/,
+    'switching identities must mask and clear the previous vendor state immediately');
+  assert.match(authHandler, /_authTransitionGate\.begin\(user && user\.id\)/);
+  const logoutStart = appSource.indexOf('function handleAuthLogout(options = {})');
+  const logoutEnd = appSource.indexOf('function initOnlineOfflineHandlers()', logoutStart);
+  assert.ok(logoutStart >= 0 && logoutEnd > logoutStart);
+  assert.match(appSource.slice(logoutStart, logoutEnd), /_authTransitionGate\.invalidate\(\)/,
+    'sign-out must invalidate pending auth work');
+});

@@ -1727,8 +1727,10 @@ function handleTouchEnd() {
             toast('Please verify your email before logging in', 'error');
             return;
           }
-          localStorage.setItem('qs_session_active', 'true');
-          document.body.classList.add('mode-app');
+          // Do not expose the vendor shell here. SIGNED_IN is handled by
+          // initAuth/handleAuthUser, which loads the authenticated user's
+          // scoped local state before enabling mode-app. Activating it here
+          // can briefly reveal the previous account's already-rendered home.
           toast('Login successful');
         } catch (e) {
           errlog('login error', e);
@@ -1932,8 +1934,8 @@ function handleTouchEnd() {
           const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'signup' });
           if (error) throw error;
           try { localStorage.removeItem('qs_pending_verification_email'); } catch (_) {}
-          localStorage.setItem('qs_session_active', 'true');
-          document.body.classList.add('mode-app');
+          // The Supabase SIGNED_IN event owns session activation and shell
+          // exposure. Do not reveal the vendor app directly from the OTP form.
           toast('Email verified! Welcome to QuickShop.');
         } catch (e) {
           errlog('verify OTP error', e);
@@ -2194,7 +2196,11 @@ function handleTouchEnd() {
     if (writable) { try { window.__QS_SUPABASE.user = user; } catch(_) {} }
   }
 
+  const _authTransitionGate = window.QSBootRecovery.createAuthTransitionGate();
+
   async function handleAuthUser(user) {
+    const authTransitionToken = _authTransitionGate.begin(user && user.id);
+    const previousUserId = currentUser && currentUser.id;
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
     document.body.classList.remove('qs-startup-pending');
@@ -2203,6 +2209,14 @@ function handleTouchEnd() {
     }
     currentUser = user;
     setSupabaseUser(user);
+    // Mask and clear the previous vendor's rendered state immediately when
+    // Supabase reports a different account. The new account's own local
+    // snapshot is loaded before the vendor shell is exposed again.
+    if (previousUserId && previousUserId !== user.id) {
+      document.body.classList.remove('mode-app');
+      document.body.classList.add('qs-auth-pending');
+      loadLocalData(null);
+    }
     // Smart check: only block if BOTH fields are null.
     // When verification is OFF, Supabase auto-sets confirmed_at even if
     // email_confirmed_at is null. Checking only email_confirmed_at blocks
@@ -2238,6 +2252,10 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       })
     ]);
     if (_profileHydrationTimer) clearTimeout(_profileHydrationTimer);
+    // A newer sign-in or sign-out may have superseded this async auth callback.
+    // Never let a stale profile response reveal or hydrate the previous account.
+    if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+        !currentUser || currentUser.id !== user.id) return;
     if (_profileHydrationResult === false) {
       toast('Your account is ready. We will finish setting up your store details when the connection is available.', 'info');
     }
@@ -2251,15 +2269,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         user_metadata: user.user_metadata || {}
       }));
     } catch(_) {}
-    document.body.classList.add('mode-app');
-    document.body.classList.remove('qs-auth-pending'); // auth resolved — allow landing rules to apply
     // Set Sentry user context — use ID only, never email (no PII in error reports)
     if (typeof Sentry !== 'undefined') {
       Sentry.setUser({ id: user.id });
     }
     const loginScreen = $('loginScreen');
     if (loginScreen) loginScreen.style.display = 'none';
-    setBottomNavVisible(true);
     const userEmailEl = $('userEmail');
     if (userEmailEl) userEmailEl.textContent = user.email || '—';
     const userDisplayNameEl = $('userDisplayName');
@@ -2269,6 +2284,12 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
       userDisplayNameEl.textContent = displayName ? `Name: ${displayName}` : '';
     }
     loadLocalData(user.id);
+    // Only reveal the shell after this account's local state and UI are ready.
+    if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+        !currentUser || currentUser.id !== user.id) return;
+    document.body.classList.add('mode-app');
+    document.body.classList.remove('qs-auth-pending'); // auth resolved — allow landing rules to apply
+    setBottomNavVisible(true);
 
     // Show the existing-vendor invitation as soon as the authenticated app
     // shell is available. The profile read is non-blocking and scoped; it does
@@ -2284,6 +2305,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     }
 
     const initialSyncResult = await syncCloudData(user, { force: true });
+    if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+        !currentUser || currentUser.id !== user.id) return;
 
     // ── Durable referral attribution ─────────────────────────────────────
     // Pending click survives navigation, refresh, PWA restarts, and OTP delay.
@@ -2309,6 +2332,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const _refClient = getClient();
         if (_isRefCode && _refClient) {
           const { data: _resolvedRef, error: _resolveError } = await _refClient.rpc('resolve_referral_code', { p_code: _pendingReferral.toLowerCase() });
+          if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+              !currentUser || currentUser.id !== user.id) return;
           if (_resolveError) throw _resolveError;
           _referrerId = typeof _resolvedRef === 'string' ? _resolvedRef : null;
           if (!_referrerId) {
@@ -2318,6 +2343,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         }
         if (_referrerId && _referrerId !== user.id && _refClient) {
           const { error: _attribError } = await _refClient.rpc('set_my_referrer', { ref_id: _referrerId });
+          if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+              !currentUser || currentUser.id !== user.id) return;
           if (_attribError) throw _attribError;
           try {
             localStorage.removeItem('qs_pending_referral');
@@ -2343,13 +2370,21 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         window.qsdb && window.qsdb.addPendingChange && state.products && state.products.length > 0) {
       try {
         const pending = await window.qsdb.getAllPending(user.id);
+        if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+            !currentUser || currentUser.id !== user.id) return;
         const alreadyQueued = new Set(pending.map(p => p.item && (p.item.id || p.item.productId)).filter(Boolean));
         for (const p of state.products) {
           if (!alreadyQueued.has(p.id)) {
             await window.qsdb.addPendingChange({ type: 'addProduct', item: p });
+            if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+                !currentUser || currentUser.id !== user.id) return;
           }
         }
+        if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+            !currentUser || currentUser.id !== user.id) return;
         await window.qsdb.syncPendingToSupabase();
+        if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+            !currentUser || currentUser.id !== user.id) return;
       } catch(e) { errlog('bootstrap product push failed', e); }
     }
     document.dispatchEvent(new Event('qs:user:auth'));
@@ -2425,6 +2460,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
   }
 
   function handleAuthLogout(options = {}) {
+    _authTransitionGate.invalidate();
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {

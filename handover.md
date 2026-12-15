@@ -1,4 +1,17 @@
 # QuickShop Engineering Handover
+
+## 2026-12-15 — PR #39 landing/pricing refresh and account-transition hardening (active; owner QA pending)
+
+- PR #39 remains open on `marketing/landing-pricing-refresh-2026-12-14`; it is not merged or production-released. The workstream preserves the existing QuickShop identity.
+- Approved landing promise: **“Your shop. Your products. One link.”** Both hero and closing brand line must use the plural “products”.
+- Public offer remains **₦3,000 every three months**. Account setup and product preparation can happen before activation; the first quarterly payment activates the store and covers the first three months. There is no separate activation charge. Founder-tier terms are not advertised.
+- Marketplace is described as an additional discovery surface and explicitly marked as being in trial; no guaranteed sales, buyer volume or unsupported metrics are claimed.
+- Share Catalog's customer-facing amount and WhatsApp confirmation copy were aligned to ₦3,000 quarterly. Payment RPCs, subscription checks, activation/renewal logic, entitlements, database/schema, production data and catalogue/egress behaviour were not changed.
+- Account transition hardening: auth callbacks carry a generation token so a delayed callback cannot resume after a newer sign-in/sign-out (including same-user reauthentication). When the authenticated identity changes, the prior shell is masked and its in-memory state cleared immediately. The new account's own local snapshot and UI are initialized before `mode-app` is exposed. OTP verification no longer sets session-active state or exposes the shell directly; the verified Supabase auth-state event owns that transition.
+- Behavioural regression coverage exercises deferred A→B callback completion, same-user generation invalidation and sign-out invalidation. Integration guards verify OTP/login cannot expose the shell early and that local state precedes shell exposure.
+- Owner review remains required: test switching between two real vendor accounts on Android, including a slow connection; inspect the landing page on a narrow phone and desktop. Do not merge or deploy to production until the owner explicitly approves.
+- The prior PR #39 preview deployment was built for the previous head and is immutable. A push to this branch may cause the Git integration to create one updated preview automatically; no additional/manual preview deployments should be created. Record the exact new head and preview status once GitHub/Vercel reports them.
+
 **Updated:** 2026-12-14
 **Repository:** `moyinksv-ai/QuickShop`  
 **Latest application release:** `72a37d30811504b802230b7cd5748b0b8d26e168` (PR #38 squash merge; production deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` READY for exact SHA; owner-confirmed Android preview acceptance; desktop/laptop visual acceptance remains outstanding).
@@ -12,7 +25,7 @@
 **Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
-## Next workstream — landing-page positioning and vendor onboarding (planning only)
+## Historical planning checkpoint — landing-page positioning and vendor onboarding (superseded by PR #39)
 
 - Preserve QuickShop's existing identity, recognisable brand and visual character. This is a message and presentation refresh, not a rebrand or generic website redesign.
 - Lead with the supplied QuickShop Marketing Strategy's primary line: **“All your products. One link.”** Supporting message: give products a proper home online; share one link on WhatsApp, Instagram and anywhere customers find the seller.
@@ -23,7 +36,7 @@
 - A separate older audit note recorded inconsistent legacy copy: the landing page said ₦1,500/month, Share Catalog said ₦1,500 once-for-life, and the activation RPC granted 30 days. Treat that as a historical discrepancy, not the current approved offer; the later explicit pricing decision of ₦3,000 quarterly supersedes those old copy references. It explains why old wording must be checked before reusing it.
 - The handover records an activation wall/payment flow and a historical audit finding that the activation RPC grants 30 days. That historical implementation finding does not, by itself, establish the current public pricing/renewal offer. Before writing precise activation or renewal copy, verify current production payment amount, entitlement duration, renewal interval, payment confirmation/admin process and whether a separate activation fee exists.
 - The supplied `QuickShop Marketing Strategy` (2026-12-14) recommends this landing structure: promise; seller problem; solution; real customer storefront proof; audience/use cases; pricing; FAQs; final CTA. Use real QuickShop screenshots and vendor examples only with permission.
-- This is a planning checkpoint only. No landing-page, identity, pricing, signup, payment, activation or onboarding code changes are authorized by this note.
+- This was a planning checkpoint only when written. PR #39 subsequently implemented the approved landing-page and quarterly-pricing copy changes; see the 2026-12-15 active-workstream entry below. No payment, activation or entitlement logic was changed.
 
 
 ## 2026-12-14 — PR #37 merged and production-released
@@ -1728,3 +1741,31 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Production read-only snapshot: exactly one allocated `public_slug`, `moyinks-vybez`, on the owner's disposable test account; no other vendor currently has a clean slug. Owner explicitly authorized clearing this test allocation only.
 - Work branch: `fix/separator-free-public-store-slugs-2026-12-12`, based on main `8c89d0de9ee443e9a1156bb08207fc1bc8c7758a`. No production mutation, migration application, merge or deployment has been performed.
 - Preserve legacy `profiles.slug`, UUID/token links, WhatsApp ordering and unrelated vendor data. No slug backfill. The new migration conditionally clears only profile id `ab1d8119-bdc3-4948-9339-bcf706331fa1` when its current value still equals `moyinks-vybez`, before enforcing the new constraint. Apply it only after explicit release approval; no other row can match that predicate.
+
+
+## 2026-12-14 — Landing refresh and login account-switch flash follow-up (PR #39)
+
+- PR #39 is the active combined release candidate for landing-page positioning/pricing, Share Catalog customer-facing quarterly price copy, and the account-switch stale-home flash correction. It remains unmerged; no production deployment is authorized.
+- Hero hierarchy is now “Your shop.” / “Your products.” / “One link.” using the existing .ql-h1 and em styles; no new typeface, color system, or component style was introduced.
+- Marketplace section retains its original visual structure/cards and has been promoted from the overly downplayed copy. It describes product search, participating vendors/offers and direct vendor contact, while clearly identifying Marketplace as in trial.
+- Account-switch root cause: the password-login submit handler set qs_session_active and body.mode-app immediately after signInWithPassword, before the auth-state handler had hydrated the new user and loaded their user-scoped local state. Since the old vendor DOM remained rendered, this could briefly expose the previous account's home. The login handler no longer activates the vendor shell or marks the session active; handleAuthUser owns that transition after verified auth/profile hydration. A stale auth callback now exits after profile hydration or cloud sync if currentUser.id no longer matches its user.
+- Behavioral regression guard added in tests/boot-reliability.test.js to ensure password login cannot expose mode-app or set qs_session_active early, and to ensure stale auth callbacks are revalidated around asynchronous work.
+- Latest code/test head at checkpoint: 14475eae9651da6750096af5dc442844e1e7fd2a. Vercel preview deployment dpl_27FB22W22NgqLFQcrrsq9pfrVCJn is READY for this exact head at https://quickshopper-b78js5b09-moyinks-projects-5a3815db.vercel.app.
+- Regression guards and PostgreSQL migration validation were still running at checkpoint; the generic regression workflow passed. Boot/navigation reliability exact-head result must be checked before merge. Physical Android account-switch QA and landing visual QA on narrow Android and desktop remain required. No production logic, payment RPC, subscription/activation/renewal rules, Supabase schema, or production data was changed.
+
+
+- Copy correction: the approved landing promise is **“Your shop. Your products. One link.”** Keep “products” plural: QuickShop presents a seller's catalogue, not a single item. The same complete wording is used in the closing brand line. This is copy-only; preserve existing typography and styling.
+
+
+### PR #39 follow-up verification note — 2026-12-15
+
+- Final auth callback guards also revalidate the transition generation immediately after referral RPCs and each asynchronous pending-queue operation. This prevents a superseded account callback from continuing into referral attribution or account-scoped queue work after another account becomes active.
+- The first regression run exposed a test-harness assertion that looked for sign-out invalidation inside the sign-in handler. The test was corrected to assert the actual `handleAuthLogout` path; no product-code failure was indicated by that assertion. Re-run the full regression workflow on the final branch head before owner QA.
+
+
+### 2026-12-15 — Landing metadata and hero emphasis
+
+- Root landing document title now follows the approved promise: `QuickShop — Your Shop. Your Products. One Link.`
+- Meta description describes the online store and shareable product link; Open Graph and Twitter metadata use the same title/description and the canonical public root URL. No canonical-link tag was added because clean public store routes must retain their own route identity.
+- Hero `One link.` is now an inline display span at 1.23× the base headline size in restrained QuickShop periwinkle (`#a5b4fc`). The 1.23 ratio matches the measured Inter ExtraBold advance widths of “Your shop.” and “One link.” after the headline's -0.04em tracking (computed ratio 1.2304). It arrives with a short fade/vertical reveal on initial load, not a bounce; the effect is disabled for reduced-motion preferences.
+- Landing changes are present in the same PR #39; owner explicitly authorized merge only if all final checks pass. Recheck exact head, preview source, all required workflows and mergeability before merging.
