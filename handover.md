@@ -1,4 +1,17 @@
 # QuickShop Engineering Handover
+
+## 2026-12-15 — PR #39 landing/pricing refresh and account-transition hardening (active; owner QA pending)
+
+- PR #39 remains open on `marketing/landing-pricing-refresh-2026-12-14`; it is not merged or production-released. The workstream preserves the existing QuickShop identity.
+- Approved landing promise: **“Your shop. Your products. One link.”** Both hero and closing brand line must use the plural “products”.
+- Public offer remains **₦3,000 every three months**. Account setup and product preparation can happen before activation; the first quarterly payment activates the store and covers the first three months. There is no separate activation charge. Founder-tier terms are not advertised.
+- Marketplace is described as an additional discovery surface and explicitly marked as being in trial; no guaranteed sales, buyer volume or unsupported metrics are claimed.
+- Share Catalog's customer-facing amount and WhatsApp confirmation copy were aligned to ₦3,000 quarterly. Payment RPCs, subscription checks, activation/renewal logic, entitlements, database/schema, production data and catalogue/egress behaviour were not changed.
+- Account transition hardening: auth callbacks carry a generation token so a delayed callback cannot resume after a newer sign-in/sign-out (including same-user reauthentication). When the authenticated identity changes, the prior shell is masked and its in-memory state cleared immediately. The new account's own local snapshot and UI are initialized before `mode-app` is exposed. OTP verification no longer sets session-active state or exposes the shell directly; the verified Supabase auth-state event owns that transition.
+- Behavioural regression coverage exercises deferred A→B callback completion, same-user generation invalidation and sign-out invalidation. Integration guards verify OTP/login cannot expose the shell early and that local state precedes shell exposure.
+- Owner review remains required: test switching between two real vendor accounts on Android, including a slow connection; inspect the landing page on a narrow phone and desktop. Do not merge or deploy to production until the owner explicitly approves.
+- The prior PR #39 preview deployment was built for the previous head and is immutable. A push to this branch may cause the Git integration to create one updated preview automatically; no additional/manual preview deployments should be created. Record the exact new head and preview status once GitHub/Vercel reports them.
+
 **Updated:** 2026-12-14
 **Repository:** `moyinksv-ai/QuickShop`  
 **Latest application release:** `72a37d30811504b802230b7cd5748b0b8d26e168` (PR #38 squash merge; production deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` READY for exact SHA; owner-confirmed Android preview acceptance; desktop/laptop visual acceptance remains outstanding).
@@ -12,7 +25,7 @@
 **Release rule:** Never merge, deploy, or apply a production schema change without explicit user approval.
 
 > This file is the first document a new engineering session must read. It supersedes conversational assumptions, not the detailed history in `document.md` and `regression.md`. Re-fetch branch heads, files, preview deployment and tests before acting; never assume a remembered SHA or preview is still current.
-## Next workstream — landing-page positioning and vendor onboarding (planning only)
+## Historical planning checkpoint — landing-page positioning and vendor onboarding (superseded by PR #39)
 
 - Preserve QuickShop's existing identity, recognisable brand and visual character. This is a message and presentation refresh, not a rebrand or generic website redesign.
 - Lead with the supplied QuickShop Marketing Strategy's primary line: **“All your products. One link.”** Supporting message: give products a proper home online; share one link on WhatsApp, Instagram and anywhere customers find the seller.
@@ -23,7 +36,7 @@
 - A separate older audit note recorded inconsistent legacy copy: the landing page said ₦1,500/month, Share Catalog said ₦1,500 once-for-life, and the activation RPC granted 30 days. Treat that as a historical discrepancy, not the current approved offer; the later explicit pricing decision of ₦3,000 quarterly supersedes those old copy references. It explains why old wording must be checked before reusing it.
 - The handover records an activation wall/payment flow and a historical audit finding that the activation RPC grants 30 days. That historical implementation finding does not, by itself, establish the current public pricing/renewal offer. Before writing precise activation or renewal copy, verify current production payment amount, entitlement duration, renewal interval, payment confirmation/admin process and whether a separate activation fee exists.
 - The supplied `QuickShop Marketing Strategy` (2026-12-14) recommends this landing structure: promise; seller problem; solution; real customer storefront proof; audience/use cases; pricing; FAQs; final CTA. Use real QuickShop screenshots and vendor examples only with permission.
-- This is a planning checkpoint only. No landing-page, identity, pricing, signup, payment, activation or onboarding code changes are authorized by this note.
+- This was a planning checkpoint only when written. PR #39 subsequently implemented the approved landing-page and quarterly-pricing copy changes; see the 2026-12-15 active-workstream entry below. No payment, activation or entitlement logic was changed.
 
 
 ## 2026-12-14 — PR #37 merged and production-released

@@ -1496,3 +1496,14 @@ Before release, verify these invariants on the exact PR head:
 ## 2026-12-15 — Landing promise wording
 
 - Landing hero and closing brand line use the complete promise **“Your shop. Your products. One link.”** Keep “products” plural because the store link represents the seller's catalogue. Do not shorten it to “Your shop. One link.” or change it to singular.
+
+
+## 2026-12-15 — Auth transition generation and shell ordering
+
+- Every `handleAuthUser` invocation starts a new auth-transition generation. A delayed callback may continue only while both its generation token and user ID remain current; user-ID equality alone is insufficient because the same user can sign out and sign back in.
+- `handleAuthLogout` invalidates all outstanding auth-transition generations.
+- When the auth identity changes, remove `mode-app`, enter the auth-pending state and clear the prior in-memory vendor state immediately. Never leave vendor A's home visible while vendor B's profile/local state is loading.
+- For a verified current user, complete profile hydration and identity/generation revalidation, then call `loadLocalData(user.id)` before adding `mode-app`. Do not expose the shell or navigation before the user-scoped local snapshot and UI have initialized.
+- Password login and OTP verification handlers must not set `qs_session_active` or add `mode-app` directly. The verified Supabase auth-state handler owns session activation and shell exposure.
+- `tests/boot-reliability.test.js` must keep a deferred-promise behavioural test proving that A cannot apply after B starts, that a newer generation for the same user invalidates the earlier callback, and that sign-out invalidates pending work. Integration assertions also cover OTP and local-state-before-shell ordering.
+- No delay-based masking substitute. Preserve offline recovery only for the exact cached user identity; do not weaken the existing startup/offline identity checks.

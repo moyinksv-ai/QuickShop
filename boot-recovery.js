@@ -215,7 +215,33 @@
       clearTimeout(timer);
     }
   }
+  // Auth transitions are generation-scoped, not just user-ID-scoped. A late
+  // callback from an earlier sign-in must not resume after sign-out and a
+  // subsequent sign-in, even when the same user signs in again.
+  function createAuthTransitionGate() {
+    var sequence = 0;
+    var activeUserId = null;
+    return {
+      begin: function (userId) {
+        sequence += 1;
+        activeUserId = userId == null ? null : String(userId);
+        return sequence;
+      },
+      isCurrent: function (token, userId) {
+        return token === sequence &&
+          activeUserId !== null &&
+          activeUserId === String(userId);
+      },
+      invalidate: function () {
+        sequence += 1;
+        activeUserId = null;
+        return sequence;
+      }
+    };
+  }
+
   return {
+    createAuthTransitionGate: createAuthTransitionGate,
     settleWithin: settleWithin,
     canUseOfflineSession: canUseOfflineSession,
     watchScript: watchScript,

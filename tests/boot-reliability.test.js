@@ -319,28 +319,76 @@ test('clean public store navigation never substitutes the root landing cache', a
 });
 
 
-test('password login never reveals the previous vendor shell before auth-scoped hydration', () => {
+test('auth transition gate rejects delayed callbacks from another account or generation', async () => {
+  const gate = boot.createAuthTransitionGate();
+  const effects = [];
+  let resolveA;
+  let resolveB;
+  const waitA = new Promise(resolve => { resolveA = resolve; });
+  const waitB = new Promise(resolve => { resolveB = resolve; });
+
+  const tokenA = gate.begin('vendor-A');
+  const callbackA = (async () => {
+    await waitA;
+    if (gate.isCurrent(tokenA, 'vendor-A')) effects.push('vendor-A');
+  })();
+
+  const tokenB = gate.begin('vendor-B');
+  const callbackB = (async () => {
+    await waitB;
+    if (gate.isCurrent(tokenB, 'vendor-B')) effects.push('vendor-B');
+  })();
+
+  resolveA();
+  await callbackA;
+  assert.deepEqual(effects, [], 'a delayed previous account must not apply after account B starts');
+  resolveB();
+  await callbackB;
+  assert.deepEqual(effects, ['vendor-B']);
+
+  const oldSameUserGeneration = gate.begin('vendor-A');
+  gate.begin('vendor-A');
+  assert.equal(gate.isCurrent(oldSameUserGeneration, 'vendor-A'), false,
+    'a repeated auth event for the same user must invalidate its earlier async callback');
+  const beforeSignOut = gate.begin('vendor-A');
+  gate.invalidate();
+  assert.equal(gate.isCurrent(beforeSignOut, 'vendor-A'), false,
+    'sign-out must invalidate every pending auth callback');
+});
+
+test('auth shell is isolated, user-local state loads first, and OTP cannot expose it early', () => {
   const loginStart = appSource.indexOf('const handleLoginSubmit = async (e) =>');
   const loginEnd = appSource.indexOf("loginForm.addEventListener('submit', handleLoginSubmit)", loginStart);
   assert.ok(loginStart >= 0 && loginEnd > loginStart, 'password login handler must be present');
   const loginHandler = appSource.slice(loginStart, loginEnd);
-  assert.doesNotMatch(loginHandler, /classList\.add\(['"]mode-app['"]\)/,
-    'only the verified auth-state handler may expose the vendor app shell');
-  assert.doesNotMatch(loginHandler, /setItem\(['"]qs_session_active['"],\s*['"]true['"]\)/,
-    'login form must not mark a session active before auth-scoped boot completes');
+  assert.doesNotMatch(loginHandler, /classList\.add\(['"]mode-app['"]\)/);
+  assert.doesNotMatch(loginHandler, /setItem\(['"]qs_session_active['"],\s*['"]true['"]\)/);
+
+  const otpStart = appSource.indexOf("const btnCheckVerification = $('btnCheckVerification')");
+  const otpEnd = appSource.indexOf("const btnLogoutFromVerification", otpStart);
+  assert.ok(otpStart >= 0 && otpEnd > otpStart, 'OTP verification handler must be present');
+  const otpHandler = appSource.slice(otpStart, otpEnd);
+  assert.doesNotMatch(otpHandler, /classList\.add\(['"]mode-app['"]\)/,
+    'OTP must wait for the verified Supabase auth-state transition');
+  assert.doesNotMatch(otpHandler, /setItem\(['"]qs_session_active['"],\s*['"]true['"]\)/);
 
   const authStart = appSource.indexOf('async function handleAuthUser(user)');
   const authEnd = appSource.indexOf('let _signOutRequestInProgress', authStart);
-  assert.ok(authStart >= 0 && authEnd > authStart, 'verified auth-state handler must be present');
+  assert.ok(authStart >= 0 && authEnd > authStart);
   const authHandler = appSource.slice(authStart, authEnd);
-  const hydrate = authHandler.indexOf('await Promise.race([');
-  const staleGuard = authHandler.indexOf('if (!currentUser || currentUser.id !== user.id) return;', hydrate);
-  const expose = authHandler.indexOf("document.body.classList.add('mode-app')");
+  const hydration = authHandler.indexOf('await Promise.race([');
+  const hydrateGuard = authHandler.indexOf('_authTransitionGate.isCurrent(authTransitionToken, user.id)', hydration);
   const scopedLoad = authHandler.indexOf('loadLocalData(user.id)');
+  const expose = authHandler.indexOf("document.body.classList.add('mode-app')");
   const sync = authHandler.indexOf('await syncCloudData(user, { force: true })');
-  const postSyncGuard = authHandler.indexOf('if (!currentUser || currentUser.id !== user.id) return;', sync);
-  assert.ok(hydrate >= 0 && staleGuard > hydrate && expose > staleGuard && scopedLoad > expose,
-    'only the current verified user may expose the shell, after profile hydration and identity revalidation');
-  assert.ok(sync > scopedLoad && postSyncGuard > sync,
-    'a superseded auth callback must stop after its in-flight cloud sync resolves');
+  const syncGuard = authHandler.indexOf('_authTransitionGate.isCurrent(authTransitionToken, user.id)', sync);
+  assert.ok(hydration >= 0 && hydrateGuard > hydration);
+  assert.ok(scopedLoad > hydrateGuard && expose > scopedLoad,
+    'the current account local snapshot and UI must be ready before exposing mode-app');
+  assert.ok(sync > expose && syncGuard > sync,
+    'a superseded account must stop after cloud sync resolves');
+  assert.match(authHandler, /previousUserId !== user\.id[\s\S]*?classList\.remove\('mode-app'\)[\s\S]*?loadLocalData\(null\)/,
+    'switching identities must mask and clear the previous vendor state immediately');
+  assert.match(authHandler, /_authTransitionGate\.begin\(user && user\.id\)/);
+  assert.match(authHandler, /_authTransitionGate\.invalidate\(\)/);
 });
