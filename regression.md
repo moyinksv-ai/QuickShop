@@ -1509,3 +1509,11 @@ Before release, verify these invariants on the exact PR head:
 - No delay-based masking substitute. Preserve offline recovery only for the exact cached user identity; do not weaken the existing startup/offline identity checks.
 
 - Extend the generation guard after every awaited account-sensitive operation in `handleAuthUser`, including referral resolution/attribution and pending queue recovery; a guard only after profile hydration and initial sync is insufficient.
+
+
+## 2026-12-15 — Landing metadata and hero hierarchy
+
+- Root page `title`, description, Open Graph and Twitter title/description must accurately describe QuickShop as an online store and shareable product link, not the legacy inventory/sales/notes positioning.
+- The hero must retain the full three-part promise. The “One link.” span uses 1.23× base headline size, restrained `#a5b4fc` brand accent and a brief initial fade/translate reveal (no bounce); the 1.23 ratio is based on Inter ExtraBold text advances with the existing headline letter spacing. Preserve line-width parity with “Your shop.”.
+- The emphasis animation must only run when `prefers-reduced-motion: no-preference`; users requesting reduced motion receive the static emphasized text.
+- Tests assert metadata, hero span, sizing, color, reveal and absence of legacy title/description copy.

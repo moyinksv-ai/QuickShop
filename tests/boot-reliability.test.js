@@ -319,6 +319,20 @@ test('clean public store navigation never substitutes the root landing cache', a
 });
 
 
+test('landing metadata and hero one-link emphasis match the product promise', () => {
+  assert.match(indexSource, /<title>QuickShop — Your Shop\. Your Products\. One Link\.<\/title>/);
+  assert.match(indexSource, /name="description" content="Create your online store with QuickShop\./);
+  assert.match(indexSource, /property="og:title" content="QuickShop — Your Shop\. Your Products\. One Link\."/);
+  assert.match(indexSource, /property="og:description" content="Create your online store with QuickShop\./);
+  assert.match(indexSource, /name="twitter:card" content="summary"/);
+  assert.match(indexSource, /name="twitter:title" content="QuickShop — Your Shop\. Your Products\. One Link\."/);
+  assert.match(indexSource, /<span class="ql-one-link">One link\.<\/span>/);
+  assert.match(indexSource, /\.ql-one-link\s*\{[^}]*font-size:\s*1\.23em;[^}]*color:\s*#a5b4fc;/);
+  assert.match(indexSource, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*#qs-landing \.ql-one-link\s*\{\s*animation: ql-one-link-arrive/);
+  assert.match(indexSource, /@keyframes ql-one-link-arrive\s*\{\s*from \{ opacity: 0; transform: translateY\(8px\); \}\s*to \{ opacity: 1; transform: translateY\(0\); \}/);
+  assert.doesNotMatch(indexSource, /QuickShop — Inventory \+ Sales \+ Notes|Inventory, sales, and profits in real time/);
+});
+
 test('auth transition gate rejects delayed callbacks from another account or generation', async () => {
   const gate = boot.createAuthTransitionGate();
   const effects = [];

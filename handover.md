@@ -1761,3 +1761,11 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 
 - Final auth callback guards also revalidate the transition generation immediately after referral RPCs and each asynchronous pending-queue operation. This prevents a superseded account callback from continuing into referral attribution or account-scoped queue work after another account becomes active.
 - The first regression run exposed a test-harness assertion that looked for sign-out invalidation inside the sign-in handler. The test was corrected to assert the actual `handleAuthLogout` path; no product-code failure was indicated by that assertion. Re-run the full regression workflow on the final branch head before owner QA.
+
+
+### 2026-12-15 — Landing metadata and hero emphasis
+
+- Root landing document title now follows the approved promise: `QuickShop — Your Shop. Your Products. One Link.`
+- Meta description describes the online store and shareable product link; Open Graph and Twitter metadata use the same title/description and the canonical public root URL. No canonical-link tag was added because clean public store routes must retain their own route identity.
+- Hero `One link.` is now an inline display span at 1.23× the base headline size in restrained QuickShop periwinkle (`#a5b4fc`). The 1.23 ratio matches the measured Inter ExtraBold advance widths of “Your shop.” and “One link.” after the headline's -0.04em tracking (computed ratio 1.2304). It arrives with a short fade/vertical reveal on initial load, not a bounce; the effect is disabled for reduced-motion preferences.
+- Landing changes are present in the same PR #39; owner explicitly authorized merge only if all final checks pass. Recheck exact head, preview source, all required workflows and mergeability before merging.
