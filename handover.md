@@ -1755,3 +1755,9 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 
 
 - Copy correction: the approved landing promise is **“Your shop. Your products. One link.”** Keep “products” plural: QuickShop presents a seller's catalogue, not a single item. The same complete wording is used in the closing brand line. This is copy-only; preserve existing typography and styling.
+
+
+### PR #39 follow-up verification note — 2026-12-15
+
+- Final auth callback guards also revalidate the transition generation immediately after referral RPCs and each asynchronous pending-queue operation. This prevents a superseded account callback from continuing into referral attribution or account-scoped queue work after another account becomes active.
+- The first regression run exposed a test-harness assertion that looked for sign-out invalidation inside the sign-in handler. The test was corrected to assert the actual `handleAuthLogout` path; no product-code failure was indicated by that assertion. Re-run the full regression workflow on the final branch head before owner QA.

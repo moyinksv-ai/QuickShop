@@ -387,8 +387,15 @@ test('auth shell is isolated, user-local state loads first, and OTP cannot expos
     'the current account local snapshot and UI must be ready before exposing mode-app');
   assert.ok(sync > expose && syncGuard > sync,
     'a superseded account must stop after cloud sync resolves');
+  assert.match(authHandler, /await _refClient\.rpc\('resolve_referral_code'[\s\S]{0,220}_authTransitionGate\.isCurrent/);
+  assert.match(authHandler, /await _refClient\.rpc\('set_my_referrer'[\s\S]{0,220}_authTransitionGate\.isCurrent/);
+  assert.match(authHandler, /await window\.qsdb\.getAllPending\(user\.id\)[\s\S]{0,220}_authTransitionGate\.isCurrent/);
   assert.match(authHandler, /previousUserId !== user\.id[\s\S]*?classList\.remove\('mode-app'\)[\s\S]*?loadLocalData\(null\)/,
     'switching identities must mask and clear the previous vendor state immediately');
   assert.match(authHandler, /_authTransitionGate\.begin\(user && user\.id\)/);
-  assert.match(authHandler, /_authTransitionGate\.invalidate\(\)/);
+  const logoutStart = appSource.indexOf('function handleAuthLogout(options = {})');
+  const logoutEnd = appSource.indexOf('function initOnlineOfflineHandlers()', logoutStart);
+  assert.ok(logoutStart >= 0 && logoutEnd > logoutStart);
+  assert.match(appSource.slice(logoutStart, logoutEnd), /_authTransitionGate\.invalidate\(\)/,
+    'sign-out must invalidate pending auth work');
 });

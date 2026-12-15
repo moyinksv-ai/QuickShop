@@ -1507,3 +1507,5 @@ Before release, verify these invariants on the exact PR head:
 - Password login and OTP verification handlers must not set `qs_session_active` or add `mode-app` directly. The verified Supabase auth-state handler owns session activation and shell exposure.
 - `tests/boot-reliability.test.js` must keep a deferred-promise behavioural test proving that A cannot apply after B starts, that a newer generation for the same user invalidates the earlier callback, and that sign-out invalidates pending work. Integration assertions also cover OTP and local-state-before-shell ordering.
 - No delay-based masking substitute. Preserve offline recovery only for the exact cached user identity; do not weaken the existing startup/offline identity checks.
+
+- Extend the generation guard after every awaited account-sensitive operation in `handleAuthUser`, including referral resolution/attribution and pending queue recovery; a guard only after profile hydration and initial sync is insufficient.

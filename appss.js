@@ -2332,6 +2332,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         const _refClient = getClient();
         if (_isRefCode && _refClient) {
           const { data: _resolvedRef, error: _resolveError } = await _refClient.rpc('resolve_referral_code', { p_code: _pendingReferral.toLowerCase() });
+          if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+              !currentUser || currentUser.id !== user.id) return;
           if (_resolveError) throw _resolveError;
           _referrerId = typeof _resolvedRef === 'string' ? _resolvedRef : null;
           if (!_referrerId) {
@@ -2341,6 +2343,8 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         }
         if (_referrerId && _referrerId !== user.id && _refClient) {
           const { error: _attribError } = await _refClient.rpc('set_my_referrer', { ref_id: _referrerId });
+          if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+              !currentUser || currentUser.id !== user.id) return;
           if (_attribError) throw _attribError;
           try {
             localStorage.removeItem('qs_pending_referral');
@@ -2366,13 +2370,21 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
         window.qsdb && window.qsdb.addPendingChange && state.products && state.products.length > 0) {
       try {
         const pending = await window.qsdb.getAllPending(user.id);
+        if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+            !currentUser || currentUser.id !== user.id) return;
         const alreadyQueued = new Set(pending.map(p => p.item && (p.item.id || p.item.productId)).filter(Boolean));
         for (const p of state.products) {
           if (!alreadyQueued.has(p.id)) {
             await window.qsdb.addPendingChange({ type: 'addProduct', item: p });
+            if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+                !currentUser || currentUser.id !== user.id) return;
           }
         }
+        if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+            !currentUser || currentUser.id !== user.id) return;
         await window.qsdb.syncPendingToSupabase();
+        if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
+            !currentUser || currentUser.id !== user.id) return;
       } catch(e) { errlog('bootstrap product push failed', e); }
     }
     document.dispatchEvent(new Event('qs:user:auth'));
