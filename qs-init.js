@@ -227,7 +227,7 @@
       var bottomNav = document.querySelector('.bottom-nav');
       // An explicit Home/back-to-landing action ends the auth-screen intent.
       try { sessionStorage.removeItem('qs_auth_screen_intent'); } catch (_) {}
-      body.classList.remove('qs-show-auth', 'qs-auth-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early');
+      body.classList.remove('qs-show-auth', 'qs-auth-pending', 'qs-auth-transition-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early');
       if (auth) { auth.removeAttribute('style'); auth.style.display = 'none'; }
       if (app) { app.removeAttribute('style'); app.style.display = 'none'; }
       if (bottomNav) { bottomNav.removeAttribute('style'); bottomNav.style.display = 'none'; }
