@@ -776,6 +776,8 @@ function handleTouchEnd() {
   function showResetVerifyForm(email) {
     // Keep the auth surface visible after cold reloads, including standalone PWAs.
     document.body.classList.add('qs-auth-pending', 'qs-show-auth');
+    const loginScreen = $('loginScreen');
+    if (loginScreen) loginScreen.style.display = 'flex';
     hideAllAuthForms();
     _pendingResetEmail = email || '';
     try {
@@ -788,6 +790,8 @@ function handleTouchEnd() {
     // The CSS intentionally hides #loginScreen unless qs-show-auth is present.
     // Restore both classes so the landing page stays hidden and the OTP panel is visible.
     document.body.classList.add('qs-auth-pending', 'qs-show-auth');
+    const loginScreen = $('loginScreen');
+    if (loginScreen) loginScreen.style.display = 'flex';
     hideAllAuthForms();
     const _verificationEmail = (email || (getUser() && getUser().email) || '').trim();
     if (_verificationEmail) {
