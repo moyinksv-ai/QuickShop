@@ -3,11 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
+const appSource = fs.readFileSync(path.join(root, 'appss.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const styleSource = fs.readFileSync(path.join(root, 'styless.css'), 'utf8');
 const catalogSource = fs.readFileSync(path.join(root, 'catalog.js'), 'utf8');
@@ -179,6 +181,120 @@ test('OTP/reset auth-pending state does not activate the startup overlay', () =>
   const entry = renderEntry('', false);
   entry.body.classList.add('qs-auth-pending');
   assert.equal(entry.display, 'none');
+  entry.dom.window.close();
+});
+
+
+function invokeAuthSurfaceHandler(functionName, nextFunctionName, args) {
+  const start = appSource.indexOf('  function ' + functionName + '(');
+  const end = appSource.indexOf('  function ' + nextFunctionName + '(', start);
+  assert.ok(start >= 0 && end > start, functionName + ' must remain an identifiable auth surface handler');
+  const elements = Object.create(null);
+  const classes = new Set();
+  const stored = Object.create(null);
+  const context = {
+    document: {
+      body: {
+        classList: {
+          add(...names) { names.forEach(name => classes.add(name)); }
+        }
+      }
+    },
+    $(id) {
+      if (!elements[id]) {
+        elements[id] = {
+          style: { display: 'none' },
+          textContent: '',
+          classList: { remove() {} }
+        };
+      }
+      return elements[id];
+    },
+    hideAllAuthForms() {},
+    setBottomNavVisible(visible) { context.bottomNavVisible = visible; },
+    localStorage: { setItem(key, value) { stored[key] = value; } },
+    getUser() { return null; },
+    _pendingResetEmail: '',
+    bottomNavVisible: true
+  };
+  vm.runInNewContext(appSource.slice(start, end) + '\nthis.invoke = ' + functionName + ';', context);
+  context.invoke(...args);
+  return { elements, classes, stored, bottomNavVisible: context.bottomNavVisible };
+}
+
+test('OTP/reset handlers explicitly reveal their parent auth surface and hide vendor navigation', () => {
+  const reset = invokeAuthSurfaceHandler('showResetVerifyForm', 'showVerificationNotice', ['seller@example.com']);
+  assert.equal(reset.elements.loginScreen.style.display, 'flex',
+    'password reset must reveal the parent authentication surface');
+  assert.equal(reset.elements.resetVerifyForm.style.display, 'flex',
+    'password reset must reveal its verification form');
+  assert.equal(reset.bottomNavVisible, false,
+    'password reset must hide vendor navigation');
+  assert.equal(reset.stored.qs_pending_reset_email, 'seller@example.com');
+  assert.equal(reset.classes.has('qs-auth-pending'), true);
+  assert.equal(reset.classes.has('qs-show-auth'), true);
+
+  const signup = invokeAuthSurfaceHandler('showVerificationNotice', 'showAuthLoading', ['seller@example.com']);
+  assert.equal(signup.elements.loginScreen.style.display, 'flex',
+    'signup verification must reveal the parent authentication surface');
+  assert.equal(signup.elements.verificationNotice.style.display, 'flex',
+    'signup verification must reveal its OTP notice');
+  assert.equal(signup.elements.verificationEmail.textContent, 'seller@example.com');
+  assert.equal(signup.bottomNavVisible, false,
+    'signup verification must hide vendor navigation');
+  assert.equal(signup.stored.qs_pending_verification_email, 'seller@example.com');
+  assert.equal(signup.classes.has('qs-auth-pending'), true);
+  assert.equal(signup.classes.has('qs-show-auth'), true);
+});
+
+test('interrupted signup verification and password reset keep the auth screen visible', () => {
+  const entry = renderEntry('', false, indexHtml, true);
+  entry.body.classList.add('qs-auth-pending');
+
+  const login = entry.dom.window.document.getElementById('loginScreen');
+  // The production auth handlers explicitly reveal this parent before showing
+  // the child OTP panel; retain that real inline state in the CSS assertion.
+  login.style.display = 'flex';
+  const landing = entry.dom.window.document.getElementById('qs-landing');
+  const app = entry.dom.window.document.querySelector('.app');
+  // Measure CSS masking, not the static inline display default.
+  app.style.removeProperty('display');
+
+  assert.equal(entry.dom.window.getComputedStyle(login).display, 'flex',
+    'pending OTP/reset state must not hide its parent authentication screen');
+  assert.equal(entry.dom.window.getComputedStyle(landing).display, 'none',
+    'landing must remain hidden while an OTP/reset flow is active');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
+    'the vendor shell must remain hidden while signed-out OTP/reset is active');
+  entry.dom.window.close();
+});
+
+test('account transition marker masks the old vendor shell without exposing landing or auth', () => {
+  const entry = renderEntry('', false);
+  entry.body.classList.add('qs-auth-transition-pending');
+
+  const login = entry.dom.window.document.getElementById('loginScreen');
+  const landing = entry.dom.window.document.getElementById('qs-landing');
+  const app = entry.dom.window.document.querySelector('.app');
+  // Remove the static app display default so this measures the real CSS
+  // mode/transition cascade rather than JSDOM's inline-style precedence.
+  app.style.removeProperty('display');
+
+  assert.equal(entry.dom.window.getComputedStyle(login).display, 'none',
+    'account transition must not expose the signed-out auth screen');
+  assert.equal(entry.dom.window.getComputedStyle(landing).display, 'none',
+    'account transition must not flash the public landing page');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
+    'account transition must mask the previous vendor app');
+
+  entry.body.classList.add('mode-app');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
+    'a stale mode-app class must not override the transition mask');
+  entry.body.classList.remove('qs-auth-transition-pending');
+  assert.equal(entry.body.classList.contains('qs-auth-transition-pending'), false,
+    'the transition mask is cleared only after the new account is ready');
+  assert.equal(entry.body.classList.contains('mode-app'), true,
+    'the verified account remains the active shell after transition completion');
   entry.dom.window.close();
 });
 

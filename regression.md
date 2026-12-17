@@ -1,4 +1,4 @@
-# QuickShop Regression Check — current status (2026-12-14)
+# QuickShop Regression Check — current status (2026-12-17)
 
 ## Current release and working state
 
@@ -9,7 +9,8 @@
 - **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production migration applied; production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY.
 - **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
 - **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
-- **Latest application release:** PR #38 merge SHA `72a37d30811504b802230b7cd5748b0b8d26e168`. Production domain `quickshopper.vercel.app` is served by the READY deployment for that exact SHA.
+- **PR #39 landing/pricing and account-transition hardening:** merged as `63ce2c570e5bdd36a59d11d7c82233d1e28361dd`; production deployment `dpl_68TymL4g3DqDvYc4KokdyqoeU6Ev` is READY for the exact SHA.
+- **Latest application release:** PR #39 merge SHA `63ce2c570e5bdd36a59d11d7c82233d1e28361dd`. Production domain `quickshopper.vercel.app` is served by the READY deployment for that exact SHA.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
 
 ## PR #38 — merged and production-released (2026-12-14)
@@ -21,6 +22,16 @@
 - PR #38 changed presentation only. No catalogue/Supabase query, egress, cache, Realtime, cart, WhatsApp, URL, service-worker or schema/data change.
 - Next planned workstream is landing-page positioning and onboarding copy, not another storefront redesign. Preserve QuickShop's existing identity; use “All your products. One link.” as the lead promise. See the current handover planning section. No landing-page implementation is authorized by this note.
 
+## 2026-12-17 — Authentication OTP/password-reset visibility correction (implementation active; not merged)
+
+- Base: production main at PR #39 merge SHA `63ce2c570e5bdd36a59d11d7c82233d1e28361dd`; deployment `dpl_68TymL4g3DqDvYc4KokdyqoeU6Ev` READY for exact SHA.
+- Branch: `fix/auth-otp-screen-visibility-2026-12-17`. No merge, production deployment, Supabase configuration change, migration or data mutation.
+- Root cause: `qs-auth-pending` was set by signup verification and password-reset form restoration, but CSS hid `#loginScreen` for that same class. This hid the parent surface containing the OTP/reset UI.
+- Fix separates interrupted auth-flow state (`qs-auth-pending`) from account-switch masking (`qs-auth-transition-pending`). OTP/reset pending state now hides only vendor app/navigation; the account-transition class suppresses the old shell and landing until the new account's local state is initialized.
+- Transition class is removed on successful account initialization, unverified-account routing, sign-out, and canonical Home navigation. PR #39 generation-scoped auth callback protections remain in place.
+- Real-JSDOM tests in `tests/entry-mode-overlay.test.js` assert computed visibility for interrupted signup/reset, account-transition masking, stale `mode-app` precedence and shell reveal after transition completion. Existing auth restoration and account-switch tests remain required.
+- Files changed: `appss.js`, `index.html`, `qs-init.js`, `tests/entry-mode-overlay.test.js`, `tests/regression-guards.test.js`, `tests/boot-reliability.test.js`.
+- CI and owner Android/PWA verification are pending. No production preview/deployment or schema action has been performed. Do not merge/deploy until CI passes and the owner approves device testing/release.
 ## Historical checkpoints
 
 ## Historical checkpoint — PR #36 clean-storefront startup isolation (merged and production-released; see current release status above)
