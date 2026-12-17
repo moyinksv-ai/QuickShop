@@ -100,7 +100,7 @@ test('landing and auth visibility are mutually exclusive, with one canonical Hom
   assert.match(indexHtml, /body\.qs-show-auth #loginScreen #btnBackToLanding/);
   assert.match(
     indexHtml,
-    /body:not\(\.qs-show-auth\):not\(\.mode-app\):not\(\.qs-cat-early\):not\(\.qs-auth-pending\) #qs-landing:not\(\.qs-hidden\) \{ display: block !important; \}/,
+    /body:not\(\.qs-show-auth\):not\(\.mode-app\):not\(\.qs-cat-early\):not\(\.qs-auth-pending\):not\(\.qs-auth-transition-pending\) #qs-landing:not\(\.qs-hidden\) \{ display: block !important; \}/,
     'landing must never be force-shown while auth is active'
   );
   assert.doesNotMatch(
@@ -109,7 +109,7 @@ test('landing and auth visibility are mutually exclusive, with one canonical Hom
     'the top Marketplace link must remain available on narrow mobile screens'
   );
   assert.doesNotMatch(appSource, /btnBackToLanding\.addEventListener\('click'/, 'avoid competing Home click handlers');
-  assert.match(qsInitSource, /body\.classList\.remove\('qs-show-auth', 'qs-auth-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early'\)/);
+  assert.match(qsInitSource, /body\.classList\.remove\('qs-show-auth', 'qs-auth-pending', 'qs-auth-transition-pending', 'qs-startup-pending', 'mode-app', 'qs-cat-early'\)/);
   assert.match(qsInitSource, /landing\.classList\.remove\('qs-hidden', 'qs-navigating'\)/);
   assert.match(qsInitSource, /target\.closest\('#btnBackToLanding'\)/, 'delegation should support nested button content');
   assert.match(qsInitSource, /window\.matchMedia && window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
