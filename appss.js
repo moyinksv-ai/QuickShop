@@ -2214,7 +2214,7 @@ function handleTouchEnd() {
     // snapshot is loaded before the vendor shell is exposed again.
     if (previousUserId && previousUserId !== user.id) {
       document.body.classList.remove('mode-app');
-      document.body.classList.add('qs-auth-pending');
+      document.body.classList.add('qs-auth-transition-pending');
       loadLocalData(null);
     }
     // Smart check: only block if BOTH fields are null.
@@ -2224,8 +2224,8 @@ function handleTouchEnd() {
     const isUserConfirmed = user.email_confirmed_at || user.confirmed_at;
     if (!isUserConfirmed) {
       localStorage.removeItem('qs_session_active');
-      document.body.classList.remove('qs-auth-pending');
-document.body.classList.remove('mode-app'); // auth resolved (unverified)
+      document.body.classList.remove('qs-auth-pending', 'qs-auth-transition-pending');
+      document.body.classList.remove('mode-app'); // auth resolved (unverified)
       const loginScreen = $('loginScreen'), appScreen = document.querySelector('.app');
       if (loginScreen) loginScreen.style.display = 'flex';
       if (appScreen) appScreen.style.display = 'none';
@@ -2288,7 +2288,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     if (!_authTransitionGate.isCurrent(authTransitionToken, user.id) ||
         !currentUser || currentUser.id !== user.id) return;
     document.body.classList.add('mode-app');
-    document.body.classList.remove('qs-auth-pending'); // auth resolved — allow landing rules to apply
+    document.body.classList.remove('qs-auth-pending', 'qs-auth-transition-pending'); // auth resolved — allow landing rules to apply
     setBottomNavVisible(true);
 
     // Show the existing-vendor invitation as soon as the authenticated app
@@ -2438,7 +2438,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
           });
         } catch (_) {}
         currentUser = null;
-        document.body.classList.remove('mode-app', 'qs-auth-pending', 'qs-startup-pending');
+        document.body.classList.remove('mode-app', 'qs-auth-pending', 'qs-auth-transition-pending', 'qs-startup-pending');
         document.body.classList.add('qs-show-auth');
         // Replace the current vendor entry with an explicit signed-out auth entry.
         try {
@@ -2475,7 +2475,7 @@ document.body.classList.remove('mode-app'); // auth resolved (unverified)
     if (typeof Sentry !== 'undefined') {
       Sentry.setUser(null);
     }
-    document.body.classList.remove('qs-auth-pending', 'qs-startup-pending');
+    document.body.classList.remove('qs-auth-pending', 'qs-auth-transition-pending', 'qs-startup-pending');
     document.body.classList.remove('mode-app'); // auth resolved (logged out)
     // Restore interrupted auth steps after cold reload/app eviction on mobile.
     // Low-memory browsers can discard the page while the user switches to Gmail.
