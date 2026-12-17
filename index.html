@@ -136,12 +136,12 @@
 
     /* Interrupted OTP/reset flows must keep the auth screen visible. The marker
        only suppresses the landing and vendor shell while those flows are active. */
-    body.qs-auth-pending .app,
+    body.qs-auth-pending .app { display: none !important; }
     body.qs-auth-pending .bottom-nav { display: none !important; }
 
     /* Account switches have a separate mask: hide the previous vendor shell
        and landing while the new account's local state is being initialized. */
-    body.qs-auth-transition-pending .app,
+    body.qs-auth-transition-pending .app { display: none !important; }
     body.qs-auth-transition-pending .bottom-nav { display: none !important; }
 
     #qs-startup-loading {
