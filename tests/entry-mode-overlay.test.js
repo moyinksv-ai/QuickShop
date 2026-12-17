@@ -182,6 +182,53 @@ test('OTP/reset auth-pending state does not activate the startup overlay', () =>
   entry.dom.window.close();
 });
 
+test('interrupted signup verification and password reset keep the auth screen visible', () => {
+  const entry = renderEntry('', false, indexHtml, true);
+  entry.body.classList.add('qs-auth-pending');
+
+  const login = entry.dom.window.document.getElementById('loginScreen');
+  const landing = entry.dom.window.document.getElementById('qs-landing');
+  const app = entry.dom.window.document.querySelector('.app');
+  const bottomNav = entry.dom.window.document.querySelector('.bottom-nav');
+
+  assert.equal(entry.dom.window.getComputedStyle(login).display, 'flex',
+    'pending OTP/reset state must not hide its parent authentication screen');
+  assert.equal(entry.dom.window.getComputedStyle(landing).display, 'none',
+    'landing must remain hidden while an OTP/reset flow is active');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
+    'the vendor shell must remain hidden while signed-out OTP/reset is active');
+  assert.equal(entry.dom.window.getComputedStyle(bottomNav).display, 'none',
+    'vendor navigation must remain hidden while signed-out OTP/reset is active');
+  entry.dom.window.close();
+});
+
+test('account transition marker masks the old vendor shell without exposing landing or auth', () => {
+  const entry = renderEntry('', false);
+  entry.body.classList.add('qs-auth-transition-pending');
+
+  const login = entry.dom.window.document.getElementById('loginScreen');
+  const landing = entry.dom.window.document.getElementById('qs-landing');
+  const app = entry.dom.window.document.querySelector('.app');
+  const bottomNav = entry.dom.window.document.querySelector('.bottom-nav');
+
+  assert.equal(entry.dom.window.getComputedStyle(login).display, 'none',
+    'account transition must not expose the signed-out auth screen');
+  assert.equal(entry.dom.window.getComputedStyle(landing).display, 'none',
+    'account transition must not flash the public landing page');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
+    'account transition must mask the previous vendor app');
+  assert.equal(entry.dom.window.getComputedStyle(bottomNav).display, 'none',
+    'account transition must mask the previous vendor navigation');
+
+  entry.body.classList.add('mode-app');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
+    'a stale mode-app class must not override the transition mask');
+  entry.body.classList.remove('qs-auth-transition-pending');
+  assert.equal(entry.dom.window.getComputedStyle(app).display, 'block',
+    'the new vendor shell becomes visible after transition masking is cleared');
+  entry.dom.window.close();
+});
+
 test('mutation check: losing the early catalog route guard is detected for a returning vendor', () => {
   const mutant = indexHtml.replace(
     'if (_isCatalog) {',
