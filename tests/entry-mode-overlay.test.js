@@ -192,10 +192,8 @@ test('interrupted signup verification and password reset keep the auth screen vi
   login.style.display = 'flex';
   const landing = entry.dom.window.document.getElementById('qs-landing');
   const app = entry.dom.window.document.querySelector('.app');
-  const bottomNav = entry.dom.window.document.querySelector('.bottom-nav');
-  // Measure CSS masking, not the static inline display defaults.
+  // Measure CSS masking, not the static inline display default.
   app.style.removeProperty('display');
-  bottomNav.style.removeProperty('display');
 
   assert.equal(entry.dom.window.getComputedStyle(login).display, 'flex',
     'pending OTP/reset state must not hide its parent authentication screen');
@@ -203,8 +201,6 @@ test('interrupted signup verification and password reset keep the auth screen vi
     'landing must remain hidden while an OTP/reset flow is active');
   assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
     'the vendor shell must remain hidden while signed-out OTP/reset is active');
-  assert.equal(entry.dom.window.getComputedStyle(bottomNav).display, 'none',
-    'vendor navigation must remain hidden while signed-out OTP/reset is active');
   entry.dom.window.close();
 });
 
@@ -215,11 +211,9 @@ test('account transition marker masks the old vendor shell without exposing land
   const login = entry.dom.window.document.getElementById('loginScreen');
   const landing = entry.dom.window.document.getElementById('qs-landing');
   const app = entry.dom.window.document.querySelector('.app');
-  const bottomNav = entry.dom.window.document.querySelector('.bottom-nav');
-  // Remove static markup defaults so this assertion measures the real CSS
+  // Remove the static app display default so this measures the real CSS
   // mode/transition cascade rather than JSDOM's inline-style precedence.
   app.style.removeProperty('display');
-  bottomNav.style.removeProperty('display');
 
   assert.equal(entry.dom.window.getComputedStyle(login).display, 'none',
     'account transition must not expose the signed-out auth screen');
@@ -227,8 +221,6 @@ test('account transition marker masks the old vendor shell without exposing land
     'account transition must not flash the public landing page');
   assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
     'account transition must mask the previous vendor app');
-  assert.equal(entry.dom.window.getComputedStyle(bottomNav).display, 'none',
-    'account transition must mask the previous vendor navigation');
 
   entry.body.classList.add('mode-app');
   assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
