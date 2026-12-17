@@ -152,6 +152,72 @@ test('navigation helper returns an explicit 503 when no cached shell exists', as
   assert.match(await response.text(), /temporarily unavailable/);
 });
 
+function quickShopDisplayFor(classes, target) {
+  const classNames = new Set(classes);
+  const styleBlocks = Array.from(indexSource.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi), match => match[1]);
+  let winner = null;
+  let order = 0;
+  for (const css of styleBlocks) {
+    for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selectors = match[1].split(',');
+      const declarations = match[2];
+      const displayMatch = declarations.match(/(?:^|;)\s*display\s*:\s*([a-z-]+)\s*(!important)?/i);
+      if (!displayMatch) continue;
+      for (const rawSelector of selectors) {
+        const selector = rawSelector.trim();
+        const parts = selector.split(/\s+/);
+        if (parts.length !== 2) continue;
+        const [bodySelector, targetSelector] = parts;
+        const targetBase = targetSelector.replace(/:not\([^)]*\)/g, '');
+        if (targetBase !== target) continue;
+        const positiveClasses = Array.from(bodySelector.replace(/:not\(\.[^)]+\)/g, '').matchAll(/\.([a-zA-Z0-9_-]+)/g), item => item[1]);
+        const negativeClasses = Array.from(bodySelector.matchAll(/:not\(\.([^)]+)\)/g), item => item[1]);
+        if (positiveClasses.some(name => !classNames.has(name))) continue;
+        if (negativeClasses.some(name => classNames.has(name))) continue;
+        if (!bodySelector.startsWith('body')) continue;
+        const specificity = (selector.match(/#/g) || []).length * 100 +
+          (selector.match(/\./g) || []).length * 10 + (selector.match(/\bbody\b/g) || []).length;
+        const candidate = {
+          display: displayMatch[1].toLowerCase(),
+          important: !!displayMatch[2],
+          specificity,
+          order: order++
+        };
+        if (!winner ||
+            Number(candidate.important) > Number(winner.important) ||
+            (candidate.important === winner.important && candidate.specificity > winner.specificity) ||
+            (candidate.important === winner.important && candidate.specificity === winner.specificity && candidate.order > winner.order)) {
+          winner = candidate;
+        }
+      }
+    }
+  }
+  return winner ? winner.display : 'initial';
+}
+
+test('interrupted OTP and password-reset states keep the authentication surface visible', () => {
+  for (const flow of ['signup-verification', 'password-reset']) {
+    const classes = ['qs-show-auth', 'qs-auth-pending'];
+    assert.equal(quickShopDisplayFor(classes, '#loginScreen'), 'flex', flow + ' must show the auth surface');
+    assert.equal(quickShopDisplayFor(classes, '#qs-landing'), 'none', flow + ' must not show the landing page');
+    assert.equal(quickShopDisplayFor(classes, '.app'), 'none', flow + ' must not expose the vendor shell');
+    assert.equal(quickShopDisplayFor(classes, '.bottom-nav'), 'none', flow + ' must not expose vendor navigation');
+  }
+});
+
+test('account switching masks the previous vendor shell without reusing the OTP/reset marker', () => {
+  const classes = ['qs-auth-transition-pending'];
+  assert.equal(quickShopDisplayFor(classes, '#loginScreen'), 'none');
+  assert.equal(quickShopDisplayFor(classes, '#qs-landing'), 'none');
+  assert.equal(quickShopDisplayFor(classes, '.app'), 'none');
+  assert.equal(quickShopDisplayFor(classes, '.bottom-nav'), 'none');
+});
+
+test('verified account shell is visible only after account-transition masking is cleared', () => {
+  assert.equal(quickShopDisplayFor(['mode-app'], '.app'), 'block');
+  assert.equal(quickShopDisplayFor(['mode-app', 'qs-auth-transition-pending'], '.app'), 'none');
+});
+
 test('auth listener is installed before bounded getSession and timeout is not treated as sign-out', () => {
   const listenerPosition = appSource.indexOf('supabase.auth.onAuthStateChange((event, session) =>');
   const sessionPosition = appSource.indexOf('supabase.auth.getSession()');
