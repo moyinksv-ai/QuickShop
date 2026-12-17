@@ -193,6 +193,9 @@ test('interrupted signup verification and password reset keep the auth screen vi
   const landing = entry.dom.window.document.getElementById('qs-landing');
   const app = entry.dom.window.document.querySelector('.app');
   const bottomNav = entry.dom.window.document.querySelector('.bottom-nav');
+  // Measure CSS masking, not the static inline display defaults.
+  app.style.removeProperty('display');
+  bottomNav.style.removeProperty('display');
 
   assert.equal(entry.dom.window.getComputedStyle(login).display, 'flex',
     'pending OTP/reset state must not hide its parent authentication screen');
