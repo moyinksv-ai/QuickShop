@@ -778,6 +778,7 @@ function handleTouchEnd() {
     document.body.classList.add('qs-auth-pending', 'qs-show-auth');
     const loginScreen = $('loginScreen');
     if (loginScreen) loginScreen.style.display = 'flex';
+    setBottomNavVisible(false);
     hideAllAuthForms();
     _pendingResetEmail = email || '';
     try {
@@ -792,6 +793,7 @@ function handleTouchEnd() {
     document.body.classList.add('qs-auth-pending', 'qs-show-auth');
     const loginScreen = $('loginScreen');
     if (loginScreen) loginScreen.style.display = 'flex';
+    setBottomNavVisible(false);
     hideAllAuthForms();
     const _verificationEmail = (email || (getUser() && getUser().email) || '').trim();
     if (_verificationEmail) {
@@ -2219,6 +2221,7 @@ function handleTouchEnd() {
     if (previousUserId && previousUserId !== user.id) {
       document.body.classList.remove('mode-app');
       document.body.classList.add('qs-auth-transition-pending');
+      setBottomNavVisible(false);
       loadLocalData(null);
     }
     // Smart check: only block if BOTH fields are null.
