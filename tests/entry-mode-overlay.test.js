@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
@@ -180,6 +181,69 @@ test('OTP/reset auth-pending state does not activate the startup overlay', () =>
   entry.body.classList.add('qs-auth-pending');
   assert.equal(entry.display, 'none');
   entry.dom.window.close();
+});
+
+
+function invokeAuthSurfaceHandler(functionName, nextFunctionName, args) {
+  const start = appSource.indexOf('  function ' + functionName + '(');
+  const end = appSource.indexOf('  function ' + nextFunctionName + '(', start);
+  assert.ok(start >= 0 && end > start, functionName + ' must remain an identifiable auth surface handler');
+  const elements = Object.create(null);
+  const classes = new Set();
+  const stored = Object.create(null);
+  const context = {
+    document: {
+      body: {
+        classList: {
+          add(...names) { names.forEach(name => classes.add(name)); }
+        }
+      }
+    },
+    $(id) {
+      if (!elements[id]) {
+        elements[id] = {
+          style: { display: 'none' },
+          textContent: '',
+          classList: { remove() {} }
+        };
+      }
+      return elements[id];
+    },
+    hideAllAuthForms() {},
+    setBottomNavVisible(visible) { context.bottomNavVisible = visible; },
+    localStorage: { setItem(key, value) { stored[key] = value; } },
+    getUser() { return null; },
+    _pendingResetEmail: '',
+    bottomNavVisible: true
+  };
+  vm.runInNewContext(appSource.slice(start, end) + '\nthis.invoke = ' + functionName + ';', context);
+  context.invoke(...args);
+  return { elements, classes, stored, bottomNavVisible: context.bottomNavVisible };
+}
+
+test('OTP/reset handlers explicitly reveal their parent auth surface and hide vendor navigation', () => {
+  const reset = invokeAuthSurfaceHandler('showResetVerifyForm', 'showVerificationNotice', ['seller@example.com']);
+  assert.equal(reset.elements.loginScreen.style.display, 'flex',
+    'password reset must reveal the parent authentication surface');
+  assert.equal(reset.elements.resetVerifyForm.style.display, 'flex',
+    'password reset must reveal its verification form');
+  assert.equal(reset.bottomNavVisible, false,
+    'password reset must hide vendor navigation');
+  assert.equal(reset.stored.qs_pending_reset_email, 'seller@example.com');
+  assert.equal(reset.classes.has('qs-auth-pending'), true);
+  assert.equal(reset.classes.has('qs-show-auth'), true);
+
+  const signup = invokeAuthSurfaceHandler('showVerificationNotice', 'showAuthLoading', ['seller@example.com']);
+  assert.equal(signup.elements.loginScreen.style.display, 'flex',
+    'signup verification must reveal the parent authentication surface');
+  assert.equal(signup.elements.verificationNotice.style.display, 'flex',
+    'signup verification must reveal its OTP notice');
+  assert.equal(signup.elements.verificationEmail.textContent, 'seller@example.com');
+  assert.equal(signup.bottomNavVisible, false,
+    'signup verification must hide vendor navigation');
+  assert.equal(signup.stored.qs_pending_verification_email, 'seller@example.com');
+  assert.equal(signup.classes.has('qs-auth-pending'), true);
+  assert.equal(signup.classes.has('qs-show-auth'), true);
 });
 
 test('interrupted signup verification and password reset keep the auth screen visible', () => {
