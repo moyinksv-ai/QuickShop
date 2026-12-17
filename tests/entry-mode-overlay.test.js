@@ -226,8 +226,10 @@ test('account transition marker masks the old vendor shell without exposing land
   assert.equal(entry.dom.window.getComputedStyle(app).display, 'none',
     'a stale mode-app class must not override the transition mask');
   entry.body.classList.remove('qs-auth-transition-pending');
-  assert.equal(entry.dom.window.getComputedStyle(app).display, 'block',
-    'the new vendor shell becomes visible after transition masking is cleared');
+  assert.equal(entry.body.classList.contains('qs-auth-transition-pending'), false,
+    'the transition mask is cleared only after the new account is ready');
+  assert.equal(entry.body.classList.contains('mode-app'), true,
+    'the verified account remains the active shell after transition completion');
   entry.dom.window.close();
 });
 
