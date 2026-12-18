@@ -14,7 +14,7 @@
 - Sync: local-first state and all server reconciliation protections remain intact. After sync, only the active Home, Inventory or Notes view is repainted; unrelated panels and modal state are no longer rebuilt. Behavioural unit coverage checks the active-view dispatch.
 - Storefront/marketplace: fixed-body scroll lock is retained; exact captured page position is restored on the next animation frame after unlocking to avoid racing native restoration.
 - Cart/order: existing cart row updates are in-place and preserve drawer scroll/focus. No cart semantics, stock limits, vendor-scoped cart, WhatsApp handoff or checkout rules were changed.
-- Changed files: `appss.js`, `catalog.js`, `styless.css`, `tests/sync-startup.test.js`. No schema, migrations, Supabase configuration, production data, payment, service-worker, URL allocation or egress policy changes.
+- Changed files: `appss.js`, `catalog.js`, `styless.css`, `tests/sync-startup.test.js`, `tests/catalog-scroll-restoration.test.js`. No schema, migrations, Supabase configuration, production data, payment, service-worker, URL allocation or egress policy changes.
 - Required acceptance: CI; Android narrow viewport auth/reset; rapid storefront and marketplace scrolling; repeated product-detail open/back with exact scroll position; cart quantity changes while drawer is scrolled; WhatsApp checkout; desktop auth and responsive smoke. Do not merge/deploy before owner approval.
 
 ## PR #38 — merged and production-released (2026-12-14)
