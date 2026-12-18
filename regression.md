@@ -1,17 +1,21 @@
-# QuickShop Regression Check — current status (2026-12-17)
+# QuickShop Regression Check — current status (2026-12-18)
 
 ## Current release and working state
 
-- **PR #38 storefront presentation:** merged as `72a37d30811504b802230b7cd5748b0b8d26e168`; production deployment `dpl_7oj5LW8p82N3CXZsuN3EuQFHpMDe` READY for the exact SHA. Owner-confirmed Android preview acceptance is recorded. Desktop/laptop visual acceptance remains outstanding.
-- **PR #37 vendor-first storefront identity:** merged as `408772d87418fd878e3b654736acb647d573d581`; production deployment `dpl_7Wir2FwobLUCcB6Gq4m8nw6Vk7h1` READY.
-- **PR #36 storefront startup isolation:** merged as `1be79215a83fce796e5b528596bf396fd5f74ffb`; production deployment `dpl_HmeVjFkgAyjDCMpbjDDnfKDHVx1V` READY; owner confirmed public storefront, vendor login and navigation smoke on Android 2026-12-14.
-- **PR #35 separator-free public store URLs:** merged as `1bb8305c8659a3b2e8ff76b2f00c18089e0d2a38`; production migration `20261212051255` applied; owner confirmed `/moyinksvybez` generation; production deployment `dpl_7HrQJ4dPHb2QqrdPsMjveTmW3qCT` READY.
-- **PR #33 clean public store URLs:** merged as `9350e1b8378cde7ff7bbfd88ac55d35f5c44afc1`; production migration applied; production deployment `dpl_FNmfBd884dPEe4VEUeqBTHooyXgF` READY.
-- **PR #32 premium marketplace-to-WhatsApp ordering:** merged as `bbf50d445f9c0b9cbe094be2c209a04b3c93abb5`; production deployment `dpl_GgpeDy3Ap1ACvVc5KME6rLRAUCfY` READY for exact merge SHA.
-- **PR #31 scanner:** merged as `fd78737fbec9333ebfc6572d2b8c5f0bc5f9ee8e`; owner-confirmed Android scanner and flashlight test passed.
-- **PR #39 landing/pricing and account-transition hardening:** merged as `63ce2c570e5bdd36a59d11d7c82233d1e28361dd`; production deployment `dpl_68TymL4g3DqDvYc4KokdyqoeU6Ev` is READY for the exact SHA.
-- **Latest application release:** PR #39 merge SHA `63ce2c570e5bdd36a59d11d7c82233d1e28361dd`. Production domain `quickshopper.vercel.app` is served by the READY deployment for that exact SHA.
+- **Latest production baseline:** PR #40 merge SHA `e9c7b044bbc060724f82fd61c8cffa1025d56814`; verified production release per owner confirmation.
+- **Active interaction/motion work:** `polish/interaction-motion-quality-2026-12-18`, based on PR #40. Not merged or deployed. CI and owner device acceptance are pending.
+- **PR #40:** OTP/reset verification visibility correction, merged and production-released. Treat as complete; do not reopen.
 - Preserve PR #23 onboarding, PR #25 slug-cache invalidation, PR #26 CSV import, PR #29 vendor-listing RLS, PR #30 privacy, PR #31 scanner, PR #32 ordering, PR #33 clean URL, and catalogue egress/freshness decisions. Reopen only on new reproducible evidence.
+
+## 2026-12-18 — Interaction and motion quality pass (not merged)
+
+- Auth: reset-password verification action now shares the brand primary button styling; keyboard focus, disabled/loading and active states are consistent across primary auth actions.
+- Feedback: toast status semantics and narrow-screen message wrapping are improved; toast remains a single unobtrusive notification surface rather than stacking over the user's content.
+- Sync: local-first state and all server reconciliation protections remain intact. After sync, only the active Home, Inventory or Notes view is repainted; unrelated panels and modal state are no longer rebuilt. Behavioural unit coverage checks the active-view dispatch.
+- Storefront/marketplace: fixed-body scroll lock is retained; exact captured page position is restored on the next animation frame after unlocking to avoid racing native restoration.
+- Cart/order: existing cart row updates are in-place and preserve drawer scroll/focus. No cart semantics, stock limits, vendor-scoped cart, WhatsApp handoff or checkout rules were changed.
+- Changed files: `appss.js`, `catalog.js`, `styless.css`, `tests/sync-startup.test.js`. No schema, migrations, Supabase configuration, production data, payment, service-worker, URL allocation or egress policy changes.
+- Required acceptance: CI; Android narrow viewport auth/reset; rapid storefront and marketplace scrolling; repeated product-detail open/back with exact scroll position; cart quantity changes while drawer is scrolled; WhatsApp checkout; desktop auth and responsive smoke. Do not merge/deploy before owner approval.
 
 ## PR #38 — merged and production-released (2026-12-14)
 
