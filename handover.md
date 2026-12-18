@@ -1,3 +1,12 @@
+## 2026-12-18 — Interaction and motion quality pass (implementation in review; not merged)
+
+- Base: PR #40 merge SHA `e9c7b044bbc060724f82fd61c8cffa1025d56814`; this branch is isolated from production.
+- Scope: preserve QuickShop's visual identity while improving auth action styling/focus/disabled states, accessible toast feedback, local-first sync rendering, and storefront/marketplace detail-overlay scroll restoration.
+- Confirmed fixes: `#btnVerifyReset` was omitted from the auth primary-button selectors and therefore inherited generic white button styling. It now shares the brand primary treatment and consistent hover/active/focus/disabled behaviour. Toasts expose status semantics and wrap long messages without overflowing narrow screens. The sync completion path now refreshes only the active Home, Inventory or Notes view rather than rebuilding all panels and modal state. Catalogue body-scroll restoration is deferred until the fixed-body lock has been removed for a frame, reducing native/browser restoration races.
+- Sync remains authoritative: cloud reconciliation, pending mutation protection, post-pull queue recheck, persistence and freshness logic are unchanged. Cart quantity updates already update existing cart rows in place; this pass does not replace that behaviour.
+- Changed files: `appss.js`, `catalog.js`, `styless.css`, `tests/sync-startup.test.js`. No database, Supabase configuration, production data, payment, URL allocation, service-worker or catalogue query/egress policy changes.
+- Automated CI and real-device QA are pending. Specifically verify fast storefront/marketplace scroll, opening and closing product detail repeatedly, return position, quantity changes, checkout handoff, auth reset button and feedback spacing on a narrow Android screen; desktop auth layout remains part of QA. Do not merge or deploy without explicit owner approval.
+
 # QuickShop Engineering Handover
 
 ## 2026-12-17 — Authentication OTP/password-reset visibility correction (implementation active; not merged)
