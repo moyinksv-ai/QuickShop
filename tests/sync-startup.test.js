@@ -99,3 +99,45 @@ test('initial auth continues to referral attribution after the bounded sync resu
   assert.ok(authStart >= 0 && syncWait > authStart && referral > syncWait && authEvent > referral);
   assert.match(appSource, /localStorage\.setItem\('qs_initial_sync_complete_' \+ user\.id, 'true'\)/);
 });
+
+test('post-sync refresh repaints only the currently visible vendor view', () => {
+  const source = extractFunction(
+    appSource,
+    'function renderActiveViewAfterSync()',
+    'async function syncCloudDataInternal'
+  );
+  const calls = [];
+  const sandbox = {
+    document: { querySelector: () => ({ id: 'notesPanel' }) },
+    renderChips: () => calls.push('chips'),
+    renderDashboard: () => calls.push('dashboard'),
+    renderProducts: () => calls.push('products'),
+    renderInventory: () => calls.push('inventory'),
+    renderNotes: () => calls.push('notes'),
+    renderReports: () => calls.push('reports'),
+    renderCategoryEditor: () => calls.push('categories')
+  };
+  vm.runInNewContext(source + '\nthis.refresh = renderActiveViewAfterSync;', sandbox);
+  sandbox.refresh();
+  assert.deepEqual(calls, ['notes']);
+
+  calls.length = 0;
+  sandbox.document.querySelector = () => ({ id: 'homePanel' });
+  sandbox.refresh();
+  assert.deepEqual(calls, ['chips', 'dashboard', 'products']);
+
+  calls.length = 0;
+  sandbox.document.querySelector = () => ({ id: 'inventoryPanel' });
+  sandbox.refresh();
+  assert.deepEqual(calls, ['inventory']);
+
+  calls.length = 0;
+  sandbox.document.querySelector = () => ({ id: 'reportsPanel' });
+  sandbox.refresh();
+  assert.deepEqual(calls, ['reports']);
+
+  calls.length = 0;
+  sandbox.document.querySelector = () => ({ id: 'settingsPanel' });
+  sandbox.refresh();
+  assert.deepEqual(calls, ['categories']);
+});
