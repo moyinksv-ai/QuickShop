@@ -1431,7 +1431,17 @@ function handleTouchEnd() {
   }
 
   function renderActiveViewAfterSync() {
-    renderActiveViewAfterSync();
+    const activePanel = document.querySelector('.panel.active');
+    const activeView = activePanel ? activePanel.id : 'homePanel';
+    if (activeView === 'homePanel') {
+      renderChips();
+      renderDashboard();
+      renderProducts();
+    } else if (activeView === 'inventoryPanel') {
+      renderInventory();
+    } else if (activeView === 'notesPanel') {
+      renderNotes();
+    }
   }
 
   async function syncCloudDataInternal(user, options = {}) {
@@ -1593,20 +1603,9 @@ function handleTouchEnd() {
       }
     }
     if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
-    // Reconcile only the currently visible panel. Local-first startup has
-    // already painted the shell; rebuilding every panel and modal here caused
-    // a second visible paint and unnecessary DOM churn after each cloud pull.
-    const activePanel = document.querySelector('.panel.active');
-    const activeView = activePanel ? activePanel.id : 'homePanel';
-    if (activeView === 'homePanel') {
-      renderChips();
-      renderDashboard();
-      renderProducts();
-    } else if (activeView === 'inventoryPanel') {
-      renderInventory();
-    } else if (activeView === 'notesPanel') {
-      renderNotes();
-    }
+    // Local-first startup has already painted the shell. Refresh only the
+    // visible panel after cloud reconciliation instead of rebuilding all UI.
+    renderActiveViewAfterSync();
     if (window.__QS_INVENTORY && typeof window.__QS_INVENTORY.restorePendingProductImagePreviews === 'function') {
       await window.__QS_INVENTORY.restorePendingProductImagePreviews();
       if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
