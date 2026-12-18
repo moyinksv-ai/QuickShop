@@ -1441,6 +1441,10 @@ function handleTouchEnd() {
       renderInventory();
     } else if (activeView === 'notesPanel') {
       renderNotes();
+    } else if (activeView === 'reportsPanel') {
+      renderReports();
+    } else if (activeView === 'settingsPanel') {
+      renderCategoryEditor();
     }
   }
 
