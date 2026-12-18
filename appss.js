@@ -224,6 +224,9 @@ function initApp() {
       if (!t) {
         t = document.createElement('div');
         t.id = 'appToast';
+        t.setAttribute('role', 'status');
+        t.setAttribute('aria-live', 'polite');
+        t.setAttribute('aria-atomic', 'true');
         Object.assign(t.style, {
           position: 'fixed',
           left: '12px', right: '12px',
@@ -262,7 +265,7 @@ function initApp() {
       const body = document.createElement('div');
       Object.assign(body.style, {
         display: 'flex', alignItems: 'center', gap: '10px',
-        flex: '1', padding: '12px 14px',
+        flex: '1', minWidth: '0', padding: '12px 14px',
       });
 
       const iconEl = document.createElement('span');
@@ -276,7 +279,8 @@ function initApp() {
       const msgEl = document.createElement('span');
       Object.assign(msgEl.style, {
         fontSize: '13px', fontWeight: '600',
-        color: cfg.text, lineHeight: '1.4', flex: '1',
+        color: cfg.text, lineHeight: '1.45', flex: '1', minWidth: '0',
+        overflowWrap: 'anywhere',
       });
       msgEl.textContent = message;
 
@@ -1585,7 +1589,20 @@ function handleTouchEnd() {
       }
     }
     if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
-    initAppUI();
+    // Reconcile only the currently visible panel. Local-first startup has
+    // already painted the shell; rebuilding every panel and modal here caused
+    // a second visible paint and unnecessary DOM churn after each cloud pull.
+    const activePanel = document.querySelector('.panel.active');
+    const activeView = activePanel ? activePanel.id : 'homePanel';
+    if (activeView === 'homePanel') {
+      renderChips();
+      renderDashboard();
+      renderProducts();
+    } else if (activeView === 'inventoryPanel') {
+      renderInventory();
+    } else if (activeView === 'notesPanel') {
+      renderNotes();
+    }
     if (window.__QS_INVENTORY && typeof window.__QS_INVENTORY.restorePendingProductImagePreviews === 'function') {
       await window.__QS_INVENTORY.restorePendingProductImagePreviews();
       if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
