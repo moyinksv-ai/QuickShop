@@ -188,7 +188,13 @@
     document.body.style.overflow = snap.overflow || '';
     _bodyLockSnapshot = null;
 
-    window.scrollTo(0, _overlayScrollY);
+    // Let the browser finish removing the fixed-body lock before restoring
+    // the exact browsing position. This avoids a competing native restoration
+    // frame that can jump the customer back toward the top of the product list.
+    var restoreY = _overlayScrollY;
+    window.requestAnimationFrame(function () {
+      window.scrollTo(0, restoreY);
+    });
   }
 
   // Image transform — rewrites Supabase Storage URLs to use the render
