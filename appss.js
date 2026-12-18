@@ -1430,6 +1430,10 @@ function handleTouchEnd() {
     return !hasLocalData && !initialSyncAlreadyCompleted;
   }
 
+  function renderActiveViewAfterSync() {
+    renderActiveViewAfterSync();
+  }
+
   async function syncCloudDataInternal(user, options = {}) {
     if (!user || !getClient() || !navigator.onLine) {
       const reason = !navigator.onLine ? 'offline' : 'not-ready';
