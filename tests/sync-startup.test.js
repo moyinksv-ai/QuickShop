@@ -113,7 +113,9 @@ test('post-sync refresh repaints only the currently visible vendor view', () => 
     renderDashboard: () => calls.push('dashboard'),
     renderProducts: () => calls.push('products'),
     renderInventory: () => calls.push('inventory'),
-    renderNotes: () => calls.push('notes')
+    renderNotes: () => calls.push('notes'),
+    renderReports: () => calls.push('reports'),
+    renderCategoryEditor: () => calls.push('categories')
   };
   vm.runInNewContext(source + '\nthis.refresh = renderActiveViewAfterSync;', sandbox);
   sandbox.refresh();
@@ -128,4 +130,14 @@ test('post-sync refresh repaints only the currently visible vendor view', () => 
   sandbox.document.querySelector = () => ({ id: 'inventoryPanel' });
   sandbox.refresh();
   assert.deepEqual(calls, ['inventory']);
+
+  calls.length = 0;
+  sandbox.document.querySelector = () => ({ id: 'reportsPanel' });
+  sandbox.refresh();
+  assert.deepEqual(calls, ['reports']);
+
+  calls.length = 0;
+  sandbox.document.querySelector = () => ({ id: 'settingsPanel' });
+  sandbox.refresh();
+  assert.deepEqual(calls, ['categories']);
 });
