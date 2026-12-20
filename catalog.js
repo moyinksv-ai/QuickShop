@@ -188,7 +188,20 @@
     document.body.style.overflow = snap.overflow || '';
     _bodyLockSnapshot = null;
 
-    window.scrollTo(0, _overlayScrollY);
+    // Let the browser finish removing the fixed-body lock before restoring
+    // the exact browsing position. This avoids a competing native restoration
+    // frame that can jump the customer back toward the top of the product list.
+    var restoreY = _overlayScrollY;
+    window.requestAnimationFrame(function () {
+      // The site may opt into smooth scrolling for deliberate navigation.
+      // Scroll restoration is not navigation: it must be immediate, otherwise
+      // the browser visibly animates from the top back to the saved card.
+      var root = document.documentElement;
+      var previousScrollBehavior = root.style.scrollBehavior;
+      root.style.scrollBehavior = 'auto';
+      window.scrollTo(0, restoreY);
+      root.style.scrollBehavior = previousScrollBehavior;
+    });
   }
 
   // Image transform — rewrites Supabase Storage URLs to use the render

@@ -257,7 +257,7 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { opacity: 0
 }
 
 /* ── Primary button ── */
-#btnLogin, #btnSignup, #btnSendReset, #btnCheckVerification {
+#btnLogin, #btnSignup, #btnSendReset, #btnVerifyReset, #btnCheckVerification {
   width: 100%;
   padding: 14px 16px;
   background: var(--brand);
@@ -274,12 +274,33 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { opacity: 0
   margin-top: 4px;
   margin-bottom: 10px;
 }
-#btnLogin:hover, #btnSignup:hover, #btnSendReset:hover, #btnCheckVerification:hover {
+#btnLogin:hover, #btnSignup:hover, #btnSendReset:hover, #btnVerifyReset:hover, #btnCheckVerification:hover {
   background: var(--brand-hover);
   transform: translateY(-1px);
   box-shadow: var(--shadow-indigo);
 }
-#btnLogin:active, #btnSignup:active { transform: scale(0.98); }
+#btnLogin:active, #btnSignup:active, #btnSendReset:active, #btnVerifyReset:active, #btnCheckVerification:active { transform: translateY(0) scale(0.99); }
+#btnLogin:focus-visible, #btnSignup:focus-visible, #btnSendReset:focus-visible,
+#btnVerifyReset:focus-visible, #btnCheckVerification:focus-visible,
+#btnShowSignup:focus-visible, #btnBackToLogin:focus-visible,
+#btnBackToLoginFromReset:focus-visible, #btnResendVerification:focus-visible,
+#btnForgotPassword:focus-visible, #btnLogoutFromVerification:focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 3px;
+}
+#btnLogin:disabled, #btnSignup:disabled, #btnSendReset:disabled,
+#btnVerifyReset:disabled, #btnCheckVerification:disabled,
+#btnResendVerification:disabled {
+  opacity: .58;
+  cursor: wait;
+  transform: none;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #btnLogin, #btnSignup, #btnSendReset, #btnVerifyReset, #btnCheckVerification,
+  #btnShowSignup, #btnBackToLogin, #btnBackToLoginFromReset, #btnResendVerification,
+  #btnForgotPassword, #btnLogoutFromVerification { transition: none !important; }
+}
 
 /* ── Secondary / ghost buttons ── */
 #btnShowSignup, #btnBackToLogin, #btnBackToLoginFromReset, #btnResendVerification {
