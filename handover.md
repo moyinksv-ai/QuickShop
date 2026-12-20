@@ -1,3 +1,98 @@
+## 2026-12-20 — PRIORITY 1: Marketplace vendor exposure fairness (active investigation; read-only; implementation NOT approved)
+
+**Resume this as the first unfinished QuickShop task when the owner returns to QuickShop**, unless the owner explicitly changes priority. This section was added after the owner temporarily paused QuickShop to work on the separate Portfolio repository. It captures the exact marketplace work that was active before that interruption.
+
+### Owner's goal
+
+The marketplace home feed currently gives prominence to recently created/updated canonical products. The owner wants vendors to have a fairer opportunity to appear in the first-page product snapshots. This is a product-discovery and allocation problem, not a request to give every vendor exactly the same number of cards regardless of catalogue size.
+
+The intended balance is:
+- Vendors with larger catalogues may reasonably receive more opportunities because they have more products to offer.
+- A vendor with a small catalogue must still have a meaningful, recurring chance of appearing.
+- A vendor with a large catalogue must not dominate the feed simply because it has many products or recent updates.
+- Keep canonical product cards and existing customer-facing marketplace behaviour. Do not turn the feed into duplicate vendor cards or change the product-detail/vendor-choice model without a separate product decision.
+- Design for growth in vendors and products. Do not solve today's sample by hardcoding vendor names, fixed vendor counts or arbitrary per-vendor limits.
+
+The owner explicitly highlighted that the recent Supabase cached-egress reduction is important and must remain intact. Cost, query volume, scalability, rollback and regression risk are part of the design—not afterthoughts.
+
+### Current verified code path and findings
+
+Repository: `moyinksv-ai/QuickShop`  
+Current `main` at the time of this handover update: `7b3ab0830d7df627e1d8114e4e0967c9f89ed28e` (PR #41 merge, 2026-12-20). Re-fetch the branch head before acting.
+
+The read-only source audit was performed against `search.html` on that main revision:
+
+1. Home feed page size is `_RECENT_PAGE = 60` (currently around line 777).
+2. `loadRecent(false)` queries `qs_market_products_v2`, selects canonical product-card fields, orders by `created_at DESC`, and requests the first 60 rows (currently around lines 1952–1956). Therefore, the candidate pool is already limited to the 60 newest canonical products before the ordering helper runs.
+3. `weightedShuffle(items)` (around lines 1732–1758) is not vendor-fairness logic. It scores product completeness:
+   - HTTPS image present;
+   - at least one vendor (`vendor_count >= 1`);
+   - price present.
+   Complete products go into the highest bucket; remaining products are put into lower buckets. It uses `Math.random()` to shuffle within each bucket, then concatenates the buckets from highest to lowest score. `vendor_count` is only used as a completeness check; it does not allocate feed exposure across individual vendors.
+4. At the time of the previous read-only data audit, the observed 60-product candidate sample contained **52 products associated with FTV QUICKSHOP and 8 with ALL'S Signature**. The audit also observed **12 eligible vendors**, meaning only two vendors were represented in that sampled first page. Treat these as audit-time observations, not guaranteed current live metrics; re-check before quoting them as current.
+5. This means the existing shuffle can change the order of products, but cannot create vendor fairness: it runs only after the newest-60 candidate pool has already been selected, and it has no per-vendor allocation step. Vendors whose products do not enter that pool cannot benefit from a shuffle.
+
+### Existing snapshot, freshness and egress behaviour — preserve
+
+The current marketplace cache/freshness design is deliberate and must not be casually rewritten:
+
+- First-page home snapshot is stored in localStorage under `qs_market_snapshot_v1:home`.
+- Snapshot maximum age is 30 minutes (`MARKET_CACHE_MAX_AGE`); the freshness probe TTL is 15 seconds (`MARKET_FRESHNESS_TTL`).
+- A persisted snapshot is rendered immediately on return. Its stored order is retained; an unchanged feed is not reshuffled on every refresh/re-entry.
+- `fetchMarketFreshness()` performs a lightweight check against `qs_market_offers_v2`, using offer count plus the newest `offer_updated_at` watermark.
+- If freshness is unchanged, the existing snapshot is retained and only its probe timestamp is refreshed.
+- If offers changed, `reconcileMarketChangedProducts()` identifies affected canonical IDs and fetches changed canonical cards in batches of 100. The result is merged with cached cards and sorted by `created_at DESC`.
+- When the offer count changes, there is no usable previous watermark, or the changed-ID set exceeds 1,000, the code rebuilds only the visible authoritative first page. The offer-count check matters because deletions have no tombstone and vendor activation can expose an older listing.
+- Concurrent lifecycle reconciliations share `_marketReconcilePromise`; do not introduce overlapping duplicate probes.
+- Product-detail vendor offers are fetched only after the shopper actually opens a product (`_prefetchProduct` / `_prefetchCache`). Do not reintroduce touchstart prefetching: Android fires touchstart for scroll gestures too, causing unnecessary offer reads for products never opened.
+- Marketplace live freshness is debounced and deferred while a product-detail route is open. Preserve that navigation and freshness behaviour.
+- Category products are a separate path: `_CAT_PAGE = 16`, currently ordered by `vendor_count DESC` then `created_at DESC`. Do not silently change category ranking/pagination as part of a home-feed fairness change; first establish whether the owner wants the same policy there.
+
+The owner has recently observed a substantial reduction in cached Supabase egress. No new billed-egress comparison was made during this fairness audit. Do not claim a measured cost saving for a proposed algorithm until it is actually measured.
+
+### Direction considered — not yet a final design or owner-approved implementation
+
+The previous investigation proposed exploring **vendor-aware, diminishing-return allocation**, with deterministic rotation and canonical product cards retained. The principle is proportional opportunity rather than strict equality: catalogue size can influence a vendor's share, but additional catalogue size should have diminishing influence so one high-volume vendor cannot consume most of the visible feed.
+
+This is only a design direction. No formula, weight, cap, ranking policy, rotation interval, SQL change or client algorithm has been approved. Do not treat it as permission to implement.
+
+A key unresolved issue is candidate-pool reach: applying a vendor-aware reorder to the existing newest-60 rows may still exclude vendors whose products are older than those 60. Simply increasing the client-side fetch size could increase egress and memory use and is not an acceptable default solution. Investigate whether the existing database aggregate/view can support a bounded, vendor-aware candidate selection or another efficient approach without fetching the entire catalogue. Confirm what vendor identity/distribution data is actually available in the current view before proposing an implementation.
+
+The design review must compare at least:
+- whether it can give every eligible vendor a recurring opportunity without promising mathematically identical exposure;
+- how catalogue size affects opportunity, including small- versus large-catalogue vendors;
+- whether it can operate on bounded server-side/aggregate data rather than downloading more products;
+- whether ordering is deterministic/stable across unchanged snapshots and does not make the feed jump on refresh;
+- how newly listed products, edits, deletions, vendor activation/deactivation and category filters affect fairness;
+- pagination/Load More behaviour and whether later pages remain coherent;
+- query count, rows/bytes transferred, cache hit behaviour and likely Supabase egress impact;
+- how the approach can be tested with unequal catalogue sizes and a growing vendor population.
+
+### Hard constraints for the next session
+
+- **Read-only first.** Continue the audit and explain the trade-offs in plain language before asking the owner to approve an implementation.
+- No code changes, branch creation, database migration, RPC/view/index change, production data write, Supabase setting change, merge or deployment for this fairness task until the owner explicitly approves the proposed design and implementation scope.
+- Preserve the existing egress/cache/freshness improvements. Do not fetch the whole marketplace catalogue just to calculate fairness.
+- Do not add per-card vendor-offer queries, prefetch offers for cards that were not opened, or add a new Realtime channel for fairness.
+- Do not add impression counters, impression events, analytics writes or other per-view database writes as a shortcut.
+- Do not introduce a new paid service, recurring infrastructure cost or extra Supabase project/branch requirement.
+- Do not hardcode FTV QUICKSHOP, ALL'S Signature, today's 12-vendor count, or any observed sample distribution.
+- Keep canonical product identity, product detail, vendor offers, cart/WhatsApp ordering, existing snapshot persistence, freshness reconciliation, category pagination and lazy image behaviour intact unless a separately approved change proves necessary.
+- Test behaviour and invariants, not source-string presence alone. Include unequal catalogue-size fixtures and regression coverage for cache stability, pagination, changed products and deletions.
+- The payment/subscription mismatch remains explicitly deferred. Do not reopen it while working on marketplace fairness.
+
+### Exact next step
+
+Start by briefly restating the findings above in plain language and confirming that no fairness implementation has been made. Then continue the read-only audit of the current `qs_market_products_v2` / `qs_market_offers_v2` definitions and their underlying SQL/view logic, available vendor-level fields, current eligible-vendor distribution and the least-expensive bounded selection options. Re-fetch the current main/PR/working-tree state first. Present a recommended approach with scalability, fairness and egress trade-offs, plus behavioural regression cases. **Stop for the owner's approval before implementation.**
+
+### Release/documentation context
+
+- PR #41, “Polish QuickShop interaction, sync rendering and scroll stability”, was merged on 2026-12-20 as `7b3ab0830d7df627e1d8114e4e0967c9f89ed28e`. It includes the prior interaction/motion work and behavioural tests. GitHub confirms the merge; do not infer physical-device acceptance or a production deployment status from the merge alone—re-verify those independently.
+- The older 2026-12-18 handover entry below describes that work as “not merged”. That status is superseded by PR #41's merge recorded here; retain the older entry as historical context rather than rewriting the history.
+- This new marketplace-fairness priority does not close, reorder or replace any other unfinished handover item. All pre-existing pending tasks and their recorded statuses below this section remain in place. Resume them only after this new priority is completed or the owner explicitly reprioritizes.
+
+---
+
 ## 2026-12-18 — Interaction and motion quality pass (implementation in review; not merged)
 
 - Base: PR #40 merge SHA `e9c7b044bbc060724f82fd61c8cffa1025d56814`; this branch is isolated from production.
