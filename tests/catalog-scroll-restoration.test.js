@@ -22,13 +22,18 @@ test('catalog overlay restores the captured scroll position after body unlock', 
     position: 'relative', top: '3px', left: '2px',
     right: '4px', width: '98%', overflow: 'auto'
   } };
+  const root = { style: { scrollBehavior: 'smooth' } };
+  const behaviorAtScroll = [];
   const sandbox = {
-    document: { body },
+    document: { body, documentElement: root },
     window: {
       scrollY: 517,
       pageYOffset: 517,
       requestAnimationFrame: callback => frames.push(callback),
-      scrollTo: (x, y) => scrollCalls.push([x, y])
+      scrollTo: (x, y) => {
+        scrollCalls.push([x, y]);
+        behaviorAtScroll.push(root.style.scrollBehavior);
+      }
     },
     _overlayLockDepth: 0,
     _overlayScrollY: 0,
@@ -48,6 +53,10 @@ test('catalog overlay restores the captured scroll position after body unlock', 
   assert.equal(frames.length, 1);
   frames.shift()();
   assert.deepEqual(scrollCalls, [[0, 517]]);
+  assert.deepEqual(behaviorAtScroll, ['auto'],
+    'restoration must override smooth-scroll styling while the position is applied');
+  assert.equal(root.style.scrollBehavior, 'smooth',
+    'the page scroll preference must be restored after the immediate jump');
 });
 
 test('nested catalog overlays keep the body locked until the final overlay closes', () => {
