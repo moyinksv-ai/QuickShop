@@ -193,7 +193,14 @@
     // frame that can jump the customer back toward the top of the product list.
     var restoreY = _overlayScrollY;
     window.requestAnimationFrame(function () {
+      // The site may opt into smooth scrolling for deliberate navigation.
+      // Scroll restoration is not navigation: it must be immediate, otherwise
+      // the browser visibly animates from the top back to the saved card.
+      var root = document.documentElement;
+      var previousScrollBehavior = root.style.scrollBehavior;
+      root.style.scrollBehavior = 'auto';
       window.scrollTo(0, restoreY);
+      root.style.scrollBehavior = previousScrollBehavior;
     });
   }
 
