@@ -813,13 +813,24 @@
   // ══════════════════════════════════════════════════════════════════════════
   // Commit the durable action before exposing a product mutation in live state.
   // If IndexedDB rejects the queue write, the caller's product/form remains untouched.
-  async function queueProductMutationBeforeApply(syncType, queuedProduct, applyMutation) {
+  async function queueProductMutationBeforeApply(syncType, queuedProduct, applyMutation, expectedOwnerId) {
     if (!window.qsdb || typeof window.qsdb.addPendingChange !== 'function') {
       throw new Error('Offline sync queue is not ready.');
+    }
+    const ownerBeforeQueue = user();
+    const ownerId = ownerBeforeQueue && ownerBeforeQueue.id ? String(ownerBeforeQueue.id) : null;
+    if (!ownerId || !expectedOwnerId || ownerId !== String(expectedOwnerId)) {
+      throw new Error('The signed-in account changed. Recheck the product and try saving again.');
     }
     const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
     if (queuedActionId == null) {
       throw new Error('Product mutation was not persisted to the offline sync queue.');
+    }
+    const ownerAfterQueue = user();
+    if (!ownerAfterQueue || String(ownerAfterQueue.id || '') !== ownerId) {
+      const accountChangedError = new Error('The account changed after the product was queued. Reload QuickShop to reconcile the saved change.');
+      accountChangedError.queueCommitted = true;
+      throw accountChangedError;
     }
     try {
       if (typeof applyMutation === 'function') applyMutation();
@@ -1267,6 +1278,21 @@
             img1: _pendingLocalImageRefs.img1 || null,
             img2: _pendingLocalImageRefs.img2 || null
           };
+          const _saveOwner = user();
+          const _saveOwnerId = _saveOwner && _saveOwner.id ? String(_saveOwner.id) : null;
+          for (const _imageRef of [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean)) {
+            const _pendingImage = window.qsdb && typeof window.qsdb.getPendingImage === 'function'
+              ? await window.qsdb.getPendingImage(_imageRef) : null;
+            if (!_saveOwnerId || !_pendingImage || !_pendingImage.blob ||
+                String(_pendingImage.userId || '') !== _saveOwnerId) {
+              toast('This image is not available to the current account. Please select it again while signed in to this vendor account.', 'warning');
+              return;
+            }
+          }
+          if (!user() || String(user().id || '') !== _saveOwnerId) {
+            toast('The signed-in account changed. Please review the product and save again.', 'warning');
+            return;
+          }
           queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
             ? _localRefsForQueue : null;
           const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
@@ -1287,7 +1313,7 @@
                 }));
                 if (!updated) throw new Error('Product not found after queue commit.');
               }
-            });
+            }, _saveOwnerId);
           } catch (queueError) {
             errlog('product mutation queue/apply failed', queueError);
             if (queueError && queueError.queueCommitted) {
