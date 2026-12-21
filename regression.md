@@ -1,3 +1,35 @@
+## 2026-12-21 — Product image pipeline and expired-vendor social metadata (active branch; not merged)
+
+Branch: `fix/reliable-image-decoding-offline-pipeline`  
+Base: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`  
+Latest tested code before documentation-only reconciliation: `74366a8dbf51b88f5d084d8cc20351ec3b192d9e`.
+
+### Behavioural changes under test
+- Mobile image decode: if `createImageBitmap` and the Blob-URL Image path fail, QuickShop now tries FileReader data-URL decoding before reporting an unreadable file.
+- Product image preparation: online and offline selection both persist the optimized JPEG Blob in IndexedDB. No direct Supabase Storage upload occurs at image-selection time.
+- Product mutation sync: existing queue uploads staged images before the atomic product/listing RPC and retains local Blobs until the RPC confirms success.
+- Account isolation: product save verifies staged Blob ownership; queue helper checks the signed-in account around the queue transaction; sync verifies `pendingImage.userId` matches the active vendor before Storage upload.
+- WhatsApp/social crawler: active expired vendors retain business name, tagline and avatar/default branding; expired profiles do not trigger product-row queries or expose product images. Inactive profiles remain non-previewable.
+
+### Automated verification
+- Regression guard workflow passed on `74366a8dbf51b88f5d084d8cc20351ec3b192d9e`: **285 tests passed, 0 failed**.
+- A subsequent documentation-only commit updates this handover and regression record; recheck final branch-head CI before opening/merging the PR.
+- PostgreSQL migration validation was still running at the time of this note; no migration or SQL file was changed by this work.
+
+### Required owner/device acceptance
+- Android: select the same photo after login/account switch; verify first-attempt acceptance and preview.
+- Online and offline add/edit product; reopen PWA; reconnect; verify image URL is replaced by durable Storage URL after confirmation.
+- Switch accounts with an unsaved staged image; verify ownership guard blocks cross-account use.
+- Inject/observe Storage failure and product RPC failure; verify retry retains both queue action and Blob.
+- Verify two-image selection, replacement, clear, editing existing remote images, and no loss of prior image on failed replacement.
+- WhatsApp preview for expired vendor: identity/tagline/avatar only, no product query or product image.
+
+### Explicitly not complete
+- Marketplace snapshot image availability remains separate from snapshot product data. Current lazy-loaded image caching is opportunistic; no all-60-image prefetch is allowed. A bounded visible-card offline cache strategy remains to be designed/tested.
+- Avatar image upload is still a separate online path; post-compression size validation remains to be aligned.
+- Bucket remains public; server-side 5 MiB limit and JPEG-only MIME restriction remain unapplied pending migration-history reconciliation.
+- No production deployment, merge, migration, Storage configuration or Supabase data change is authorized by this branch work.
+
 # QuickShop Regression Check — current status (2026-12-18)
 
 ## Current release and working state
