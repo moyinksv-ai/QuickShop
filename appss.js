@@ -388,14 +388,48 @@ function initApp() {
         }
       };
 
-      // Prefer a Blob URL for the established Image-element fallback; if that
-      // decoder cannot open the provider's Blob, the direct bitmap decoder above
-      // has already had its chance.
+      // A Blob URL can fail for some Android document-provider Files even
+      // when the underlying bytes are readable. Keep a second, independent
+      // read path: FileReader -> data URL -> Image. This is a decoder fallback,
+      // not a retry of the network upload, and it runs before any remote write.
+      let dataUrlFallbackStarted = false;
+      const loadViaDataUrl = () => {
+        if (settled || dataUrlFallbackStarted) return;
+        dataUrlFallbackStarted = true;
+        cleanup();
+
+        try {
+          const reader = new FileReader();
+          reader.onerror = () => fail('The selected image could not be read from this device. Please select it again.');
+          reader.onload = (event) => {
+            if (settled) return;
+            const fallbackImg = new Image();
+            fallbackImg.onerror = () => fail(
+              'The selected file could not be decoded as an image. Please choose a JPG, PNG or WebP image and try again.'
+            );
+            fallbackImg.onload = () => finishFromSource(fallbackImg, false);
+            try {
+              const dataUrl = event && event.target && event.target.result;
+              if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+                return fail('The selected file did not contain readable image data.');
+              }
+              fallbackImg.src = dataUrl;
+            } catch (_) {
+              fail('The selected image could not be opened from this device. Please select it again.');
+            }
+          };
+          reader.readAsDataURL(file);
+        } catch (_) {
+          fail('The selected image could not be read from this device. Please select it again.');
+        }
+      };
+
+      // Prefer the low-copy Blob URL path. If its decoder fails, fall back to
+      // FileReader even when URL.createObjectURL exists (the old path did not).
       const loadViaImageElement = () => {
+        if (settled) return;
         const img = new Image();
-        img.onerror = () => fail(
-          'The selected image could not be opened. Please choose a JPG, PNG or WebP image and try again.'
-        );
+        img.onerror = loadViaDataUrl;
         img.onload = () => finishFromSource(img, false);
 
         try {
@@ -404,12 +438,9 @@ function initApp() {
             img.src = objectUrl;
             return;
           }
-          const reader = new FileReader();
-          reader.onerror = () => fail('The selected image could not be read from this device.');
-          reader.onload = (event) => { img.src = event.target.result; };
-          reader.readAsDataURL(file);
+          loadViaDataUrl();
         } catch (_) {
-          fail('The selected image could not be opened from this device. Please select it again.');
+          loadViaDataUrl();
         }
       };
 
