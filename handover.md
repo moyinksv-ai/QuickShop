@@ -1,3 +1,42 @@
+## 2026-12-21 — Active priority: product image pipeline reliability and expired-vendor social identity
+
+**Status:** implementation is on branch `fix/reliable-image-decoding-offline-pipeline`; not merged or deployed. Base main was `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`. Owner approved proceeding with this work. Preserve production stability and do not merge/deploy without owner approval.
+
+### Owner requirements
+- Think end-to-end across selection, decoding, compression, local persistence, product mutation, Storage upload, marketplace/storefront propagation, service-worker caching and offline restoration.
+- The same product image must be safe to select/save while online or offline.
+- Avoid regressions in vendor inventory, product editing, marketplace visibility, offline queueing, Storage policy, and Supabase egress.
+- Expired vendors retain business identity/branding in WhatsApp social previews, but no product data or product image may be exposed.
+- The user reported intermittent image decoding: first selection after signing into a different test account failed with “The selected image could not be opened”; a second attempt worked.
+
+### Changes currently on branch
+1. `appss.js`: after `createImageBitmap` fails, the Image/Blob-URL fallback now tries an independent FileReader data-URL read if Blob-URL decoding fails. It does not loosen MIME checks or bypass JPEG re-encoding.
+2. `inventory.js`: product images are staged in IndexedDB for both online and offline sessions. Product selection no longer uploads directly to Supabase before the product mutation is durably queued. Existing `indexeddb_sync.js` remains responsible for Storage upload before the atomic `qs_upsert_products_and_listings_v3` RPC.
+3. `inventory.js` and `indexeddb_sync.js`: validate the staged image's vendor ownership before queueing and again before Storage upload. Product queueing checks the signed-in owner before and after the IndexedDB queue transaction.
+4. `api/store.js`: an active but expired vendor can retain their public business name, tagline and avatar/default branding in crawler metadata. Product lookup is skipped entirely for expired vendors. Inactive profiles remain non-previewable. Ordinary browser navigation still avoids the extra metadata query.
+5. Regression tests cover the independent decoder fallback, local-first staging online/offline, account-bound product queueing, and expired-vendor identity-only metadata.
+
+### Verified architecture facts to preserve
+- The existing offline image store is IndexedDB `pending_images`; queued product actions carry `localImageRefs`, not binary Blobs.
+- Sync uploads staged image Blobs with `upsert: true`, then commits product + marketplace listing through `qs_upsert_products_and_listings_v3`.
+- Local image Blobs are cleared only after the RPC confirms the product row was applied; sync patches the local product to the durable Storage URL.
+- Marketplace product snapshots and the service worker image cache are separate. Snapshot data can be restored offline even when lazy-loaded image URLs were never fetched/cached. The service worker currently caches images opportunistically in `qs-images-v4.0`; do not solve this by downloading all 60 marketplace images or broadening catalogue fetches. A bounded visible-card cache design remains outstanding.
+- Product image compression remains JPEG, max width 1024px, quality 0.7, optimized Blob max 5 MiB. Avatar compression remains a separate 400px/0.85 path; its post-compression 5 MiB guard is still outstanding.
+- Storage bucket `user_images` remains public for public product/avatar URLs. The 5 MiB server-side size limit and JPEG-only MIME restriction have not been applied.
+- Live/repository migration history remains mismatched (20 repo migration files vs 49 live history records with timestamp/name discrepancies). Do not run `supabase db push` or apply an untracked production bucket change before reconciliation.
+
+### Remaining acceptance before merge
+- Wait for all CI checks on the final branch head.
+- Owner Android test: same image selected after account login; image preview; create and edit product while online; create and edit while offline; close/reopen PWA; reconnect and confirm image + product sync.
+- Test account switching with a staged unsaved image; verify another account cannot queue or upload it.
+- Test transient Storage failure and product RPC failure: image Blob and queued mutation must remain for retry; no duplicate object or lost product image.
+- Verify two-photo upload, replacement, removal, existing remote images, and vendor-owned cleanup.
+- Verify WhatsApp preview for expired vendor uses only identity/tagline/avatar/default and makes no product-row request.
+- Offline marketplace image snapshot gap remains a separate bounded-cache task and is not yet fixed.
+- Avatar pipeline alignment and bucket size/MIME configuration remain outstanding; do not mix in a database migration until migration history is reconciled.
+
+No production configuration, Supabase schema, migration ledger, data, Storage bucket settings, or deployment has been changed.
+ 
 ## 2026-12-20 — PRIORITY 1: Marketplace vendor exposure fairness (active investigation; read-only; implementation NOT approved)
 
 **Resume this as the first unfinished QuickShop task when the owner returns to QuickShop**, unless the owner explicitly changes priority. This section was added after the owner temporarily paused QuickShop to work on the separate Portfolio repository. It captures the exact marketplace work that was active before that interruption.
