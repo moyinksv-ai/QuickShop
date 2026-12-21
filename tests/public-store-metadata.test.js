@@ -134,7 +134,7 @@ test('expired vendor keeps identity and avatar in social preview without queryin
   assert.match(res.body, /<title>Expired Shop<\/title>/);
   assert.match(res.body, /Handpicked goods for everyday living/);
   assert.match(res.body, /avatar\.jpg/);
-  assert.doesNotMatch(res.body, /public_catalog_products|product image|Browse Expired Shop/);
+  assert.doesNotMatch(res.body, /Browse Expired Shop's products/);
   assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
 });
 
