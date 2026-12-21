@@ -1007,6 +1007,9 @@
             if (!pendingImage || !pendingImage.blob) {
               throw new Error('Offline image data is no longer available on this device.');
             }
+            if (!pendingImage.userId || String(pendingImage.userId) !== String(userId)) {
+              throw new Error('This image was prepared under a different account. Re-select it while signed in to this vendor account.');
+            }
             var imagePath = pendingImage.path;
             var uploadResult = await supabase.storage.from('user_images').upload(
               imagePath, pendingImage.blob,
