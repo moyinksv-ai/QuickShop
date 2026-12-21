@@ -1386,12 +1386,17 @@ test('legacy queued stock intents receive one durable UUID request ID before the
   assert.match(syncSource, /setPendingRequestId\(action\.id, requestId\)/);
 });
 
-test('image upload never discards a selected image after a transient online Storage failure', () => {
+test('product image selection uses one local-first staging path for online and offline sessions', () => {
   const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
-  assert.match(source, /for \(let attempt = 0; attempt < 3; attempt\+\+\)/);
-  assert.match(source, /putPendingImage/);
-  assert.match(source, /Image saved locally/);
-  assert.match(source, /Image saved offline/);
+  const start = source.indexOf('async function uploadImageToSlot(file, slot)');
+  const end = source.indexOf('function initImageUploadHandler()', start);
+  assert.ok(start >= 0 && end > start, 'product image preparation must remain isolated in one function');
+  const uploadPath = source.slice(start, end);
+  assert.match(uploadPath, /putPendingImage/);
+  assert.doesNotMatch(uploadPath, /storage\.from\(['"]user_images['"]\)\.upload/,
+    'image selection must not upload remotely before the product mutation is queued');
+  assert.match(uploadPath, /Image prepared and saved on this device/);
+  assert.match(uploadPath, /Image saved offline/);
 });
 
 
