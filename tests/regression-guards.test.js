@@ -995,7 +995,9 @@ test('failed image replacement preserves the existing product image and reports 
     'the second image input must allow selecting the same file again');
   assert.match(appSource, /The selected image could not be opened/);
   assert.match(appSource, /The selected image could not be read from this device/);
-  assert.match(appSource, /Prefer a Blob URL/);
+  assert.match(appSource, /Prefer the low-copy Blob URL path/);
+  assert.match(appSource, /img\.onerror = loadViaDataUrl/,
+    'a failed Blob URL decode must fall back to an independent FileReader data URL read');
   assert.doesNotMatch(appSource, /file\.type && !\/\^image/,
     'valid Android image bytes must not be rejected only because the provider reports a generic MIME type');
   assert.doesNotMatch(appSource, /file\.type && !\/\^image/);
@@ -1275,15 +1277,17 @@ test('auth Home control is prominent and navigates without depending on browser 
   assert.match(styleSource, /#btnBackToLanding\s*\{[\s\S]*?linear-gradient/);
 });
 
-test('Android image preparation prefers Blob URLs over FileReader data URLs', () => {
+test('Android image preparation keeps the Blob URL fast path and a real FileReader fallback', () => {
   const start = appSource.indexOf('function compressImage(file, maxWidth = 1024, quality = 0.7)');
   const end = appSource.indexOf('const getSupabase', start);
   const source = appSource.slice(start, end);
   assert.match(source, /URL\.createObjectURL\(file\)/);
   assert.match(source, /URL\.revokeObjectURL\(objectUrl\)/);
-  assert.ok(source.indexOf('URL.createObjectURL(file)') < source.indexOf('new FileReader()'));
   assert.match(source, /createImageBitmap\(file\)/,
-    'mobile image preparation should use a direct Blob decoder before the Image/FileReader fallback');
+    'mobile image preparation should try the direct Blob decoder first');
+  assert.match(source, /img\.onerror = loadViaDataUrl/,
+    'Blob URL decode failure must trigger a second independent FileReader path');
+  assert.match(source, /reader\.readAsDataURL\(file\)/);
 });
 
 
