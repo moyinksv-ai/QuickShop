@@ -669,7 +669,6 @@
   }
 
   async function uploadImageToSlot(file, slot) {
-    const sb = client();
     const u  = user();
     if (!u) { toast('Not logged in.', 'error'); return null; }
     // iPhone originals may exceed 5 MB before compression. Bound source memory,
@@ -685,41 +684,11 @@
       const prefix = slot === 'img2' ? '2_' : '';
       const fileName = u.id + '/' + prefix + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '.jpg';
 
-      // navigator.onLine is only a hint; it can say "online" while the
-      // destination is unreachable. We therefore always treat a failed
-      // Storage request as retryable/offline-capable instead of making the
-      // selected image disappear.
-      if (sb && navigator.onLine) {
-        let lastError = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            const { error } = await sb.storage.from('user_images').upload(
-              fileName, blob, { contentType: 'image/jpeg', upsert: false }
-            );
-            if (!error) {
-              const { data: urlData } = sb.storage.from('user_images').getPublicUrl(fileName);
-              if (urlData && urlData.publicUrl) {
-                if (_pendingLocalImageRefs[slot] && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
-                  await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
-                  revokePendingImagePreview(_pendingLocalImageRefs[slot]);
-                }
-                _pendingLocalImageRefs[slot] = null;
-                return { url: urlData.publicUrl, localImageRef: null };
-              }
-              lastError = new Error('Image upload succeeded but no public URL was returned.');
-            } else {
-              lastError = error;
-            }
-          } catch (e) {
-            lastError = e;
-          }
-          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * Math.pow(2, attempt)));
-        }
-        // A transient "Failed to fetch" / connection reset must not destroy
-        // the selected image. Fall through to the durable local queue.
-        if (lastError) errlog('Image upload attempt failed (' + slot + ')', lastError);
-      }
-
+      // Product images always enter the same durable local staging path,
+      // whether the device is online or offline. The product mutation queue
+      // then owns the Storage upload + atomic product/listing RPC as one flow.
+      // This avoids a remote image being uploaded before its product mutation
+      // is durably queued, and makes online retries behave exactly like offline.
       if (window.qsdb && typeof window.qsdb.putPendingImage === 'function') {
         const localImageRef = 'img_' + uid() + '_' + Date.now();
         await window.qsdb.putPendingImage({
@@ -738,7 +707,7 @@
         _pendingLocalImageRefs[slot] = localImageRef;
         const localUrl = URL.createObjectURL(blob);
         _pendingImagePreviewUrls[localImageRef] = localUrl;
-        toast(navigator.onLine ? 'Image saved locally — it will upload automatically.' : 'Image saved offline — it will upload when you are online.', 'info');
+        toast(navigator.onLine ? 'Image prepared and saved on this device. It will sync when you save the product.' : 'Image saved offline. It will sync when you save the product and reconnect.', 'info');
         return { url: localUrl, localImageRef: localImageRef };
       }
 
