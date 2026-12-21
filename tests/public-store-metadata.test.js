@@ -102,20 +102,21 @@ test('social crawler receives escaped store metadata and an absolute image URL',
   assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
 });
 
-test('ineligible vendors do not receive public social metadata or product image lookups', async (t) => {
+test('expired vendor keeps identity and avatar in social preview without querying product rows', async (t) => {
   const originalFetch = global.fetch;
-  let calls = 0;
-  global.fetch = async () => {
-    calls += 1;
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url: new URL(url), options });
     return {
       ok: true,
       json: async () => [{
         id: 'vendor-expired',
         business_name: 'Expired Shop',
+        tagline: 'Handpicked goods for everyday living',
         is_active: true,
         is_founder: false,
         subscription_expires: '2020-01-01T00:00:00Z',
-        avatar_url: null
+        avatar_url: 'https://quickshop-test.supabase.co/storage/v1/object/public/user_images/vendor-expired/avatar.jpg'
       }]
     };
   };
@@ -127,10 +128,14 @@ test('ineligible vendors do not receive public social metadata or product image 
     headers: { 'user-agent': 'facebookexternalhit/1.1' }
   });
 
-  assert.equal(res.statusCode, 404);
-  assert.equal(calls, 1);
-  assert.match(res.headers['x-robots-tag'], /noindex/);
-  assert.doesNotMatch(res.body, /Expired Shop/);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 1, 'only the public profile identity may be fetched');
+  assert.equal(calls[0].url.pathname, '/rest/v1/public_catalog_profiles');
+  assert.match(res.body, /<title>Expired Shop<\/title>/);
+  assert.match(res.body, /Handpicked goods for everyday living/);
+  assert.match(res.body, /avatar\.jpg/);
+  assert.doesNotMatch(res.body, /public_catalog_products|product image|Browse Expired Shop/);
+  assert.equal(res.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
 });
 
 test('reserved and malformed paths are rejected before metadata lookup', async (t) => {
