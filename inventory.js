@@ -1386,7 +1386,9 @@
             });
           } else {
             addActivityLog('Edit', 'Updated product: ' + name);
-            toast('Product updated successfully.', 'success');
+            toast(navigator.onLine
+              ? 'Product updated on this device. Publishing after sync completes.'
+              : 'Product updated on this device. It will publish when you reconnect.', 'success');
             hideAddForm();
           }
 
