@@ -52,6 +52,7 @@ function buildImageHarness(options = {}) {
     URL: fakeUrl,
     Image: FakeImage,
     FileReader: FakeFileReader,
+    Blob,
     createImageBitmap: () => {
       events.push(['bitmap-decode']);
       return Promise.reject(new Error('Bitmap decoder unavailable for this provider File'));
