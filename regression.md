@@ -1,3 +1,12 @@
+## 2026-12-22 — PR #42 reliability expansion (active; not merged)
+
+- Main base: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
+- Branch: `fix/reliable-image-decoding-offline-pipeline`; code implementation recorded in handover.
+- Regression coverage added/updated for generic Android provider MIME decoding and stale image-selection completion ownership.
+- Current CI status must be read from the final PR head; do not treat checks from an earlier commit as verification of the latest code.
+- Android/PWA owner acceptance is outstanding. No merge, deployment, migration or production data/configuration change.
+- Known unresolved items: S3 server-side upsert idempotency; complete server-enforced S12 actor binding; complete conflict recovery UX; avatar/bucket policy alignment; bounded offline marketplace image caching. See the handover for the full S1–S13/P1–P6 implementation record and acceptance cases.
+
 ## 2026-12-21 — Product image pipeline and expired-vendor social metadata (active branch; not merged)
 
 Branch: `fix/reliable-image-decoding-offline-pipeline`  
