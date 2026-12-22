@@ -1376,11 +1376,16 @@ function handleTouchEnd() {
     const requestedUserId = user && user.id ? String(user.id) : null;
     if (syncCloudInFlightPromise) {
       if (syncCloudInFlightUserId === requestedUserId) return syncCloudInFlightPromise;
-      return {
-        ok: false, pullOk: false, skipped: true,
-        reason: 'different-user-sync-in-progress',
-        error: 'Another account sync is still finishing.'
-      };
+      const staleAccountRun = syncCloudInFlightPromise;
+      _syncRunSequence += 1;
+      try { await staleAccountRun; } catch (_) {}
+      if (!currentUser || String(currentUser.id || '') !== String(requestedUserId || '')) {
+        return { ok: false, pullOk: false, skipped: true, reason: 'stale-account-request' };
+      }
+      if (syncCloudInFlightPromise) {
+        if (syncCloudInFlightUserId === requestedUserId) return syncCloudInFlightPromise;
+        return { ok: false, pullOk: false, skipped: true, reason: 'another-account-sync-started' };
+      }
     }
 
     const runId = ++_syncRunSequence;
