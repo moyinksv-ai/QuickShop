@@ -1237,8 +1237,8 @@
               toast('This product changed on another device. Your local changes are preserved; review the latest version before saving again.', 'warning');
               return;
             }
-            expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
-              ? _existing.serverUpdatedAt : _existing.updatedAt);
+            expectedUpdatedAt = _existing && _existing.serverUpdatedAt != null
+              ? _existing.serverUpdatedAt : null;
             stockDelta = qty - Number(_existing && _existing.qty || 0);
             _editPatch = {
               name, barcode: barcode || null, price, cost, qty, category,
@@ -1326,7 +1326,9 @@
 
           if (syncType === 'addProduct') {
             addActivityLog('Create', 'Created product: ' + name);
-            toast('Product saved successfully.', 'success');
+            toast(navigator.onLine
+              ? 'Product saved on this device. Publishing after sync completes.'
+              : 'Product saved on this device. It will publish when you reconnect.', 'success');
             _pendingLocalImageRefs.img1 = null;
             _pendingLocalImageRefs.img2 = null;
             removeAddProductDraft();
@@ -1543,47 +1545,42 @@
   }
 
   async function removeProduct(id) {
-    const _preDelete = state().products.find(x => x.id === id);
-    if (!_preDelete) return;
-    // Snapshot the product name now — before the async confirm dialog opens.
-    // A cloud sync running during the dialog could remove this product from
-    // state, making name lookup return undefined after confirm resolves.
-    const _snapshot = Object.assign({}, _preDelete);
+    const preDelete = state().products.find(x => x.id === id);
+    if (!preDelete) return;
+    const snapshot = Object.assign({}, preDelete);
     const confirmed = await showConfirm({
-      title:    'Delete ' + _snapshot.name + '?',
-      message:  'This will permanently remove the product and all its sales history.',
-      okText:   'Delete Product',
-      okDanger: true,
+      title: 'Delete ' + snapshot.name + '?',
+      message: 'This will permanently remove the product and all its sales history.',
+      okText: 'Delete Product', okDanger: true
     });
     if (!confirmed) return;
-
-    // FIXED: re-verify the product still exists after the async dialog.
-    // A sync running during the dialog may have already removed it from state,
-    // in which case deleteProduct returns null and we must still queue the
-    // cloud delete using our snapshot — otherwise Supabase keeps a stale row.
-    const deleted = app().deleteProduct(id);
-    const productToRemove = deleted ? deleted.productCopy : _snapshot;
-
-    renderInventory(); renderProducts(); renderDashboard(); renderChips();
-    toast('Product deleted');
-    addActivityLog('Delete', 'Deleted product: ' + productToRemove.name);
-
-    if (window.qsdb && window.qsdb.addPendingChange) {
-      try {
-        const deleteExpectedUpdatedAt = _snapshot.serverUpdatedAt != null
-          ? Number(_snapshot.serverUpdatedAt) : (_snapshot.updatedAt != null ? Number(_snapshot.updatedAt) : null);
-        const deleteItem = Object.assign({}, productToRemove, {
-          expectedUpdatedAt: deleteExpectedUpdatedAt,
-          requestId: app().newRequestId()
-        });
-        await window.qsdb.addPendingChange({ type: 'removeProduct', item: deleteItem });
-      } catch (e) {
-        errlog('delete queue failed', e);
-      }
+    const owner = user();
+    const ownerId = owner && owner.id ? String(owner.id) : null;
+    if (!ownerId) { toast('Your session changed. Sign in again before deleting this product.', 'error'); return; }
+    const deleteItem = Object.assign({}, snapshot, {
+      expectedUpdatedAt: snapshot.serverUpdatedAt != null ? Number(snapshot.serverUpdatedAt) : null,
+      requestId: app().newRequestId()
+    });
+    let deleted = null;
+    try {
+      await queueProductMutationBeforeApply('removeProduct', deleteItem, function () {
+        deleted = app().deleteProduct(id);
+      }, ownerId);
+    } catch (e) {
+      errlog('delete queue/apply failed', e);
+      toast(e && e.queueCommitted
+        ? 'The deletion is safely queued. Refresh QuickShop to reconcile this product.'
+        : 'The product was not deleted because its removal could not be saved to the offline queue.', 'error');
+      return;
     }
+    const productToRemove = deleted ? deleted.productCopy : snapshot;
+    renderInventory(); renderProducts(); renderDashboard(); renderChips();
+    toast(navigator.onLine
+      ? 'Product deleted on this device. Removal is queued for sync.'
+      : 'Product deleted on this device. Removal will sync when you reconnect.', 'success');
+    addActivityLog('Delete', 'Deleted product: ' + productToRemove.name);
     saveState().catch(e => errlog('delete sync', e));
   }
-
   function initToggleAddFormHandler() {
     const toggleAddFormBtn = $('toggleAddFormBtn');
     if (!toggleAddFormBtn) return;
