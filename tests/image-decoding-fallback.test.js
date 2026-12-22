@@ -95,7 +95,7 @@ test('image preparation rejects unreadable non-image bytes without attempting up
   const harness = buildImageHarness({ invalidDataUrl: true });
   await assert.rejects(
     harness.compressImage({ name: 'not-an-image', size: 20, type: 'application/octet-stream' }),
-    /did not contain readable image data/
+    /could not be decoded as an image/
   );
   assert.ok(harness.events.some(event => event[0] === 'file-reader'));
   assert.ok(!harness.events.some(event => event[0] === 'canvas-to-blob'));
