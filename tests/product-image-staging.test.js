@@ -14,6 +14,10 @@ function buildHarness(isOnline) {
   const previewUrls = Object.create(null);
   const sandbox = {
     user: () => ({ id: 'vendor-42' }),
+    isCurrentImageSelection: context => !!context && context.userId === 'vendor-42' && context.formSession === 1 && context.selectionGeneration === 1,
+    _addProductFormSession: 1,
+    _imageSlotGeneration: { img1: 1, img2: 1 },
+    getEditingProductId: () => null,
     client: () => { throw new Error('product image selection must not upload directly to Supabase'); },
     compressImage: async file => ({ size: 4096, type: 'image/jpeg', sourceName: file.name }),
     setSlotUploading: (slot, value) => events.push(['uploading', slot, value]),
@@ -40,7 +44,7 @@ function buildHarness(isOnline) {
     Promise
   };
   sandbox.window.URL = sandbox.URL;
-  const start = source.indexOf('  async function uploadImageToSlot(file, slot) {');
+  const start = source.indexOf('  async function uploadImageToSlot(file, slot, context) {');
   const end = source.indexOf('\n  function initImageUploadHandler()', start);
   assert.ok(start >= 0 && end > start, 'product image staging function should exist');
   vm.runInNewContext(source.slice(start, end) + '\nthis.uploadImageToSlot = uploadImageToSlot;', sandbox);
@@ -50,7 +54,9 @@ function buildHarness(isOnline) {
 for (const isOnline of [true, false]) {
   test('product image selection is staged in IndexedDB before sync (' + (isOnline ? 'online' : 'offline') + ')', async () => {
     const harness = buildHarness(isOnline);
-    const result = await harness.run({ name: 'phone-photo.png', size: 2048, type: 'image/png' }, 'img1');
+    const result = await harness.run({ name: 'phone-photo.png', size: 2048, type: 'image/png' }, 'img1', {
+      slot: 'img1', userId: 'vendor-42', productId: '', formSession: 1, selectionGeneration: 1
+    });
 
     assert.ok(result && result.localImageRef);
     assert.equal(result.url, 'blob:local-preview-phone-photo.png');
