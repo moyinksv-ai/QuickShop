@@ -725,6 +725,44 @@
 
   };
 
+  // A product upsert can finish after a newer edit/delete was queued while its
+  // RPC was in flight. Rebase those follow-up actions to the returned server
+  // version so the next serial pass preserves the user's final intent.
+  async function rebaseQueuedProductActionsAfterApply(userId, productId, appliedActionId, serverMs, productDeleteActions, assertAccount) {
+    if (!serverMs || appliedActionId == null) return;
+    var remaining = await getStablePendingActions(userId);
+    assertAccount();
+    var rebasedIds = new Set();
+    for (var i = 0; i < remaining.length; i++) {
+      var action = remaining[i];
+      if (!action || !['updateProduct', 'removeProduct'].includes(action.type) ||
+          String(action.item && action.item.id) !== String(productId) ||
+          Number(action.id) <= Number(appliedActionId)) continue;
+      await window.qsdb.setPendingExpectedUpdatedAt(action.id, serverMs);
+      assertAccount();
+      rebasedIds.add(Number(action.id));
+      if (action.type === 'removeProduct') {
+        for (var di = 0; di < productDeleteActions.length; di++) {
+          if (Number(productDeleteActions[di].id) === Number(action.id)) {
+            productDeleteActions[di].item = Object.assign({}, productDeleteActions[di].item, { expectedUpdatedAt: serverMs });
+          }
+        }
+      }
+    }
+    // Deletes already present in the initial batch also execute after the
+    // upsert group, so they must use the version produced by that upsert.
+    for (var pdi = 0; pdi < productDeleteActions.length; pdi++) {
+      var deletion = productDeleteActions[pdi];
+      if (String(deletion.item && deletion.item.id) !== String(productId)) continue;
+      deletion.item = Object.assign({}, deletion.item, { expectedUpdatedAt: serverMs });
+      if (!rebasedIds.has(Number(deletion.id))) {
+        await window.qsdb.setPendingExpectedUpdatedAt(deletion.id, serverMs);
+        assertAccount();
+        rebasedIds.add(Number(deletion.id));
+      }
+    }
+  }
+
   // Coalesce manual and automatic callers onto the same in-flight push. A caller
   // must never interpret "another sync is running" as a successful upload.
   var syncInFlightPromise = null;
@@ -1224,34 +1262,10 @@
               var appliedProductIndex = productUpsertRows.findIndex(function (row) { return row && String(row.id) === String(appliedRow.id); });
               var appliedActionId = appliedProductIndex >= 0 ? productUpsertActIds[appliedProductIndex] : null;
               if (serverMs && appliedActionId != null) {
-                var remainingProductActions = await getStablePendingActions(userId);
-                assertCurrentSyncAccount();
-                for (var rebaseIndex = 0; rebaseIndex < remainingProductActions.length; rebaseIndex++) {
-                  var rebaseAction = remainingProductActions[rebaseIndex];
-                  if (rebaseAction && ['updateProduct','removeProduct'].includes(rebaseAction.type) &&
-                      String(rebaseAction.item && rebaseAction.item.id) === String(appliedRow.id) &&
-                      Number(rebaseAction.id) > Number(appliedActionId)) {
-                    await window.qsdb.setPendingExpectedUpdatedAt(rebaseAction.id, serverMs);
-                    assertCurrentSyncAccount();
-                    if (rebaseAction.type === 'removeProduct') {
-                      for (var qdi = 0; qdi < productDeleteActions.length; qdi++) {
-                        if (Number(productDeleteActions[qdi].id) === Number(rebaseAction.id)) productDeleteActions[qdi].item = Object.assign({}, productDeleteActions[qdi].item, { expectedUpdatedAt: serverMs });
-                      }
-                    }
-                  }
-                }
-              }
-              // If this same queue batch edits and then deletes a product, the
-              // delete must compare against the version created by the edit.
-              if (serverMs) {
-                for (var pdv = 0; pdv < productDeleteActions.length; pdv++) {
-                  var followupDelete = productDeleteActions[pdv];
-                  if (String(followupDelete.item.id) === String(appliedRow.id)) {
-                    followupDelete.item = Object.assign({}, followupDelete.item, { expectedUpdatedAt: serverMs });
-                    await window.qsdb.setPendingExpectedUpdatedAt(followupDelete.id, serverMs);
-                    assertCurrentSyncAccount();
-                  }
-                }
+                await rebaseQueuedProductActionsAfterApply(
+                  userId, appliedRow.id, appliedActionId, serverMs,
+                  productDeleteActions, assertCurrentSyncAccount
+                );
               }
               try {
                 if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
