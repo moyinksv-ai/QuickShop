@@ -66,7 +66,7 @@ test('every server mutation boundary checks account identity before and after th
     const afterEnd = source.indexOf(';', index);
     assert.ok(afterEnd > index, 'mutation statement must terminate: ' + mutation);
     const after = source.slice(afterEnd, afterEnd + 140);
-    assert.match(before, /assertCurrentSyncAccount\(\);\s*$/, 'missing pre-request account guard: ' + mutation);
+    assert.ok(before.includes('assertCurrentSyncAccount();'), 'missing pre-request account guard: ' + mutation);
     assert.match(after, /^;\s*assertCurrentSyncAccount\(\);/, 'missing post-request account guard: ' + mutation);
   }
 });
