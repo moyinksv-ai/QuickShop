@@ -1427,8 +1427,9 @@ test('offline image blobs are retained until the product write is confirmed', ()
   assert.doesNotMatch(imageSection, /clearPendingImage\(imageRefId\)/,
     'the durable local image must remain until the product RPC is confirmed');
   assert.match(syncSource, /appliedImageRef/);
-  assert.match(syncSource, /clearPendingImage\(appliedRefId\)/,
-    'confirmed product rows may finally release their local image blobs');
+  assert.match(syncSource, /finalizePendingImageHandoff\(userId, appliedRow\.id, appliedRefId, durableImageUrl\)/,
+    'confirmed product rows must atomically rebase queued references before releasing local blobs');
+  assert.match(syncSource, /images\.delete\(imageRef\)/);
 });
 
 test('sale and reversal request IDs cannot be reused across unrelated stock operations', () => {
@@ -1544,9 +1545,10 @@ test('notes use versioned RPCs; saveState cannot bypass the queue with an uncond
 
 test('offline edits followed by deletes use the just-applied server version in queue order', () => {
   const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
-  assert.match(sync, /followupDelete\.item = Object\.assign\(\{\}, followupDelete\.item, \{ expectedUpdatedAt: serverMs \}\)/);
+  assert.match(sync, /rebaseQueuedProductActionsAfterApply\(/);
+  assert.match(sync, /deletion\.item = Object\.assign\(\{\}, deletion\.item, \{ expectedUpdatedAt: serverMs \}\)/);
   assert.match(sync, /followupNoteDelete\.item = Object\.assign\(\{\}, followupNoteDelete\.item, \{ expectedUpdatedAt: appliedNoteMs \}\)/);
-  assert.match(sync, /setPendingExpectedUpdatedAt\(followupDelete\.id, serverMs\)/);
+  assert.match(sync, /setPendingExpectedUpdatedAt\(deletion\.id, serverMs\)/);
   assert.match(sync, /setPendingExpectedUpdatedAt\(followupNoteDelete\.id, appliedNoteMs\)/);
 });
 
@@ -1577,7 +1579,7 @@ test('offline image references survive local-state validation, reload, and Add P
   assert.match(inventory, /resolvePendingImagePreview\(fields\.imageRef/);
   assert.match(inventory, /resolvePendingImagePreview\(fields\.image2Ref/);
   assert.match(sync, /getPendingImage/);
-  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+  assert.match(sync, /finalizePendingImageHandoff\(userId, appliedRow\.id, appliedRefId, durableImageUrl\)/);
   assert.match(sync, /__QS_RELEASE_PENDING_IMAGE_PREVIEW/);
 });
 
@@ -1608,7 +1610,7 @@ test('coalesced offline product edits upload only the newest images and clean ev
   assert.match(sync, /olderImageEntry\.supersededRefs/);
   assert.match(sync, /var refsToClear = \[\]/);
   assert.match(sync, /refsToClear = refsToClear\.concat\(appliedImageRef\.supersededRefs\)/);
-  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+  assert.match(sync, /finalizePendingImageHandoff\(userId, appliedRow\.id, appliedRefId, durableImageUrl\)/);
 });
 
 
