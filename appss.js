@@ -1371,6 +1371,8 @@ function handleTouchEnd() {
   // A second account must never inherit another vendor's sync result.
   let _syncRunSequence = 0;
   let _syncBlockingOverlayActive = false;
+  let _syncInProgressRunId = null;
+  let _syncBlockingOverlayRunId = null;
 
   async function syncCloudData(user, options = {}) {
     const requestedUserId = user && user.id ? String(user.id) : null;
@@ -1407,10 +1409,14 @@ function handleTouchEnd() {
         // checks this generation before applying any fetched state.
         if (_syncRunSequence === runId) {
           _syncRunSequence += 1;
-          isSyncInProgress = false;
-          if (_syncBlockingOverlayActive) {
+          if (_syncInProgressRunId === runId) {
+            isSyncInProgress = false;
+            _syncInProgressRunId = null;
+          }
+          if (_syncBlockingOverlayActive && _syncBlockingOverlayRunId === runId) {
             showLoading(false);
             _syncBlockingOverlayActive = false;
+            _syncBlockingOverlayRunId = null;
           }
         }
         return {
@@ -1507,10 +1513,13 @@ function handleTouchEnd() {
         error: 'A cloud sync is already in progress.' };
     }
     isSyncInProgress = true;
+    _syncInProgressRunId = options._syncRunId == null ? null : options._syncRunId;
+    const ownerSyncRunId = _syncInProgressRunId;
     const shouldBlockForInitialSync = shouldShowBlockingSyncOverlay(user, state, localStorage, document.body);
     if (shouldBlockForInitialSync) {
       showLoading(true, 'Syncing your data for the first time...');
       _syncBlockingOverlayActive = true;
+      _syncBlockingOverlayRunId = ownerSyncRunId;
     } else if (options.suppressToast !== true) {
       toast('Syncing data...', 'info', 1800);
     }
@@ -1635,13 +1644,15 @@ function handleTouchEnd() {
       syncError = e;
     }
     finally {
-      if (isCurrentSyncRun()) {
-        if (_syncBlockingOverlayActive) {
+      if (_syncInProgressRunId === ownerSyncRunId) {
+        isSyncInProgress = false;
+        _syncInProgressRunId = null;
+        if (_syncBlockingOverlayActive && _syncBlockingOverlayRunId === ownerSyncRunId) {
           showLoading(false);
           _syncBlockingOverlayActive = false;
+          _syncBlockingOverlayRunId = null;
         }
-        isSyncInProgress = false;
-        _lastSyncAt = Date.now();
+        if (isCurrentSyncRun()) _lastSyncAt = Date.now();
       }
     }
     if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };

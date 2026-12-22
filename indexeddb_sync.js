@@ -816,7 +816,9 @@
         var activeUser = window.__QS_APP && typeof window.__QS_APP.getUser === 'function'
           ? window.__QS_APP.getUser() : null;
         if (!activeUser || String(activeUser.id || '') !== userId) {
-          throw new Error('The signed-in account changed during sync. Pending changes were preserved for the original vendor.');
+          var accountChangedError = new Error('The signed-in account changed during sync. Pending changes were preserved for the original vendor.');
+          accountChangedError.code = 'QS_ACCOUNT_CHANGED';
+          throw accountChangedError;
         }
       }
       var allPending = await getStablePendingActions();
@@ -1096,6 +1098,7 @@
               assertCurrentSyncAccount();
               if (isolatedResult.error) {
                 recordFailedBatch('product:' + String(productUpsertRows[isolatedIndex].id), isolatedResult.error);
+                if (isTransientSyncError(isolatedResult.error)) break;
                 continue;
               }
               isolatedRows = isolatedRows.concat(Array.isArray(isolatedResult.data) ? isolatedResult.data : []);
@@ -1105,6 +1108,8 @@
           if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); recordFailedBatch('products', r1.error); }
           else {
             var rpcRows = Array.isArray(r1.data) ? r1.data : [];
+            var confirmedProductRows = [];
+            var confirmedProductActIds = [];
             var conflictIds = new Set(rpcRows.filter(function (row) {
               return row && row.status === 'conflict';
             }).map(function (row) { return String(row.id); }));
@@ -1160,10 +1165,15 @@
                 var remainingProductActions = await getStablePendingActions(userId);
                 for (var rebaseIndex = 0; rebaseIndex < remainingProductActions.length; rebaseIndex++) {
                   var rebaseAction = remainingProductActions[rebaseIndex];
-                  if (rebaseAction && rebaseAction.type === 'updateProduct' &&
+                  if (rebaseAction && ['updateProduct','removeProduct'].includes(rebaseAction.type) &&
                       String(rebaseAction.item && rebaseAction.item.id) === String(appliedRow.id) &&
                       Number(rebaseAction.id) > Number(appliedActionId)) {
                     await window.qsdb.setPendingExpectedUpdatedAt(rebaseAction.id, serverMs);
+                    if (rebaseAction.type === 'removeProduct') {
+                      for (var qdi = 0; qdi < productDeleteActions.length; qdi++) {
+                        if (Number(productDeleteActions[qdi].id) === Number(rebaseAction.id)) productDeleteActions[qdi].item = Object.assign({}, productDeleteActions[qdi].item, { expectedUpdatedAt: serverMs });
+                      }
+                    }
                   }
                 }
               }
@@ -1226,13 +1236,19 @@
                   }, refsToClear);
                 }
               } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
+              confirmedProductRows.push(localProduct);
+              if (appliedActionId != null) confirmedProductActIds.push(appliedActionId);
               doneActIds = doneActIds.concat(productSupersededActIdsById[String(appliedRow.id)] || []);
             }
-            patchCatalogSnapshotsForVendor(userId, productUpsertRows);
-            doneActIds = doneActIds.concat(productUpsertActIds);
+            patchCatalogSnapshotsForVendor(userId, confirmedProductRows);
+            doneActIds = doneActIds.concat(confirmedProductActIds);
             log('Product + marketplace upsert OK; storefront snapshots patched.');
           }
-        } catch (e) { console.error('[qsdb] Product upsert threw:', e); recordFailedBatch('products', e); }
+        } catch (e) {
+          if (e && e.code === 'QS_ACCOUNT_CHANGED') throw e;
+          console.error('[qsdb] Product upsert threw:', e);
+          recordFailedBatch('products', e);
+        }
       }
 
       // ── Version-aware product deletes ──────────────────────────────
@@ -1293,6 +1309,7 @@
           }
           doneActIds.push(deleteAct.id);
         } catch (deleteError) {
+          if (deleteError && deleteError.code === 'QS_ACCOUNT_CHANGED') throw deleteError;
           console.error('[qsdb] Version-aware product delete failed:', deleteError);
           recordFailedBatch('product-delete:' + String(deleteAct.item.id), deleteError);
         }
