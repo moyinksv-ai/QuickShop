@@ -1,3 +1,42 @@
+## 2026-12-22 — PR #42 product-sync and image-lifecycle reliability expansion (active; not merged)
+
+**Branch:** `fix/reliable-image-decoding-offline-pipeline`  
+**Base:** `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`  
+**Code state before this documentation reconciliation:** `c8cfd50d71d52eb9ad8a1c2b28f60eb7a519ee96`  
+**Release status:** PR #42 remains draft/open. No production migration, data write, merge or deployment has occurred.
+
+### Implemented in this pass
+- **S1:** edits to a local-only product keep a null expected server version until first publication.
+- **S2:** coalesced product edits accumulate stock deltas instead of retaining only the newest delta.
+- **S4:** after the server confirms deletion (including already-absent), earlier queued add/edit actions for that product are acknowledged and their staged image Blobs are cleaned up.
+- **S5:** edits queued while an earlier product RPC is in flight are rebased to the newly returned server version.
+- **S6:** a non-transient batch failure is retried per product only for known row-validation SQL codes; network/timeout errors are not replayed this way. Each product/listing mutation remains atomic.
+- **S7:** superseded action IDs are acknowledged only after the replacement product row is confirmed applied.
+- **S8:** a completed older sync no longer overwrites a newer local product edit.
+- **S9:** transient push failures now receive bounded exponential retry (maximum five scheduled retries); conflicts with a null server timestamp still set local conflict state.
+- **S10:** Add and Edit success messages now distinguish local device persistence from server publication.
+- **S11:** deletion is persisted to IndexedDB before the local product is removed or success is shown.
+- **S12:** sync rechecks the active account around product image Storage and product/delete/stock/sale RPC boundaries. This narrows the client-side race but does **not** close a session switch occurring during an in-flight server request; a server-enforced actor binding is still needed.
+- **S13:** account changes and logout invalidate older pull generations; a new account waits for the stale bounded pull to settle before starting its own pull.
+- **P1:** closing Add Product after saving a draft preserves its staged image Blobs for draft restoration.
+- **P2:** an already-open Edit form is notified when its staged image is published and cleared.
+- **P3:** staged-image lookup rejection now gives local feedback and leaves the form unchanged.
+- **P4:** generic Android provider MIME is normalized only on the decode copy; the browser image decoder still rejects non-image bytes.
+- **P5/P6:** form-session, account/product identity and per-slot generation guards reject late or out-of-order image preparation completions and clean up stale staged Blobs.
+
+### Verification status and remaining risks
+- New/updated tests cover generic-MIME decode fallback and stale image-selection context. Full regression and migration-validation workflows were triggered on the latest code; their final conclusions must be checked against the final branch head before review.
+- Real Android acceptance remains required: first selection after account switch, add/edit online and offline, close/reopen draft restoration, two-slot selection/replacement/clear, reconnect, Storage/RPC failure and retry.
+- **S3 remains unresolved:** the upsert RPC has no server-side mutation idempotency contract. A stable client request ID alone would not solve this; the server RPC/database contract must be changed and migration history reconciled first. No migration was added or applied.
+- **S12 remains partially mitigated:** client checks cannot eliminate a race after the last check and during an in-flight RPC. Do not describe cross-account server writes as fully prevented until actor identity is enforced server-side and tested.
+- Conflict recovery is improved but still needs a complete vendor-facing review/recovery path.
+- Avatar upload size alignment, bucket MIME/size policy, bounded offline marketplace image caching and service-worker release hygiene remain separate items.
+- Preserve the existing catalogue cache/egress design. No full catalogue fetch, new Realtime channel, impression writes or marketplace fairness changes were introduced.
+- Marketplace fairness remains deferred by the owner's explicit reprioritization. Billing/pricing remains out of scope.
+- No production deployment, merge, migration, Storage configuration or Supabase data change is authorized.
+
+---
+
 ## 2026-12-21 — Active priority: product image pipeline reliability and expired-vendor social identity
 
 **Status:** implementation is on branch `fix/reliable-image-decoding-offline-pipeline`; not merged or deployed. Base main was `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`. Owner approved proceeding with this work. Preserve production stability and do not merge/deploy without owner approval.
