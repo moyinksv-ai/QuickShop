@@ -63,3 +63,36 @@ for (const isOnline of [true, false]) {
     assert.ok(!harness.events.some(event => event[0] === 'error'));
   });
 }
+
+test('stale image completions are rejected after form, slot, account, or product changes', () => {
+  const helperStart = source.indexOf('function isCurrentImageSelection(context) {');
+  const helperEnd = source.indexOf('\n  window.__QS_SYNCED_PRODUCT_IMAGES', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, 'image selection ownership guard must exist');
+  let activeUser = { id: 'vendor-42' };
+  let formSession = 7;
+  let editingProductId = null;
+  const generations = { img1: 3, img2: 1 };
+  const sandbox = {
+    user: () => activeUser,
+    getEditingProductId: () => editingProductId,
+    _addProductFormSession: formSession,
+    _imageSlotGeneration: generations
+  };
+  vm.runInNewContext(source.slice(helperStart, helperEnd) + '\nthis.isCurrent = isCurrentImageSelection;', sandbox);
+  const context = {
+    slot: 'img1', userId: 'vendor-42', productId: '',
+    formSession: 7, selectionGeneration: 3
+  };
+  assert.equal(sandbox.isCurrent(context), true);
+  generations.img1 += 1;
+  assert.equal(sandbox.isCurrent(context), false, 'an older same-slot selection must not win');
+  generations.img1 = 3;
+  sandbox._addProductFormSession = 8;
+  assert.equal(sandbox.isCurrent(context), false, 'a completion from a closed/reopened form must not attach');
+  sandbox._addProductFormSession = 7;
+  activeUser = { id: 'vendor-99' };
+  assert.equal(sandbox.isCurrent(context), false, 'a staged image must remain bound to its originating account');
+  activeUser = { id: 'vendor-42' };
+  editingProductId = 'another-product';
+  assert.equal(sandbox.isCurrent(context), false, 'a late completion must not cross-attach to another product');
+});
