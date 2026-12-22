@@ -1388,7 +1388,7 @@ test('legacy queued stock intents receive one durable UUID request ID before the
 
 test('product image selection uses one local-first staging path for online and offline sessions', () => {
   const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
-  const start = source.indexOf('async function uploadImageToSlot(file, slot)');
+  const start = source.indexOf('async function uploadImageToSlot(file, slot, context)');
   const end = source.indexOf('function initImageUploadHandler()', start);
   assert.ok(start >= 0 && end > start, 'product image preparation must remain isolated in one function');
   const uploadPath = source.slice(start, end);
