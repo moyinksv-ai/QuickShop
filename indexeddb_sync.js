@@ -416,10 +416,10 @@
           var refs = item.localImageRefs || {};
           var nextRefs = Object.assign({}, refs);
           var changed = false;
-          if (String(refs.img1 || '') === String(imageRef)) {
+          if (publicUrl && String(refs.img1 || '') === String(imageRef)) {
             item = Object.assign({}, item, { image: publicUrl }); nextRefs.img1 = null; changed = true;
           }
-          if (String(refs.img2 || '') === String(imageRef)) {
+          if (publicUrl && String(refs.img2 || '') === String(imageRef)) {
             item = Object.assign({}, item, { image2: publicUrl }); nextRefs.img2 = null; changed = true;
           }
           if (changed) item.localImageRefs = nextRefs.img1 || nextRefs.img2 ? nextRefs : null;
