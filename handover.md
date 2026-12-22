@@ -2,7 +2,7 @@
 
 **Branch:** `fix/reliable-image-decoding-offline-pipeline`  
 **Base:** `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`  
-**Code state before this documentation reconciliation:** `c8cfd50d71d52eb9ad8a1c2b28f60eb7a519ee96`  
+**Latest code commit before this docs-only reconciliation:** `38b06831d050bee104dc1fa004375d063920c4de`  
 **Release status:** PR #42 remains draft/open. No production migration, data write, merge or deployment has occurred.
 
 ### Implemented in this pass
@@ -25,7 +25,7 @@
 - **P5/P6:** form-session, account/product identity and per-slot generation guards reject late or out-of-order image preparation completions and clean up stale staged Blobs.
 
 ### Verification status and remaining risks
-- New/updated tests cover generic-MIME decode fallback and stale image-selection context. Full regression and migration-validation workflows were triggered on the latest code; their final conclusions must be checked against the final branch head before review.
+- New/updated tests cover generic-MIME decode fallback and stale image-selection context. Regression and regression-guard workflows passed on the latest code commit. PostgreSQL migration validation is still running on that commit; an earlier run against the same unchanged migration set passed. No migration was added or applied.
 - Real Android acceptance remains required: first selection after account switch, add/edit online and offline, close/reopen draft restoration, two-slot selection/replacement/clear, reconnect, Storage/RPC failure and retry.
 - **S3 remains unresolved:** the upsert RPC has no server-side mutation idempotency contract. A stable client request ID alone would not solve this; the server RPC/database contract must be changed and migration history reconciled first. No migration was added or applied.
 - **S12 remains partially mitigated:** client checks cannot eliminate a race after the last check and during an in-flight RPC. Do not describe cross-account server writes as fully prevented until actor identity is enforced server-side and tested.
