@@ -731,7 +731,7 @@
       }
       if (!isCurrentImageSelection(context)) return null;
       errlog('Image preparation/upload failed (' + slot + ')', err);
-      toast('Image could not be saved: ' + (err && err.message || 'Please choose another image and try again.'), 'error');
+      toast('Image could not be saved: ' + (err && err.message || 'The image could not be prepared or uploaded. Please choose another image and try again.'), 'error');
       return null;
     } finally {
       if (isCurrentImageSelection(context)) setSlotUploading(slot, false);
