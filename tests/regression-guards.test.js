@@ -304,7 +304,7 @@ test('cloud acknowledgement remains authoritative while stale pulls are ignored'
   assert.match(appSource, /if \(pendingProductIds\.has\(p\.id\)\) return;/);
   assert.match(indexedDbSyncSource, /server_updated_at/);
   assert.match(indexedDbSyncSource, /server_updated_at/);
-  assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
+  assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, serverPatch\)/);
 });
 
 test('product state is not mutated unless its durable offline queue write succeeds', () => {
@@ -747,8 +747,8 @@ test('global toast stays above every CSS overlay, including the Add Product work
 
 test('Add Product creation and edit paths provide explicit success feedback', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
-  assert.match(inventorySource, /toast\('Product saved successfully\.', 'success'\)/);
-  assert.match(inventorySource, /toast\('Product updated successfully\.', 'success'\)/);
+  assert.match(inventorySource, /Product saved on this device\. Publishing after sync completes\./);
+  assert.match(inventorySource, /Product updated on this device\. Publishing after sync completes\./);
 });
 
 
@@ -1287,7 +1287,7 @@ test('Android image preparation keeps the Blob URL fast path and a real FileRead
     'mobile image preparation should try the direct Blob decoder first');
   assert.match(source, /img\.onerror = loadViaDataUrl/,
     'Blob URL decode failure must trigger a second independent FileReader path');
-  assert.match(source, /reader\.readAsDataURL\(file\)/);
+  assert.match(source, /reader\.readAsDataURL\(decodeBlob\)/);
 });
 
 
@@ -1445,7 +1445,7 @@ test('new-product offline image refs are queued before add and cleared only afte
   const handlerStart = inventorySource.indexOf('const canonicalId = selectedCanonicalId()');
   const addBranchStart = inventorySource.indexOf('} else {\n            product = {', handlerStart);
   const queueCall = inventorySource.indexOf('await queueProductMutationBeforeApply(syncType, queuedProduct', addBranchStart);
-  const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
+  const addSuccess = inventorySource.indexOf('Product saved on this device. Publishing after sync completes.');
   assert.ok(handlerStart >= 0 && addBranchStart > handlerStart && queueCall > addBranchStart && addSuccess > queueCall);
   const addBranch = inventorySource.slice(addBranchStart, queueCall);
   assert.match(addBranch, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
