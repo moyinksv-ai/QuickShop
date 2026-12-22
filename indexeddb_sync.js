@@ -1284,12 +1284,9 @@
                 ? Date.parse(appliedRow.server_updated_at) : null;
               var appliedProductIndex = productUpsertRows.findIndex(function (row) { return row && String(row.id) === String(appliedRow.id); });
               var appliedActionId = appliedProductIndex >= 0 ? productUpsertActIds[appliedProductIndex] : null;
-              if (serverMs && appliedActionId != null) {
-                await rebaseQueuedProductActionsAfterApply(
-                  userId, appliedRow.id, appliedActionId, serverMs,
-                  productDeleteActions, assertCurrentSyncAccount
-                );
-              }
+              // Publish the authoritative server version to local state before
+              // awaiting queue rebases. A delete/edit queued during those IDB
+              // awaits will then capture this version via serverUpdatedAt.
               try {
                 if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
                   var currentProducts = window.__QS_APP.getState && window.__QS_APP.getState().products;
@@ -1308,6 +1305,12 @@
               } catch (localPatchError) {
                 rethrowAccountChanged(localPatchError);
                 warn('Could not advance local server version for product ' + appliedRow.id + ':', localPatchError);
+              }
+              if (serverMs && appliedActionId != null) {
+                await rebaseQueuedProductActionsAfterApply(
+                  userId, appliedRow.id, appliedActionId, serverMs,
+                  productDeleteActions, assertCurrentSyncAccount
+                );
               }
 
               // The Storage object is now referenced by the confirmed product
