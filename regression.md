@@ -3,7 +3,7 @@
 - Main base: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
 - Branch: `fix/reliable-image-decoding-offline-pipeline`; code implementation recorded in handover.
 - Regression coverage added/updated for generic Android provider MIME decoding and stale image-selection completion ownership.
-- Current CI status must be read from the final PR head; do not treat checks from an earlier commit as verification of the latest code.
+- Exact pre-documentation PR head `134249a72cbacfa710f10bc3eeb83a96c3db3b06` passed Boot and navigation reliability (run `51012400854`), Regression guards including undefined-identifier checks (run `51012400880`), and isolated PostgreSQL migration validation (run `51012400870`) on 2026-12-22. All jobs/steps completed successfully. The PostgreSQL workflow used a disposable test database only; it did not access or mutate production. The subsequent documentation-only commits create a new head, so recheck all required workflows on the final docs head.
 - Android/PWA owner acceptance is outstanding. No merge, deployment, migration or production data/configuration change.
 - Known unresolved items: S3 server-side upsert idempotency; complete server-enforced S12 actor binding; complete conflict recovery UX; avatar/bucket policy alignment; bounded offline marketplace image caching. See the handover for the full S1–S13/P1–P6 implementation record and acceptance cases.
 
