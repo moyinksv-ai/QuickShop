@@ -410,7 +410,7 @@ function initApp() {
             fallbackImg.onload = () => finishFromSource(fallbackImg, false);
             try {
               const dataUrl = event && event.target && event.target.result;
-              if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+              if (typeof dataUrl !== 'string' || !/^data:[^,]+,/i.test(dataUrl)) {
                 return fail('The selected file did not contain readable image data.');
               }
               fallbackImg.src = dataUrl;
@@ -418,7 +418,9 @@ function initApp() {
               fail('The selected image could not be opened from this device. Please select it again.');
             }
           };
-          reader.readAsDataURL(file);
+          const decodeBlob = file.type && file.type.toLowerCase().startsWith('image/')
+            ? file : new Blob([file], { type: 'image/jpeg' });
+          reader.readAsDataURL(decodeBlob);
         } catch (_) {
           fail('The selected image could not be read from this device. Please select it again.');
         }
@@ -2262,6 +2264,7 @@ function handleTouchEnd() {
   async function handleAuthUser(user) {
     const authTransitionToken = _authTransitionGate.begin(user && user.id);
     const previousUserId = currentUser && currentUser.id;
+    if (previousUserId && user && String(previousUserId) !== String(user.id || '')) _syncRunSequence += 1;
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
     document.body.classList.remove('qs-startup-pending');
@@ -2523,6 +2526,7 @@ function handleTouchEnd() {
 
   function handleAuthLogout(options = {}) {
     _authTransitionGate.invalidate();
+    _syncRunSequence += 1;
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {
