@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'indexeddb_sync.js'), 
 function loadRebaseHarness(pendingRows) {
   const writes = [];
   const deleteActions = pendingRows
-    .filter(row => row.type === 'removeProduct')
+    .filter(row => row.userId === 'vendor-a' && row.type === 'removeProduct')
     .map(row => ({ id: row.id, type: row.type, item: { ...row.item } }));
   const start = source.indexOf('async function rebaseQueuedProductActionsAfterApply(');
   const end = source.indexOf('\n\n  // Coalesce manual and automatic callers', start);
