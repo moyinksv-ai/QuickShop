@@ -631,6 +631,27 @@
       if (imageUrls && imageUrls.img2) showImageInSlot(imageUrls.img2, 'img2');
     }
   };
+  // A sync that finishes an older upload may only replace the exact staged
+  // reference still present in local state. A newer image selection wins.
+  window.__QS_REBASE_PENDING_PRODUCT_IMAGE = function (productId, clearedRefs, imageUrls) {
+    const product = (state().products || []).find(row => String(row.id) === String(productId || ''));
+    if (!product) return false;
+    const cleared = Array.isArray(clearedRefs) ? clearedRefs : [];
+    const refs = product.localImageRefs || {};
+    const nextRefs = Object.assign({}, refs);
+    const patch = {};
+    if (refs.img1 && cleared.includes(refs.img1) && imageUrls && imageUrls.img1) {
+      patch.image = imageUrls.img1;
+      nextRefs.img1 = null;
+    }
+    if (refs.img2 && cleared.includes(refs.img2) && imageUrls && imageUrls.img2) {
+      patch.image2 = imageUrls.img2;
+      nextRefs.img2 = null;
+    }
+    if (!Object.keys(patch).length) return false;
+    patch.localImageRefs = nextRefs.img1 || nextRefs.img2 ? nextRefs : null;
+    return app().updateProduct(productId, patch);
+  };
   function revokePendingImagePreview(ref) {
     const url = ref && _pendingImagePreviewUrls[ref];
     if (url) { try { URL.revokeObjectURL(url); } catch (_) {} delete _pendingImagePreviewUrls[ref]; }
