@@ -71,8 +71,8 @@ test('cloud sync wrapper times out, releases its lock and hides only its own blo
   const harness = [
     'let _syncRunSequence = 0;',
     'let _syncBlockingOverlayActive = true;',
-    'let _syncInProgressRunId = null;',
-    'let _syncBlockingOverlayRunId = null;',
+    'let _syncInProgressRunId = 1;',
+    'let _syncBlockingOverlayRunId = 1;',
     'let syncCloudInFlightPromise = null;',
     'let syncCloudInFlightUserId = null;',
     'let isSyncInProgress = true;',

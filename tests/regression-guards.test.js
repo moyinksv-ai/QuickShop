@@ -1243,7 +1243,7 @@ test('confirmed product upserts atomically patch only the matching vendor storef
   const upsertEnd = idbSource.indexOf('// ── Product deletes', upsertStart);
   const upsert = idbSource.slice(upsertStart, upsertEnd);
   assert.ok(upsert.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'") < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, confirmedProductRows)'));
-  assert.match(upsert, /else\s*\{[\s\S]*?patchCatalogSnapshotsForVendor\(userId, productUpsertRows\)/);
+  assert.match(upsert, /else\s*\{[\s\S]*?patchCatalogSnapshotsForVendor\\(userId, confirmedProductRows\\)/);
   assert.match(idbSource, /Number\(row\.qty \|\| 0\) > 0/);
 });
 
