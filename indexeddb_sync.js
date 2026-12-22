@@ -725,6 +725,29 @@
 
   };
 
+  // Only rows explicitly reported as applied may acknowledge their queue
+  // action or any older coalesced siblings. Rejected/omitted rows stay queued.
+  function collectConfirmedProductApplications(productRows, actionIds, rpcRows, supersededByProductId) {
+    var rows = [];
+    var confirmedActionIds = [];
+    var doneActionIds = [];
+    (rpcRows || []).forEach(function (result) {
+      if (!result || result.status !== 'applied') return;
+      var index = (productRows || []).findIndex(function (row) {
+        return row && String(row.id) === String(result.id);
+      });
+      if (index < 0) return;
+      rows.push(productRows[index]);
+      if (actionIds && actionIds[index] != null) {
+        confirmedActionIds.push(actionIds[index]);
+        doneActionIds.push(actionIds[index]);
+      }
+      var superseded = supersededByProductId && supersededByProductId[String(result.id)];
+      if (Array.isArray(superseded)) doneActionIds = doneActionIds.concat(superseded);
+    });
+    return { rows: rows, actionIds: confirmedActionIds, doneActionIds: doneActionIds };
+  }
+
   // A product upsert can finish after a newer edit/delete was queued while its
   // RPC was in flight. Rebase those follow-up actions to the returned server
   // version so the next serial pass preserves the user's final intent.
@@ -1341,12 +1364,14 @@
                   }
                 } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
               }
-              confirmedProductRows.push(localProduct);
-              if (appliedActionId != null) confirmedProductActIds.push(appliedActionId);
-              doneActIds = doneActIds.concat(productSupersededActIdsById[String(appliedRow.id)] || []);
             }
+            var confirmedProductApplications = collectConfirmedProductApplications(
+              productUpsertRows, productUpsertActIds, rpcRows, productSupersededActIdsById
+            );
+            confirmedProductRows = confirmedProductApplications.rows;
+            confirmedProductActIds = confirmedProductApplications.actionIds;
             patchCatalogSnapshotsForVendor(userId, confirmedProductRows);
-            doneActIds = doneActIds.concat(confirmedProductActIds);
+            doneActIds = doneActIds.concat(confirmedProductApplications.doneActionIds);
             log('Product + marketplace upsert OK; storefront snapshots patched.');
           }
         } catch (e) {
