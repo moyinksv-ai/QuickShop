@@ -1,39 +1,43 @@
-## 2026-12-22 — PR #42 product-sync and image-lifecycle reliability expansion (active; not merged)
+## 2026-12-22 — PR #42 Group 1 remediation (active; not merged)
 
+**Repository:** `moyinksv-ai/QuickShop`  
+**PR:** [#42](https://github.com/moyinksv-ai/QuickShop/pull/42) — remains draft/open  
 **Branch:** `fix/reliable-image-decoding-offline-pipeline`  
 **Base:** `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`  
-**Latest code commit before this docs-only reconciliation:** `38b06831d050bee104dc1fa004375d063920c4de`  
-**Release status:** PR #42 remains draft/open. No production migration, data write, merge or deployment has occurred.
+**Latest code commit before this documentation update:** `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`
 
-### Implemented in this pass
-- **S1:** edits to a local-only product keep a null expected server version until first publication.
-- **S2:** coalesced product edits accumulate stock deltas instead of retaining only the newest delta.
-- **S4:** after the server confirms deletion (including already-absent), earlier queued add/edit actions for that product are acknowledged and their staged image Blobs are cleaned up.
-- **S5:** edits queued while an earlier product RPC is in flight are rebased to the newly returned server version.
-- **S6:** a non-transient batch failure is retried per product only for known row-validation SQL codes; network/timeout errors are not replayed this way. Each product/listing mutation remains atomic.
-- **S7:** superseded action IDs are acknowledged only after the replacement product row is confirmed applied.
-- **S8:** a completed older sync no longer overwrites a newer local product edit.
-- **S9:** transient push failures now receive bounded exponential retry (maximum five scheduled retries); conflicts with a null server timestamp still set local conflict state.
-- **S10:** Add and Edit success messages now distinguish local device persistence from server publication.
-- **S11:** deletion is persisted to IndexedDB before the local product is removed or success is shown.
-- **S12:** sync rechecks the active account around product image Storage and product/delete/stock/sale RPC boundaries. This narrows the client-side race but does **not** close a session switch occurring during an in-flight server request; a server-enforced actor binding is still needed.
-- **S13:** account changes and logout invalidate older pull generations; a new account waits for the stale bounded pull to settle before starting its own pull.
-- **P1:** closing Add Product after saving a draft preserves its staged image Blobs for draft restoration.
-- **P2:** an already-open Edit form is notified when its staged image is published and cleared.
-- **P3:** staged-image lookup rejection now gives local feedback and leaves the form unchanged.
-- **P4:** generic Android provider MIME is normalized only on the decode copy; the browser image decoder still rejects non-image bytes.
-- **P5/P6:** form-session, account/product identity and per-slot generation guards reject late or out-of-order image preparation completions and clean up stale staged Blobs.
+### Group 1 client-side remediation now implemented
 
-### Verification status and remaining risks
-- New/updated tests cover generic-MIME decode fallback and stale image-selection context. Exact pre-documentation PR head `134249a72cbacfa710f10bc3eeb83a96c3db3b06` passed all three required GitHub Actions workflows on 2026-12-22: Boot and navigation reliability (run `51012400854`), Regression guards including undefined-identifier checks (run `51012400880`), and isolated PostgreSQL migration validation (run `51012400870`). All jobs and steps completed successfully. The PostgreSQL workflow applied the repository's public-store identity and separator-free slug migrations only to its disposable test database; it did not access or mutate production. No migration was added or applied to production. The documentation reconciliation that follows creates a new branch head, so recheck CI on that final docs head before treating the PR as fully green.
-- Real Android acceptance remains required: first selection after account switch, add/edit online and offline, close/reopen draft restoration, two-slot selection/replacement/clear, reconnect, Storage/RPC failure and retry.
-- **S3 remains unresolved:** the upsert RPC has no server-side mutation idempotency contract. A stable client request ID alone would not solve this; the server RPC/database contract must be changed and migration history reconciled first. No migration was added or applied.
-- **S12 remains partially mitigated:** client checks cannot eliminate a race after the last check and during an in-flight RPC. Do not describe cross-account server writes as fully prevented until actor identity is enforced server-side and tested.
-- Conflict recovery is improved but still needs a complete vendor-facing review/recovery path.
-- Avatar upload size alignment, bucket MIME/size policy, bounded offline marketplace image caching and service-worker release hygiene remain separate items.
-- Preserve the existing catalogue cache/egress design. No full catalogue fetch, new Realtime channel, impression writes or marketplace fairness changes were introduced.
-- Marketplace fairness remains deferred by the owner's explicit reprioritization. Billing/pricing remains out of scope.
-- No production deployment, merge, migration, Storage configuration or Supabase data change is authorized.
+1. **Applied-only product acknowledgement:** `collectConfirmedProductApplications` accepts only RPC rows with `status === 'applied'`. Only those product rows patch same-vendor storefront snapshots or acknowledge their queue action. Coalesced older sibling actions are acknowledged only alongside an applied replacement. Rejected, missing and unprocessed rows remain queued.
+2. **Transient isolation stop:** row-by-row isolation remains restricted to known non-transient validation errors. A transient failure stops further isolation; later unsent actions are not acknowledged.
+3. **Sync lock ownership:** pull runs own their lock and blocking overlay by run ID. An old account's late completion cannot clear a newer run's lock/overlay. Timeout cleanup remains owner-guarded.
+4. **Durable image-reference handoff:** after the product/listing RPC confirms the uploaded image, the live product/edit state is rebased to the durable URL first. A read-write IndexedDB transaction then rewrites queued actions for the same owner/product away from the staged Blob ref and deletes the Blob only if no queued action anywhere still references it. If the transaction fails, the Blob and queue references remain recoverable. A newer image selection is never overwritten unless its slot still points to the exact completed ref.
+5. **Whole-run account-change abort:** account identity is checked before and after product Storage/RPC, product deletes, sales, notes, stock and sale/reversal mutations. Account-change errors propagate through per-group catches and stop later mutation groups; final queue acknowledgement is also account-guarded. This is client-side protection only; it cannot bind the JWT actor during an in-flight server request.
+6. **In-flight product/delete rebase:** queued follow-up edits/deletes are rebased to the returned server version. The authoritative `serverUpdatedAt` is published to local state before awaiting IndexedDB rebases, so a delete queued during those awaits captures the correct server version.
+
+### Verification on code head `09529d4`
+
+- **Regression guards:** run `51030381581` / workflow run #1942 — **304 tests passed, 0 failed**; JavaScript undefined-identifier check passed.
+- **Boot and navigation reliability:** run `51030382081` / workflow run #309 — passed, including JavaScript syntax checks and the boot/regression test command.
+- **Public-store migration validation:** run `51030381580` / workflow run #444 — still in progress at the time of this note. This is a separate existing migration test using a disposable PostgreSQL environment; it does not apply migrations to production.
+- New production-helper tests cover mixed applied/rejected product results, rejected newest coalesced edits, durable Blob handoff with fake IndexedDB, protection of newer image selections, in-flight add/edit delete rebasing, account-change error propagation, and stale-run lock ownership.
+- The account-switch tests verify production guard placement and error propagation, but a full browser-level account-switch test across every mutation category and owner Android/PWA acceptance are still outstanding.
+
+### Remaining release gates (not part of this client-only Group 1 pass)
+
+- **S3 server idempotency:** the product upsert RPC still needs a server-side idempotency contract for lost responses/concurrent requests. No migration or RPC change is included.
+- **S12 server actor binding:** client checks cannot close the gap between a check and the JWT-authenticated server request. A server-enforced expected-actor check is still required before claiming complete cross-account write isolation.
+- Complete conflict-resolution/recovery UX remains outstanding.
+- Owner Android/PWA acceptance remains required: account switching during upload/pull, online/offline add/edit, two-slot image replace/clear, reconnect/retry, queued delete during in-flight edit, and no vendor workflow regressions.
+- Independent review of the final diff remains required before merge.
+
+### Separate migration-history reconciliation (deliberately deferred)
+
+- Production migration history contains 49 rows, each with a stored SQL statement. The 29 rows without matching repository migration files are recoverable from those stored statements.
+- The two public-store migrations have timestamp/version-ID mismatches, but their normalized SQL content matches the corresponding repository files.
+- This is not a Group 1 blocker and remains read-only work. Do not rewrite the ledger, rename/replay migrations, or mutate production without a separate plan and explicit approval.
+
+**Safety:** no production migration, data/configuration change, merge or production deployment has been performed. Keep PR #42 draft/unmerged until the remaining release gates and owner acceptance are complete.
 
 ---
 
