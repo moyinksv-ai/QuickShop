@@ -1086,7 +1086,9 @@
           assertCurrentSyncAccount();
           var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3', { rows: productUpsertRows });
           assertCurrentSyncAccount();
-          if (r1.error && !isTransientSyncError(r1.error)) {
+          var batchErrorCode = String(r1.error && r1.error.code || '').toUpperCase();
+          var isolatableBatchError = /^(23502|23503|23505|23514|22023|P0001)$/.test(batchErrorCode);
+          if (r1.error && isolatableBatchError && !isTransientSyncError(r1.error)) {
             var isolatedRows = [];
             for (var isolatedIndex = 0; isolatedIndex < productUpsertRows.length; isolatedIndex++) {
               assertCurrentSyncAccount();
