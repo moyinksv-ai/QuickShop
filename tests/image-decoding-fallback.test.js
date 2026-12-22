@@ -22,7 +22,7 @@ function buildImageHarness(options = {}) {
           if (this.onerror) this.onerror(new Error('Blob URL decoder failed'));
           return;
         }
-        if (options.dataUrlFails) {
+        if (options.invalidDataUrl || options.dataUrlFails) {
           if (this.onerror) this.onerror(new Error('Data URL decoder failed'));
           return;
         }
@@ -33,9 +33,11 @@ function buildImageHarness(options = {}) {
 
   class FakeFileReader {
     readAsDataURL(file) {
-      events.push(['file-reader', file.name]);
+      events.push(['file-reader', file.name, file.type]);
       queueMicrotask(() => {
-        this.result = options.invalidDataUrl ? 'data:application/octet-stream;base64,AA==' : 'data:image/png;base64,AA==';
+        this.result = options.invalidDataUrl
+          ? 'data:application/octet-stream;base64,AA=='
+          : (file.type === 'image/jpeg' ? 'data:image/jpeg;base64,AA==' : 'data:image/png;base64,AA==');
         if (this.onload) this.onload({ target: { result: this.result } });
       });
     }
@@ -83,7 +85,7 @@ test('image preparation falls back to FileReader when Android Blob URL decoding 
 
   assert.equal(blob.type, 'image/jpeg');
   assert.equal(blob.size, 1024);
-  assert.ok(harness.events.some(event => event[0] === 'file-reader'), 'FileReader fallback should run');
+  assert.ok(harness.events.some(event => event[0] === 'file-reader' && event[2] === 'image/jpeg'), 'generic provider MIME should be normalized only for decoding');
   assert.ok(harness.events.some(event => event[0] === 'draw-image'), 'decoded fallback image should reach canvas');
   assert.ok(harness.events.some(event => event[0] === 'canvas-to-blob' && event[1] === 'image/jpeg'));
 });
