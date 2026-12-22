@@ -1326,8 +1326,7 @@
               }
               for (var clearRefIndex = 0; clearRefIndex < refsToClear.length; clearRefIndex++) {
                 var appliedRefId = refsToClear[clearRefIndex];
-                try {
-                  var durableImageUrl = appliedImageRef && appliedImageRef.refs &&
+                var durableImageUrl = appliedImageRef && appliedImageRef.refs &&
                     (String(appliedImageRef.refs.img1 || '') === String(appliedRefId)
                       ? (localProduct && localProduct.image_url || null)
                       : String(appliedImageRef.refs.img2 || '') === String(appliedRefId)
