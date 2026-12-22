@@ -1185,6 +1185,7 @@
                   await window.qsdb.markPendingConflict(conflictActId, {
                     serverUpdatedAt: conflictRow && conflictRow.server_updated_at || null
                   });
+                  assertCurrentSyncAccount();
                   var conflictServerMs = conflictRow && conflictRow.server_updated_at
                     ? Date.parse(conflictRow.server_updated_at) : null;
                   if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
@@ -1193,6 +1194,7 @@
                     });
                   }
                 } catch (markConflictError) {
+                  rethrowAccountChanged(markConflictError);
                   warn('Could not mark product conflict id=' + conflictActId + ':', markConflictError);
                 }
                 productUpsertActIds.splice(cpi, 1);
@@ -1267,6 +1269,7 @@
                   window.__QS_APP.updateProduct(appliedRow.id, serverPatch);
                 }
               } catch (localPatchError) {
+                rethrowAccountChanged(localPatchError);
                 warn('Could not advance local server version for product ' + appliedRow.id + ':', localPatchError);
               }
 
@@ -1304,23 +1307,26 @@
                     continue;
                   }
                 } catch (clearImageError) {
+                  rethrowAccountChanged(clearImageError);
                   warn('Could not safely finalize confirmed offline image ' + appliedRefId + ':', clearImageError);
                 }
+                // Update the live product/form immediately after each durable
+                // handoff, before another event can queue the stale Blob ref.
+                try {
+                  if (typeof window.__QS_REBASE_PENDING_PRODUCT_IMAGE === 'function') {
+                    window.__QS_REBASE_PENDING_PRODUCT_IMAGE(appliedRow.id, [appliedRefId], {
+                      img1: localProduct && localProduct.image_url || null,
+                      img2: localProduct && localProduct.image_url2 || null
+                    });
+                  }
+                  if (typeof window.__QS_SYNCED_PRODUCT_IMAGES === 'function') {
+                    window.__QS_SYNCED_PRODUCT_IMAGES(appliedRow.id, {
+                      img1: localProduct && localProduct.image_url || null,
+                      img2: localProduct && localProduct.image_url2 || null
+                    }, [appliedRefId]);
+                  }
+                } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
               }
-              try {
-                if (typeof window.__QS_REBASE_PENDING_PRODUCT_IMAGE === 'function') {
-                  window.__QS_REBASE_PENDING_PRODUCT_IMAGE(appliedRow.id, refsToClear, {
-                    img1: localProduct && localProduct.image_url || null,
-                    img2: localProduct && localProduct.image_url2 || null
-                  });
-                }
-                if (typeof window.__QS_SYNCED_PRODUCT_IMAGES === 'function') {
-                  window.__QS_SYNCED_PRODUCT_IMAGES(appliedRow.id, {
-                    img1: localProduct && localProduct.image_url || null,
-                    img2: localProduct && localProduct.image_url2 || null
-                  }, refsToClear);
-                }
-              } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
               confirmedProductRows.push(localProduct);
               if (appliedActionId != null) confirmedProductActIds.push(appliedActionId);
               doneActIds = doneActIds.concat(productSupersededActIdsById[String(appliedRow.id)] || []);
