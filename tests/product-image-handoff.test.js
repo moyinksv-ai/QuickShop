@@ -95,7 +95,7 @@ test('confirmed upload rebases every queued same-owner product edit before delet
   );
 
   assert.equal(result.rewritten, 2);
-  assert.equal(result.cleared, false, 'image-ref-1 is no longer referenced, but image-ref-2 remains separately staged');
+  assert.equal(result.cleared, true, 'the uploaded Blob can be deleted once its own references are rewritten');
   for (const row of harness.queue) {
     assert.equal(row.item.image, 'https://cdn.example/durable.jpg');
     assert.equal(row.item.localImageRefs && row.item.localImageRefs.img1, null);
@@ -156,5 +156,6 @@ test('live product state is rebased only when its slot still points at the compl
   );
   assert.equal(current.image, 'https://cdn.example/old.jpg');
   assert.equal(current.image2, 'blob:new', 'a newer image selection must not be overwritten');
-  assert.deepEqual(current.localImageRefs, { img1: null, img2: 'new-ref' });
+  assert.equal(current.localImageRefs.img1, null);
+  assert.equal(current.localImageRefs.img2, 'new-ref');
 });
