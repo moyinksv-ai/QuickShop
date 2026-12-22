@@ -1223,12 +1223,14 @@
               var appliedActionId = appliedProductIndex >= 0 ? productUpsertActIds[appliedProductIndex] : null;
               if (serverMs && appliedActionId != null) {
                 var remainingProductActions = await getStablePendingActions(userId);
+                assertCurrentSyncAccount();
                 for (var rebaseIndex = 0; rebaseIndex < remainingProductActions.length; rebaseIndex++) {
                   var rebaseAction = remainingProductActions[rebaseIndex];
                   if (rebaseAction && ['updateProduct','removeProduct'].includes(rebaseAction.type) &&
                       String(rebaseAction.item && rebaseAction.item.id) === String(appliedRow.id) &&
                       Number(rebaseAction.id) > Number(appliedActionId)) {
                     await window.qsdb.setPendingExpectedUpdatedAt(rebaseAction.id, serverMs);
+                    assertCurrentSyncAccount();
                     if (rebaseAction.type === 'removeProduct') {
                       for (var qdi = 0; qdi < productDeleteActions.length; qdi++) {
                         if (Number(productDeleteActions[qdi].id) === Number(rebaseAction.id)) productDeleteActions[qdi].item = Object.assign({}, productDeleteActions[qdi].item, { expectedUpdatedAt: serverMs });
@@ -1245,6 +1247,7 @@
                   if (String(followupDelete.item.id) === String(appliedRow.id)) {
                     followupDelete.item = Object.assign({}, followupDelete.item, { expectedUpdatedAt: serverMs });
                     await window.qsdb.setPendingExpectedUpdatedAt(followupDelete.id, serverMs);
+                    assertCurrentSyncAccount();
                   }
                 }
               }
@@ -1291,6 +1294,7 @@
                         ? (localProduct && localProduct.image_url2 || null) : null);
                   if (window.qsdb && typeof window.qsdb.finalizePendingImageHandoff === 'function') {
                     var handoff = await window.qsdb.finalizePendingImageHandoff(userId, appliedRow.id, appliedRefId, durableImageUrl);
+                    assertCurrentSyncAccount();
                     if (handoff && handoff.cleared &&
                         typeof window.__QS_RELEASE_PENDING_IMAGE_PREVIEW === 'function') {
                       window.__QS_RELEASE_PENDING_IMAGE_PREVIEW(appliedRefId);
@@ -1517,7 +1521,7 @@
                 serverUpdatedAt: remoteNote.updated_at ? Date.parse(remoteNote.updated_at) : null,
                 syncConflict: true
               });
-            } catch (restoreNoteError) { warn('Could not restore note after delete conflict:', restoreNoteError); }
+            } catch (restoreNoteError) { rethrowAccountChanged(restoreNoteError); warn('Could not restore note after delete conflict:', restoreNoteError); }
             try { window.__QS_APP.toast('This note changed on another device, so the delete was stopped and the latest note was restored.', 'warning', 6500); } catch (_) {}
             continue;
           }
@@ -1662,7 +1666,14 @@
       // ── Mark done ────────────────────────────────────────────────
       assertCurrentSyncAccount();
       for (var di = 0; di < doneActIds.length; di++) {
-        try { await window.qsdb.clearPending(doneActIds[di]); } catch (_) {}
+        assertCurrentSyncAccount();
+        try {
+          await window.qsdb.clearPending(doneActIds[di]);
+          assertCurrentSyncAccount();
+        } catch (clearPendingError) {
+          rethrowAccountChanged(clearPendingError);
+          warn('Could not acknowledge synced queue action ' + doneActIds[di] + ':', clearPendingError);
+        }
       }
 
       var deferred = pending.length - invalidActIds.length - doneActIds.length;
