@@ -1,11 +1,18 @@
-## 2026-12-22 — PR #42 reliability expansion (active; not merged)
+## 2026-12-22 — PR #42 Group 1 remediation (active; not merged)
 
-- Main base: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
-- Branch: `fix/reliable-image-decoding-offline-pipeline`; code implementation recorded in handover.
-- Regression coverage added/updated for generic Android provider MIME decoding and stale image-selection completion ownership.
-- Exact pre-documentation PR head `134249a72cbacfa710f10bc3eeb83a96c3db3b06` passed Boot and navigation reliability (run `51012400854`), Regression guards including undefined-identifier checks (run `51012400880`), and isolated PostgreSQL migration validation (run `51012400870`) on 2026-12-22. All jobs/steps completed successfully. The PostgreSQL workflow used a disposable test database only; it did not access or mutate production. The subsequent documentation-only commits create a new head, so recheck all required workflows on the final docs head.
-- Android/PWA owner acceptance is outstanding. No merge, deployment, migration or production data/configuration change.
-- Known unresolved items: S3 server-side upsert idempotency; complete server-enforced S12 actor binding; complete conflict recovery UX; avatar/bucket policy alignment; bounded offline marketplace image caching. See the handover for the full S1–S13/P1–P6 implementation record and acceptance cases.
+- PR #42 remains draft/open on `fix/reliable-image-decoding-offline-pipeline`; base main SHA: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
+- Code head verified: `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`.
+- Regression guards run `51030381581`: **304 tests passed, 0 failed**; undefined-identifier check passed.
+- Boot/navigation reliability run `51030382081`: passed, including browser JavaScript syntax checks.
+- Public-store migration validation run `51030381580`: pending at the time of this note; it uses a disposable PostgreSQL environment and does not touch production.
+- Product acknowledgement tests exercise the production result collector: only `applied` rows and their coalesced siblings are acknowledged; rejected/missing results remain queued.
+- Image handoff tests execute the production IndexedDB handoff helper with a fake IndexedDB transaction and verify queued-reference rewriting, cross-owner/product Blob retention, and safe deletion. A separate test verifies that a newer image selection is not overwritten.
+- Delete-rebase tests execute the production queue-rebase helper for deletes queued during add/edit RPCs. Local state now publishes the returned `serverUpdatedAt` before awaiting those queue rebases.
+- Account-switch tests exercise production error propagation and assert pre/post account checks around each server mutation boundary. Sync-startup tests execute the actual owner-guarded cleanup block to verify that an old run cannot release a newer run's lock or overlay.
+- Full browser-level account-switch acceptance across every mutation category and owner Android/PWA acceptance remain outstanding.
+- Remaining release gates: server-side product-upsert idempotency (S3), server-enforced actor binding (S12), complete conflict recovery UX, independent final review, and owner device acceptance.
+- Migration-history reconciliation is separate and deliberately deferred: all 49 production migration-history rows retain SQL statements, including the 29 without repository files; the two public-store migration version mismatches have matching normalized SQL. No production ledger/schema/data change was made.
+- No merge, production deployment, production migration or production data/configuration change. Keep the PR draft/unmerged.
 
 ## 2026-12-21 — Product image pipeline and expired-vendor social metadata (active branch; not merged)
 
