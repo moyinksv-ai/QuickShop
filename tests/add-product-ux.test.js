@@ -19,7 +19,7 @@ test('Cost & stock is visible in the initial Add Product markup', () => {
 });
 
 test('Add and Edit Product both keep cost and stock expanded by default', () => {
-  const clearStart = inventorySource.indexOf('function clearAddForm()');
+  const clearStart = inventorySource.indexOf('function clearAddForm(preservePendingImages = false)');
   const clearEnd = inventorySource.indexOf('function ', clearStart + 10);
   const clearBlock = inventorySource.slice(clearStart, clearEnd);
   assert.match(clearBlock, /moreRow\) moreRow\.style\.display = 'flex'/);
