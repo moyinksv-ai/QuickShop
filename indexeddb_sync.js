@@ -1337,20 +1337,22 @@
                 // will then capture the durable URL, never the soon-to-be-deleted
                 // Blob ref. Existing queued rows are rewritten transactionally
                 // below; if that transaction fails, their Blob remains intact.
-                try {
-                  if (typeof window.__QS_REBASE_PENDING_PRODUCT_IMAGE === 'function') {
-                    window.__QS_REBASE_PENDING_PRODUCT_IMAGE(appliedRow.id, [appliedRefId], {
-                      img1: localProduct && localProduct.image_url || null,
-                      img2: localProduct && localProduct.image_url2 || null
-                    });
-                  }
-                  if (typeof window.__QS_SYNCED_PRODUCT_IMAGES === 'function') {
-                    window.__QS_SYNCED_PRODUCT_IMAGES(appliedRow.id, {
-                      img1: localProduct && localProduct.image_url || null,
-                      img2: localProduct && localProduct.image_url2 || null
-                    }, [appliedRefId]);
-                  }
-                } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
+                if (durableImageUrl) {
+                  try {
+                    if (typeof window.__QS_REBASE_PENDING_PRODUCT_IMAGE === 'function') {
+                      window.__QS_REBASE_PENDING_PRODUCT_IMAGE(appliedRow.id, [appliedRefId], {
+                        img1: localProduct && localProduct.image_url || null,
+                        img2: localProduct && localProduct.image_url2 || null
+                      });
+                    }
+                    if (typeof window.__QS_SYNCED_PRODUCT_IMAGES === 'function') {
+                      window.__QS_SYNCED_PRODUCT_IMAGES(appliedRow.id, {
+                        img1: localProduct && localProduct.image_url || null,
+                        img2: localProduct && localProduct.image_url2 || null
+                      }, [appliedRefId]);
+                    }
+                  } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
+                }
                 try {
                   if (window.qsdb && typeof window.qsdb.finalizePendingImageHandoff === 'function') {
                     var handoff = await window.qsdb.finalizePendingImageHandoff(userId, appliedRow.id, appliedRefId, durableImageUrl);
