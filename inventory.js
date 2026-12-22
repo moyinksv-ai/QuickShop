@@ -751,6 +751,7 @@
       const previousRef = _pendingLocalImageRefs[slot];
       const result = await uploadImageToSlot(file, slot, context);
       if (!result || !result.url) return;
+      // A failed replacement must not erase the image already attached to an edited product.
       if (!isCurrentImageSelection(context)) {
         if (window.qsdb && window.qsdb.clearPendingImage) await window.qsdb.clearPendingImage(result.localImageRef).catch(() => {});
         revokePendingImagePreview(result.localImageRef);
@@ -1601,8 +1602,9 @@
     const owner = user();
     const ownerId = owner && owner.id ? String(owner.id) : null;
     if (!ownerId) { toast('Your session changed. Sign in again before deleting this product.', 'error'); return; }
+    const deleteExpectedUpdatedAt = snapshot.serverUpdatedAt != null ? Number(snapshot.serverUpdatedAt) : null;
     const deleteItem = Object.assign({}, snapshot, {
-      expectedUpdatedAt: snapshot.serverUpdatedAt != null ? Number(snapshot.serverUpdatedAt) : null,
+      expectedUpdatedAt: deleteExpectedUpdatedAt,
       requestId: app().newRequestId()
     });
     let deleted = null;
