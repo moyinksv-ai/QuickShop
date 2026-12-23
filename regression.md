@@ -1,13 +1,10 @@
-## 2026-12-23 — Current PR #42 verification (head `06465cfc314342c7dfc081222374ddee4d57f1a8`)
+## 2026-12-23 — PR #42 verification and documentation boundary
 
-- PR #42 is open, draft and unmerged. Branch: `fix/reliable-image-decoding-offline-pipeline`; base `main` at `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
-- `06465cf` is the current PR head and is a documentation-only commit changing this file. The preceding code-bearing commit remains `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`. Do not confuse the code-bearing commit with the current PR head; all statuses below were refreshed against the current PR head.
-- Regression guards run `51030647736`: success, all job steps passed; the PR verification record reports **304 tests passed, 0 failed**, and the undefined-identifier check passed.
-- Boot/navigation reliability run `51030647962`: success, including syntax checks and boot/existing regression tests.
-- Public-store migration validation run `51030647825`: success, including the isolated PostgreSQL migration checks. This workflow used a disposable PostgreSQL environment only and did not access or mutate production.
-- Vercel preview notification for this head: **Ready**. Netlify deploy-preview notification for this head: **Ready**. No new preview deployment was triggered during the refresh.
-- No submitted PR reviews or inline review threads were present at the refresh; only deployment-bot comments were returned.
-- Android/PWA owner acceptance and independent final review remain outstanding. S3 server idempotency, S12 server actor binding and conflict recovery remain release gates. Keep the PR draft/unmerged; no production changes, merge or production deployment.
+At the live refresh immediately before this documentation-only update, PR #42 was open, draft and unmerged on `fix/reliable-image-decoding-offline-pipeline`, based on `main` at `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`. The last checked PR head was `6328a74dc3fbc1f8fe3bb6643532bae50eb2ca5f`; it contains documentation-only changes. The latest code-bearing commit remains `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`. Do not label the code-bearing commit as the latest PR head.
+
+On the last checked head, Boot/navigation run `51234082335` completed successfully. Regression guards run `51234082364` had completed the regression test step successfully and was still running the undefined-identifier step. Isolated PostgreSQL validation run `51234082577` was still running in its disposable test environment. The earlier complete passing workflow set on `06465cfc314342c7dfc081222374ddee4d57f1a8` is retained in the historical verification entry below. These documentation edits do not change application code; consult the live PR for the final branch head and its latest workflow results.
+
+Vercel and Netlify preview notifications had reported Ready for the preceding documentation-only revision. No production migration, data/configuration change, merge or production deployment was performed. Android/PWA owner acceptance and independent review remain outstanding. Keep PR #42 draft and unmerged.
 
 ---
 
