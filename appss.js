@@ -332,17 +332,16 @@ function initApp() {
       let settled = false;
       let objectUrl = null;
 
-      const cleanup = () => {
+      const cleanupUrl = () => {
         if (objectUrl) {
           try { URL.revokeObjectURL(objectUrl); } catch (_) {}
           objectUrl = null;
         }
       };
-
       const fail = (message) => {
         if (settled) return;
         settled = true;
-        cleanup();
+        cleanupUrl();
         reject(new Error(message));
       };
 
@@ -353,6 +352,12 @@ function initApp() {
           }
           return;
         }
+        let canvas = null;
+        const releaseCanvas = () => {
+          if (!canvas) return;
+          try { canvas.width = 0; canvas.height = 0; } catch (_) {}
+          canvas = null;
+        };
         try {
           let width = source.naturalWidth || source.width;
           let height = source.naturalHeight || source.height;
@@ -362,19 +367,27 @@ function initApp() {
             width = maxWidth;
           }
 
-          const canvas = document.createElement('canvas');
+          canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
-          if (!ctx) return fail('Image preparation is unavailable in this browser.');
-
-          ctx.drawImage(source, 0, 0, width, height);
-          if (closeSource && typeof source.close === 'function') {
-            try { source.close(); } catch (_) {}
+          if (!ctx) {
+            releaseCanvas();
+            return fail('Image preparation is unavailable in this browser.');
           }
-          cleanup();
+
+          // Always close ImageBitmap sources, including when drawing throws.
+          try {
+            ctx.drawImage(source, 0, 0, width, height);
+          } finally {
+            if (closeSource && source && typeof source.close === 'function') {
+              try { source.close(); } catch (_) {}
+            }
+          }
+          cleanupUrl();
 
           canvas.toBlob((blob) => {
+            releaseCanvas();
             if (settled) return;
             if (blob && blob.size > 0) {
               settled = true;
@@ -384,23 +397,21 @@ function initApp() {
             }
           }, 'image/jpeg', quality);
         } catch (_) {
+          releaseCanvas();
           fail('The selected image could not be prepared by this browser. Please try again.');
         }
       };
 
-      // A Blob URL can fail for some Android document-provider Files even
-      // when the underlying bytes are readable. Keep a second, independent
-      // read path: FileReader -> data URL -> Image. This is a decoder fallback,
-      // not a retry of the network upload, and it runs before any remote write.
+      // The caller supplies a stable in-memory Blob after the Android picker
+      // read succeeds. These paths are decoder fallbacks, not remote retries.
       let dataUrlFallbackStarted = false;
       const loadViaDataUrl = () => {
         if (settled || dataUrlFallbackStarted) return;
         dataUrlFallbackStarted = true;
-        cleanup();
-
+        cleanupUrl();
         try {
           const reader = new FileReader();
-          reader.onerror = () => fail('The selected image could not be read from this device. Please select it again.');
+          reader.onerror = () => fail('The selected image data could not be read by this browser.');
           reader.onload = (event) => {
             if (settled) return;
             const fallbackImg = new Image();
@@ -415,25 +426,22 @@ function initApp() {
               }
               fallbackImg.src = dataUrl;
             } catch (_) {
-              fail('The selected image could not be opened from this device. Please select it again.');
+              fail('The selected image could not be opened by this browser.');
             }
           };
           const decodeBlob = file.type && file.type.toLowerCase().startsWith('image/')
             ? file : new Blob([file], { type: 'image/jpeg' });
           reader.readAsDataURL(decodeBlob);
         } catch (_) {
-          fail('The selected image could not be read from this device. Please select it again.');
+          fail('The selected image data could not be read by this browser.');
         }
       };
 
-      // Prefer the low-copy Blob URL path. If its decoder fails, fall back to
-      // FileReader even when URL.createObjectURL exists (the old path did not).
       const loadViaImageElement = () => {
         if (settled) return;
         const img = new Image();
         img.onerror = loadViaDataUrl;
         img.onload = () => finishFromSource(img, false);
-
         try {
           if (window.URL && typeof URL.createObjectURL === 'function') {
             objectUrl = URL.createObjectURL(file);
@@ -446,10 +454,6 @@ function initApp() {
         }
       };
 
-      // Some Android/iOS file providers expose a perfectly valid Blob/File
-      // that the HTMLImageElement path fails to decode. createImageBitmap()
-      // gives the browser's image decoder the Blob directly. If it cannot
-      // decode this format, keep the established Image/FileReader fallback.
       if (typeof createImageBitmap === 'function') {
         createImageBitmap(file).then((bitmap) => {
           finishFromSource(bitmap, true);
