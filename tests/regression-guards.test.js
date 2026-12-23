@@ -1589,10 +1589,39 @@ test('large iPhone source photos are optimized before enforcing the Storage size
   const start = inventory.indexOf('async function uploadImageToSlot');
   const end = inventory.indexOf('function initImageUploadHandler', start);
   const upload = inventory.slice(start, end);
-  assert.match(upload, /20 \* 1024 \* 1024/);
-  assert.match(upload, /const blob = await compressImage\(file\)/);
-  assert.match(upload, /blob\.size > 5 \* 1024 \* 1024/);
-  assert.ok(upload.indexOf('const blob = await compressImage(file)') < upload.indexOf('blob.size > 5 * 1024 * 1024'));
+  assert.match(upload, /20 \\* 1024 \\* 1024/);
+  assert.match(upload, /readImageBlobWithRetry\\(file, context\\)/);
+  assert.match(upload, /const blob = await compressImage\\(imageBlob\\)/);
+  assert.match(upload, /blob\\.size > 5 \\* 1024 \\* 1024/);
+  assert.ok(upload.indexOf('readImageBlobWithRetry(file, context)') < upload.indexOf('compressImage(imageBlob)'));
+  assert.ok(upload.indexOf('compressImage(imageBlob)') < upload.indexOf('blob.size > 5 * 1024 * 1024'));
+});
+
+test('Android image picker reads retry only transient NotReadableError and stop after selection changes', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const start = inventory.indexOf('async function readImageBlobWithRetry');
+  const end = inventory.indexOf('async function uploadImageToSlot', start);
+  assert.ok(start >= 0 && end > start, 'the image file-read retry helper must remain isolated');
+  const helper = inventory.slice(start, end);
+  assert.match(helper, /const delays = \\[250, 750\\]/);
+  assert.match(helper, /errorName !== 'NotReadableError'/);
+  assert.match(helper, /if \\(!isCurrentImageSelection\\(context\\)\\) return null;/);
+  assert.match(helper, /readAsArrayBuffer\\(file\\)/);
+  assert.doesNotMatch(helper, /file\\.name|file\\.webkitRelativePath|console\\.log/);
+  const uploadStart = inventory.indexOf('async function uploadImageToSlot');
+  const uploadEnd = inventory.indexOf('function initImageUploadHandler', uploadStart);
+  const upload = inventory.slice(uploadStart, uploadEnd);
+  assert.match(upload, /stage: err && err.stage \\|\\| 'decode-or-stage'/);
+  assert.match(upload, /mimeType: String\\(file\\.type \\|\\| 'unknown'\\)/);
+  assert.match(upload, /sizeBytes: Number\\(file\\.size\\) \\|\\| 0/);
+  assert.doesNotMatch(upload, /file\\.name/);
+});
+
+test('image bitmap and canvas resources are released when drawing or encoding fails', () => {
+  assert.match(appSource, /const closeBitmap = \\(\\) =>/);
+  assert.match(appSource, /finally \\{\\s*closeBitmap\\(\\);\\s*\\}/);
+  assert.match(appSource, /const releaseCanvas = \\(\\) =>/);
+  assert.match(appSource, /canvas\\.width = 0; canvas\\.height = 0/);
 });
 
 test('changed browser JavaScript files parse without syntax errors', () => {
