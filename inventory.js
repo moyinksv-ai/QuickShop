@@ -764,6 +764,8 @@
     setSlotUploading(slot, true);
     let stagedRef = null;
     try {
+      // Stabilize the picker File as an in-memory Blob before decoder fallbacks
+      // or IndexedDB staging; this keeps provider read retries separate from sync.
       const imageBlob = await readImageBlobWithRetry(file, context);
       if (!imageBlob || !isCurrentImageSelection(context)) return null;
       const blob = await compressImage(imageBlob);
