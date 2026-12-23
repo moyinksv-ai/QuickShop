@@ -1,3 +1,31 @@
+## 2026-12-23 — Live PR #42 state refresh (read-only verification)
+
+**Current PR state:** open, draft, unmerged.  
+**Branch:** `fix/reliable-image-decoding-offline-pipeline`  
+**Base:** `main` at `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`  
+**Latest PR head:** `06465cfc314342c7dfc081222374ddee4d57f1a8` — commit message: `Record Group 1 behavioural coverage and verification status`.  
+**Latest code-bearing commit recorded immediately before this documentation-only commit:** `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`.
+
+The distinction above resolves the earlier ambiguity: `06465cf` is the current PR head and its commit diff changes `regression.md` only; `09529d4` is the preceding code-bearing commit. Verification below is attached to the current PR head, not inferred from the older code-bearing commit.
+
+### Current-head CI and previews
+
+All three GitHub Actions workflow runs for `06465cfc314342c7dfc081222374ddee4d57f1a8` completed successfully, including every job step:
+
+- Regression guards: run `51030647736`, job `regression-guards` — success. The PR verification record reports 304 tests passed, 0 failed, including the undefined-identifier check.
+- Boot and navigation reliability: run `51030647962`, job `regression` — success; syntax checks and boot/existing regression tests passed.
+- Public-store migration validation: run `51030647825`, job `postgres-migration` — success; validation ran in an isolated PostgreSQL environment, not production.
+
+Preview notifications for this exact head report Vercel **Ready** and Netlify deploy preview **Ready**. No new preview was triggered during this refresh.
+
+No submitted PR reviews or inline review threads were present at this refresh. The latest PR comments were deployment-bot notifications. Owner Android/PWA acceptance and independent final review remain outstanding.
+
+### Current release boundary
+
+Group 1 remains implemented and CI-verified, not production-released. S3 server-side idempotency, S12 server-enforced actor binding, conflict recovery, Android/PWA acceptance and independent review remain outstanding. Keep PR #42 draft and unmerged. No production migration, data/configuration change, merge or production deployment was performed.
+
+---
+
 ## 2026-12-22 — PR #42 Group 1 remediation (active; not merged)
 
 **Repository:** `moyinksv-ai/QuickShop`  
