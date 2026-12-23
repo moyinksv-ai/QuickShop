@@ -346,7 +346,10 @@ function initApp() {
       };
 
       const finishFromSource = (source, closeSource) => {
+        let sourceClosed = false;
         const closeBitmap = () => {
+          if (sourceClosed) return;
+          sourceClosed = true;
           if (closeSource && source && typeof source.close === 'function') {
             try { source.close(); } catch (_) {}
           }
