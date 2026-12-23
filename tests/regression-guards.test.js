@@ -1001,7 +1001,7 @@ test('failed image replacement preserves the existing product image and reports 
   assert.doesNotMatch(appSource, /file\.type && !\/\^image/,
     'valid Android image bytes must not be rejected only because the provider reports a generic MIME type');
   assert.doesNotMatch(appSource, /file\.type && !\/\^image/);
-  assert.match(inventorySource, /The image could not be prepared or uploaded/);
+  assert.match(inventorySource, /Image could not be saved:/);\n  assert.match(inventorySource, /stage: err && err.stage/);
 });
 
 test('offline queue ownership uses only the authenticated app identity, never stale cached user hints', () => {
