@@ -19,7 +19,7 @@ function buildHarness(isOnline) {
     _imageSlotGeneration: { img1: 1, img2: 1 },
     getEditingProductId: () => null,
     client: () => { throw new Error('product image selection must not upload directly to Supabase'); },
-    compressImage: async file => ({ size: 4096, type: 'image/jpeg', sourceName: file.name }),
+    compressImage: async file => ({ size: 4096, type: 'image/jpeg', sourceName: file.name || 'prepared-image' }),
     setSlotUploading: (slot, value) => events.push(['uploading', slot, value]),
     getEditingProductId: () => null,
     _pendingLocalImageRefs: { img1: null, img2: null },
@@ -41,10 +41,19 @@ function buildHarness(isOnline) {
     URL: { createObjectURL: blob => 'blob:local-preview-' + blob.sourceName },
     Date,
     Math,
-    Promise
+    Promise,
+    Blob,
+    ArrayBuffer,
+    FileReader: class {
+      readAsArrayBuffer() {
+        this.result = new ArrayBuffer(8);
+        queueMicrotask(() => this.onload());
+      }
+    },
+    setTimeout: callback => { queueMicrotask(callback); return 1; }
   };
   sandbox.window.URL = sandbox.URL;
-  const start = source.indexOf('  async function uploadImageToSlot(file, slot, context) {');
+  const start = source.indexOf('  async function readImageBlobWithRetry(file, context) {');
   const end = source.indexOf('\n  function initImageUploadHandler()', start);
   assert.ok(start >= 0 && end > start, 'product image staging function should exist');
   vm.runInNewContext(source.slice(start, end) + '\nthis.uploadImageToSlot = uploadImageToSlot;', sandbox);
@@ -59,7 +68,7 @@ for (const isOnline of [true, false]) {
     });
 
     assert.ok(result && result.localImageRef);
-    assert.equal(result.url, 'blob:local-preview-phone-photo.png');
+    assert.equal(result.url, 'blob:local-preview-prepared-image');
     assert.equal(harness.pendingImages.length, 1);
     assert.equal(harness.pendingImages[0].userId, 'vendor-42');
     assert.equal(harness.pendingImages[0].contentType, 'image/jpeg');
