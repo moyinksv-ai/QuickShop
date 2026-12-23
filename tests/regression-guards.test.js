@@ -304,7 +304,7 @@ test('cloud acknowledgement remains authoritative while stale pulls are ignored'
   assert.match(appSource, /if \(pendingProductIds\.has\(p\.id\)\) return;/);
   assert.match(indexedDbSyncSource, /server_updated_at/);
   assert.match(indexedDbSyncSource, /server_updated_at/);
-  assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, \{/);
+  assert.match(indexedDbSyncSource, /updateProduct\(appliedRow\.id, serverPatch\)/);
 });
 
 test('product state is not mutated unless its durable offline queue write succeeds', () => {
@@ -747,8 +747,8 @@ test('global toast stays above every CSS overlay, including the Add Product work
 
 test('Add Product creation and edit paths provide explicit success feedback', () => {
   const inventorySource = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
-  assert.match(inventorySource, /toast\('Product saved successfully\.', 'success'\)/);
-  assert.match(inventorySource, /toast\('Product updated successfully\.', 'success'\)/);
+  assert.match(inventorySource, /Product saved on this device\. Publishing after sync completes\./);
+  assert.match(inventorySource, /Product updated on this device\. Publishing after sync completes\./);
 });
 
 
@@ -994,12 +994,15 @@ test('failed image replacement preserves the existing product image and reports 
   assert.match(imageHandler, /img2Input\.value = ''/,
     'the second image input must allow selecting the same file again');
   assert.match(appSource, /The selected image could not be opened/);
-  assert.match(appSource, /The selected image could not be read from this device/);
-  assert.match(appSource, /Prefer a Blob URL/);
+  assert.match(inventorySource, /QS_IMAGE_READ_/);
+  assert.match(appSource, /The caller supplies a stable in-memory Blob/);
+  assert.match(appSource, /img\.onerror = loadViaDataUrl/,
+    'a failed Blob URL decode must fall back to an independent FileReader data URL read');
   assert.doesNotMatch(appSource, /file\.type && !\/\^image/,
     'valid Android image bytes must not be rejected only because the provider reports a generic MIME type');
   assert.doesNotMatch(appSource, /file\.type && !\/\^image/);
-  assert.match(inventorySource, /The image could not be prepared or uploaded/);
+  assert.match(inventorySource, /Image could not be saved:/);
+  assert.match(inventorySource, /stage: err && err.stage/);
 });
 
 test('offline queue ownership uses only the authenticated app identity, never stale cached user hints', () => {
@@ -1240,8 +1243,11 @@ test('confirmed product upserts atomically patch only the matching vendor storef
   const upsertStart = idbSource.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'");
   const upsertEnd = idbSource.indexOf('// ── Product deletes', upsertStart);
   const upsert = idbSource.slice(upsertStart, upsertEnd);
-  assert.ok(upsert.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'") < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, productUpsertRows)'));
-  assert.match(upsert, /else\s*\{[\s\S]*?patchCatalogSnapshotsForVendor\(userId, productUpsertRows\)/);
+  assert.ok(upsert.indexOf("var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3'") < upsert.indexOf('patchCatalogSnapshotsForVendor(userId, confirmedProductRows)'));
+  assert.match(upsert, /else\s*\{[\s\S]*?patchCatalogSnapshotsForVendor\(userId, confirmedProductRows\)/);
+  assert.match(upsert, /collectConfirmedProductApplications\(\s*productUpsertRows, productUpsertActIds, rpcRows, productSupersededActIdsById\s*\)/);
+  assert.match(upsert, /doneActIds = doneActIds\.concat\(confirmedProductApplications\.doneActionIds\)/);
+  assert.match(upsert, /if \(isTransientSyncError\(isolatedResult\.error\)\) break/);
   assert.match(idbSource, /Number\(row\.qty \|\| 0\) > 0/);
 });
 
@@ -1275,15 +1281,17 @@ test('auth Home control is prominent and navigates without depending on browser 
   assert.match(styleSource, /#btnBackToLanding\s*\{[\s\S]*?linear-gradient/);
 });
 
-test('Android image preparation prefers Blob URLs over FileReader data URLs', () => {
+test('Android image preparation keeps the Blob URL fast path and a real FileReader fallback', () => {
   const start = appSource.indexOf('function compressImage(file, maxWidth = 1024, quality = 0.7)');
   const end = appSource.indexOf('const getSupabase', start);
   const source = appSource.slice(start, end);
   assert.match(source, /URL\.createObjectURL\(file\)/);
   assert.match(source, /URL\.revokeObjectURL\(objectUrl\)/);
-  assert.ok(source.indexOf('URL.createObjectURL(file)') < source.indexOf('new FileReader()'));
   assert.match(source, /createImageBitmap\(file\)/,
-    'mobile image preparation should use a direct Blob decoder before the Image/FileReader fallback');
+    'mobile image preparation should try the direct Blob decoder first');
+  assert.match(source, /img\.onerror = loadViaDataUrl/,
+    'Blob URL decode failure must trigger a second independent FileReader path');
+  assert.match(source, /reader\.readAsDataURL\(decodeBlob\)/);
 });
 
 
@@ -1382,12 +1390,17 @@ test('legacy queued stock intents receive one durable UUID request ID before the
   assert.match(syncSource, /setPendingRequestId\(action\.id, requestId\)/);
 });
 
-test('image upload never discards a selected image after a transient online Storage failure', () => {
+test('product image selection uses one local-first staging path for online and offline sessions', () => {
   const source = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
-  assert.match(source, /for \(let attempt = 0; attempt < 3; attempt\+\+\)/);
-  assert.match(source, /putPendingImage/);
-  assert.match(source, /Image saved locally/);
-  assert.match(source, /Image saved offline/);
+  const start = source.indexOf('async function uploadImageToSlot(file, slot, context)');
+  const end = source.indexOf('function initImageUploadHandler()', start);
+  assert.ok(start >= 0 && end > start, 'product image preparation must remain isolated in one function');
+  const uploadPath = source.slice(start, end);
+  assert.match(uploadPath, /putPendingImage/);
+  assert.doesNotMatch(uploadPath, /storage\.from\(['"]user_images['"]\)\.upload/,
+    'image selection must not upload remotely before the product mutation is queued');
+  assert.match(uploadPath, /Image prepared and saved on this device/);
+  assert.match(uploadPath, /Image saved offline/);
 });
 
 
@@ -1416,8 +1429,9 @@ test('offline image blobs are retained until the product write is confirmed', ()
   assert.doesNotMatch(imageSection, /clearPendingImage\(imageRefId\)/,
     'the durable local image must remain until the product RPC is confirmed');
   assert.match(syncSource, /appliedImageRef/);
-  assert.match(syncSource, /clearPendingImage\(appliedRefId\)/,
-    'confirmed product rows may finally release their local image blobs');
+  assert.match(syncSource, /finalizePendingImageHandoff\(userId, appliedRow\.id, appliedRefId, durableImageUrl\)/,
+    'confirmed product rows must atomically rebase queued references before releasing local blobs');
+  assert.match(syncSource, /images\.delete\(imageRef\)/);
 });
 
 test('sale and reversal request IDs cannot be reused across unrelated stock operations', () => {
@@ -1436,7 +1450,7 @@ test('new-product offline image refs are queued before add and cleared only afte
   const handlerStart = inventorySource.indexOf('const canonicalId = selectedCanonicalId()');
   const addBranchStart = inventorySource.indexOf('} else {\n            product = {', handlerStart);
   const queueCall = inventorySource.indexOf('await queueProductMutationBeforeApply(syncType, queuedProduct', addBranchStart);
-  const addSuccess = inventorySource.indexOf("toast('Product saved successfully.', 'success')");
+  const addSuccess = inventorySource.indexOf('Product saved on this device. Publishing after sync completes.');
   assert.ok(handlerStart >= 0 && addBranchStart > handlerStart && queueCall > addBranchStart && addSuccess > queueCall);
   const addBranch = inventorySource.slice(addBranchStart, queueCall);
   assert.match(addBranch, /_queuedLocalImageRefs = \{[\s\S]*img1:[\s\S]*img2:/);
@@ -1533,9 +1547,10 @@ test('notes use versioned RPCs; saveState cannot bypass the queue with an uncond
 
 test('offline edits followed by deletes use the just-applied server version in queue order', () => {
   const sync = fs.readFileSync(path.join(root, 'indexeddb_sync.js'), 'utf8');
-  assert.match(sync, /followupDelete\.item = Object\.assign\(\{\}, followupDelete\.item, \{ expectedUpdatedAt: serverMs \}\)/);
+  assert.match(sync, /rebaseQueuedProductActionsAfterApply\(/);
+  assert.match(sync, /deletion\.item = Object\.assign\(\{\}, deletion\.item, \{ expectedUpdatedAt: serverMs \}\)/);
   assert.match(sync, /followupNoteDelete\.item = Object\.assign\(\{\}, followupNoteDelete\.item, \{ expectedUpdatedAt: appliedNoteMs \}\)/);
-  assert.match(sync, /setPendingExpectedUpdatedAt\(followupDelete\.id, serverMs\)/);
+  assert.match(sync, /setPendingExpectedUpdatedAt\(deletion\.id, serverMs\)/);
   assert.match(sync, /setPendingExpectedUpdatedAt\(followupNoteDelete\.id, appliedNoteMs\)/);
 });
 
@@ -1566,7 +1581,7 @@ test('offline image references survive local-state validation, reload, and Add P
   assert.match(inventory, /resolvePendingImagePreview\(fields\.imageRef/);
   assert.match(inventory, /resolvePendingImagePreview\(fields\.image2Ref/);
   assert.match(sync, /getPendingImage/);
-  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+  assert.match(sync, /finalizePendingImageHandoff\(userId, appliedRow\.id, appliedRefId, durableImageUrl\)/);
   assert.match(sync, /__QS_RELEASE_PENDING_IMAGE_PREVIEW/);
 });
 
@@ -1576,9 +1591,38 @@ test('large iPhone source photos are optimized before enforcing the Storage size
   const end = inventory.indexOf('function initImageUploadHandler', start);
   const upload = inventory.slice(start, end);
   assert.match(upload, /20 \* 1024 \* 1024/);
-  assert.match(upload, /const blob = await compressImage\(file\)/);
+  assert.match(upload, /readImageBlobWithRetry\(file, context\)/);
+  assert.match(upload, /const blob = await compressImage\(imageBlob\)/);
   assert.match(upload, /blob\.size > 5 \* 1024 \* 1024/);
-  assert.ok(upload.indexOf('const blob = await compressImage(file)') < upload.indexOf('blob.size > 5 * 1024 * 1024'));
+  assert.ok(upload.indexOf('readImageBlobWithRetry(file, context)') < upload.indexOf('compressImage(imageBlob)'));
+  assert.ok(upload.indexOf('compressImage(imageBlob)') < upload.indexOf('blob.size > 5 * 1024 * 1024'));
+});
+
+test('Android image picker reads retry only transient NotReadableError and stop after selection changes', () => {
+  const inventory = fs.readFileSync(path.join(root, 'inventory.js'), 'utf8');
+  const start = inventory.indexOf('async function readImageBlobWithRetry');
+  const end = inventory.indexOf('async function uploadImageToSlot', start);
+  assert.ok(start >= 0 && end > start, 'the image file-read retry helper must remain isolated');
+  const helper = inventory.slice(start, end);
+  assert.match(helper, /const delays = \[250, 750\]/);
+  assert.match(helper, /errorName !== 'NotReadableError'/);
+  assert.match(helper, /if \(!isCurrentImageSelection\(context\)\) return null;/);
+  assert.match(helper, /readAsArrayBuffer\(file\)/);
+  assert.doesNotMatch(helper, /file\.name|file\.webkitRelativePath|console\.log/);
+  const uploadStart = inventory.indexOf('async function uploadImageToSlot');
+  const uploadEnd = inventory.indexOf('function initImageUploadHandler', uploadStart);
+  const upload = inventory.slice(uploadStart, uploadEnd);
+  assert.match(upload, /stage: err && err.stage \|\| 'decode-or-stage'/);
+  assert.match(upload, /mimeType: String\(file\.type \|\| 'unknown'\)/);
+  assert.match(upload, /sizeBytes: Number\(file\.size\) \|\| 0/);
+  assert.doesNotMatch(upload, /file\.name/);
+});
+
+test('image bitmap and canvas resources are released when drawing or encoding fails', () => {
+  assert.match(appSource, /const closeBitmap = \(\) =>/);
+  assert.match(appSource, /finally \{\s*closeBitmap\(\);\s*\}/);
+  assert.match(appSource, /const releaseCanvas = \(\) =>/);
+  assert.match(appSource, /canvas\.width = 0; canvas\.height = 0/);
 });
 
 test('changed browser JavaScript files parse without syntax errors', () => {
@@ -1597,7 +1641,7 @@ test('coalesced offline product edits upload only the newest images and clean ev
   assert.match(sync, /olderImageEntry\.supersededRefs/);
   assert.match(sync, /var refsToClear = \[\]/);
   assert.match(sync, /refsToClear = refsToClear\.concat\(appliedImageRef\.supersededRefs\)/);
-  assert.match(sync, /clearPendingImage\(appliedRefId\)/);
+  assert.match(sync, /finalizePendingImageHandoff\(userId, appliedRow\.id, appliedRefId, durableImageUrl\)/);
 });
 
 

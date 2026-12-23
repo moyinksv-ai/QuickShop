@@ -1,3 +1,61 @@
+## 2026-12-23 — PR #42 verification and documentation boundary
+
+At the live refresh immediately before this documentation-only update, PR #42 was open, draft and unmerged on `fix/reliable-image-decoding-offline-pipeline`, based on `main` at `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`. The last checked PR head was `6328a74dc3fbc1f8fe3bb6643532bae50eb2ca5f`; it contains documentation-only changes. The latest code-bearing commit remains `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`. Do not label the code-bearing commit as the latest PR head.
+
+On the last checked head, Boot/navigation run `51234082335` completed successfully. Regression guards run `51234082364` had completed the regression test step successfully and was still running the undefined-identifier step. Isolated PostgreSQL validation run `51234082577` was still running in its disposable test environment. The earlier complete passing workflow set on `06465cfc314342c7dfc081222374ddee4d57f1a8` is retained in the historical verification entry below. These documentation edits do not change application code; consult the live PR for the final branch head and its latest workflow results.
+
+Vercel and Netlify preview notifications had reported Ready for the preceding documentation-only revision. No production migration, data/configuration change, merge or production deployment was performed. Android/PWA owner acceptance and independent review remain outstanding. Keep PR #42 draft and unmerged.
+
+---
+
+## 2026-12-22 — PR #42 Group 1 remediation (active; not merged)
+
+- PR #42 remains draft/open on `fix/reliable-image-decoding-offline-pipeline`; base main SHA: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
+- Code head verified: `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`.
+- Regression guards run `51030381581`: **304 tests passed, 0 failed**; undefined-identifier check passed.
+- Boot/navigation reliability run `51030382081`: passed, including browser JavaScript syntax checks.
+- Public-store migration validation run `51030381580`: pending at the time of this note; it uses a disposable PostgreSQL environment and does not touch production.
+- Product acknowledgement tests exercise the production result collector: only `applied` rows and their coalesced siblings are acknowledged; rejected/missing results remain queued.
+- Image handoff tests execute the production IndexedDB handoff helper with a fake IndexedDB transaction and verify queued-reference rewriting, cross-owner/product Blob retention, and safe deletion. A separate test verifies that a newer image selection is not overwritten.
+- Delete-rebase tests execute the production queue-rebase helper for deletes queued during add/edit RPCs. Local state now publishes the returned `serverUpdatedAt` before awaiting those queue rebases.
+- Account-switch tests exercise production error propagation and assert pre/post account checks around each server mutation boundary. Sync-startup tests execute the actual owner-guarded cleanup block to verify that an old run cannot release a newer run's lock or overlay.
+- Full browser-level account-switch acceptance across every mutation category and owner Android/PWA acceptance remain outstanding.
+- Remaining release gates: server-side product-upsert idempotency (S3), server-enforced actor binding (S12), complete conflict recovery UX, independent final review, and owner device acceptance.
+- Migration-history reconciliation is separate and deliberately deferred: all 49 production migration-history rows retain SQL statements, including the 29 without repository files; the two public-store migration version mismatches have matching normalized SQL. No production ledger/schema/data change was made.
+- No merge, production deployment, production migration or production data/configuration change. Keep the PR draft/unmerged.
+
+## 2026-12-21 — Product image pipeline and expired-vendor social metadata (active branch; not merged)
+
+Branch: `fix/reliable-image-decoding-offline-pipeline`  
+Base: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`  
+Latest tested code before documentation-only reconciliation: `74366a8dbf51b88f5d084d8cc20351ec3b192d9e`.
+
+### Behavioural changes under test
+- Mobile image decode: if `createImageBitmap` and the Blob-URL Image path fail, QuickShop now tries FileReader data-URL decoding before reporting an unreadable file.
+- Product image preparation: online and offline selection both persist the optimized JPEG Blob in IndexedDB. No direct Supabase Storage upload occurs at image-selection time.
+- Product mutation sync: existing queue uploads staged images before the atomic product/listing RPC and retains local Blobs until the RPC confirms success.
+- Account isolation: product save verifies staged Blob ownership; queue helper checks the signed-in account around the queue transaction; sync verifies `pendingImage.userId` matches the active vendor before Storage upload.
+- WhatsApp/social crawler: active expired vendors retain business name, tagline and avatar/default branding; expired profiles do not trigger product-row queries or expose product images. Inactive profiles remain non-previewable.
+
+### Automated verification
+- Regression guard workflow passed on `74366a8dbf51b88f5d084d8cc20351ec3b192d9e`: **285 tests passed, 0 failed**.
+- A subsequent documentation-only commit updates this handover and regression record; recheck final branch-head CI before opening/merging the PR.
+- PostgreSQL migration validation was still running at the time of this note; no migration or SQL file was changed by this work.
+
+### Required owner/device acceptance
+- Android: select the same photo after login/account switch; verify first-attempt acceptance and preview.
+- Online and offline add/edit product; reopen PWA; reconnect; verify image URL is replaced by durable Storage URL after confirmation.
+- Switch accounts with an unsaved staged image; verify ownership guard blocks cross-account use.
+- Inject/observe Storage failure and product RPC failure; verify retry retains both queue action and Blob.
+- Verify two-image selection, replacement, clear, editing existing remote images, and no loss of prior image on failed replacement.
+- WhatsApp preview for expired vendor: identity/tagline/avatar only, no product query or product image.
+
+### Explicitly not complete
+- Marketplace snapshot image availability remains separate from snapshot product data. Current lazy-loaded image caching is opportunistic; no all-60-image prefetch is allowed. A bounded visible-card offline cache strategy remains to be designed/tested.
+- Avatar image upload is still a separate online path; post-compression size validation remains to be aligned.
+- Bucket remains public; server-side 5 MiB limit and JPEG-only MIME restriction remain unapplied pending migration-history reconciliation.
+- No production deployment, merge, migration, Storage configuration or Supabase data change is authorized by this branch work.
+
 # QuickShop Regression Check — current status (2026-12-18)
 
 ## Current release and working state
@@ -1532,3 +1590,15 @@ Before release, verify these invariants on the exact PR head:
 - The hero must retain the full three-part promise. The “One link.” span uses 1.23× base headline size, restrained `#a5b4fc` brand accent and a brief initial fade/translate reveal (no bounce); the 1.23 ratio is based on Inter ExtraBold text advances with the existing headline letter spacing. Preserve line-width parity with “Your shop.”.
 - The emphasis animation must only run when `prefers-reduced-motion: no-preference`; users requesting reduced motion receive the static emphasized text.
 - Tests assert metadata, hero span, sizing, color, reveal and absence of legacy title/description copy.
+
+
+## 2026-12-23 — Android image-read retry and resource cleanup (PR #42 Group 2)
+
+- Image-picker file access retries only `NotReadableError`, at most twice after the initial read (250 ms, then 750 ms). No retry is permitted for decode, canvas/JPEG compression, IndexedDB staging, or network/Storage work.
+- Revalidate the image-slot selection generation, form session and active user before each read and after the retry wait. A stale selection must not proceed to decode or staging.
+- Convert the successfully read bytes into an in-memory Blob before calling the existing `compressImage` path. Preserve the existing source and optimized size limits and durable IndexedDB staging semantics.
+- Diagnostics may include only stage, error name, MIME type and byte size. Never log filenames, paths, user identifiers, or image contents.
+- `ImageBitmap.close()` must run even when dimensions are invalid, canvas/context setup fails, or drawing throws. Canvas width/height must be reset after encoding or failure.
+- `tests/android-image-read-retry.test.js` covers transient retry success, bounded persistent failure, cancellation after selection changes during the delay, and non-retryable errors. `tests/regression-guards.test.js` protects pipeline ordering, privacy-safe diagnostics, and cleanup.
+- Required manual Android acceptance: test the exact previously rejected screenshot, a normal locally stored photo, and (if relevant) a cloud-backed file. Confirm a failed replacement leaves the previous valid image and its queued Blob intact; then verify product save and offline queue behaviour.
+- Re-run all exact-head CI workflows and obtain independent Claude review before merge. Do not treat a READY Vercel preview as proof of runtime Android picker reliability.

@@ -71,6 +71,8 @@ test('cloud sync wrapper times out, releases its lock and hides only its own blo
   const harness = [
     'let _syncRunSequence = 0;',
     'let _syncBlockingOverlayActive = true;',
+    'let _syncInProgressRunId = 1;',
+    'let _syncBlockingOverlayRunId = 1;',
     'let syncCloudInFlightPromise = null;',
     'let syncCloudInFlightUserId = null;',
     'let isSyncInProgress = true;',
@@ -140,4 +142,71 @@ test('post-sync refresh repaints only the currently visible vendor view', () => 
   sandbox.document.querySelector = () => ({ id: 'settingsPanel' });
   sandbox.refresh();
   assert.deepEqual(calls, ['categories']);
+});
+
+test('a stale account sync completion cannot release a newer account sync lock or overlay', () => {
+  const internalStart = appSource.indexOf('async function syncCloudDataInternal');
+  const finallyStart = appSource.indexOf('\n    finally {', internalStart);
+  const finallyOpen = appSource.indexOf('{', finallyStart);
+  const finallyEnd = appSource.indexOf('\n    }\n    if (!isCurrentSyncRun())', finallyOpen);
+  assert.ok(internalStart >= 0 && finallyStart > internalStart && finallyOpen > finallyStart && finallyEnd > finallyOpen,
+    'sync cleanup must retain an identifiable owner-guarded finally block');
+  const cleanupBody = appSource.slice(finallyOpen + 1, finallyEnd);
+
+  const sandbox = { calls: [], Date };
+  const harness = [
+    'let isSyncInProgress = true;',
+    'let _syncInProgressRunId = 2;',
+    'let _syncBlockingOverlayActive = true;',
+    'let _syncBlockingOverlayRunId = 2;',
+    'let _lastSyncAt = 0;',
+    'const ownerSyncRunId = 1;',
+    'const isCurrentSyncRun = () => false;',
+    'function showLoading(value) { calls.push(value); }',
+    'function completeOldRun() {' + cleanupBody + '}',
+    'this.complete = completeOldRun;',
+    'this.readState = () => ({ inProgress: isSyncInProgress, owner: _syncInProgressRunId, overlay: _syncBlockingOverlayActive, overlayOwner: _syncBlockingOverlayRunId, lastSyncAt: _lastSyncAt });'
+  ].join('\n');
+  vm.runInNewContext(harness, sandbox);
+  sandbox.complete();
+
+  const state = sandbox.readState();
+  assert.equal(state.inProgress, true);
+  assert.equal(state.owner, 2);
+  assert.equal(state.overlay, true);
+  assert.equal(state.overlayOwner, 2);
+  assert.deepEqual(sandbox.calls, []);
+  assert.equal(state.lastSyncAt, 0);
+});
+
+test('the current sync owner can still release its own lock and blocking overlay', () => {
+  const internalStart = appSource.indexOf('async function syncCloudDataInternal');
+  const finallyStart = appSource.indexOf('\n    finally {', internalStart);
+  const finallyOpen = appSource.indexOf('{', finallyStart);
+  const finallyEnd = appSource.indexOf('\n    }\n    if (!isCurrentSyncRun())', finallyOpen);
+  const cleanupBody = appSource.slice(finallyOpen + 1, finallyEnd);
+  const sandbox = { calls: [], Date };
+  const harness = [
+    'let isSyncInProgress = true;',
+    'let _syncInProgressRunId = 2;',
+    'let _syncBlockingOverlayActive = true;',
+    'let _syncBlockingOverlayRunId = 2;',
+    'let _lastSyncAt = 0;',
+    'const ownerSyncRunId = 2;',
+    'const isCurrentSyncRun = () => true;',
+    'function showLoading(value) { calls.push(value); }',
+    'function completeCurrentRun() {' + cleanupBody + '}',
+    'this.complete = completeCurrentRun;',
+    'this.readState = () => ({ inProgress: isSyncInProgress, owner: _syncInProgressRunId, overlay: _syncBlockingOverlayActive, overlayOwner: _syncBlockingOverlayRunId, lastSyncAt: _lastSyncAt });'
+  ].join('\n');
+  vm.runInNewContext(harness, sandbox);
+  sandbox.complete();
+
+  const state = sandbox.readState();
+  assert.equal(state.inProgress, false);
+  assert.equal(state.owner, null);
+  assert.equal(state.overlay, false);
+  assert.equal(state.overlayOwner, null);
+  assert.deepEqual(sandbox.calls, [false]);
+  assert.ok(state.lastSyncAt > 0);
 });

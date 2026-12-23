@@ -332,49 +332,67 @@ function initApp() {
       let settled = false;
       let objectUrl = null;
 
-      const cleanup = () => {
+      const cleanupUrl = () => {
         if (objectUrl) {
           try { URL.revokeObjectURL(objectUrl); } catch (_) {}
           objectUrl = null;
         }
       };
-
       const fail = (message) => {
         if (settled) return;
         settled = true;
-        cleanup();
+        cleanupUrl();
         reject(new Error(message));
       };
 
       const finishFromSource = (source, closeSource) => {
-        if (settled) {
+        let sourceClosed = false;
+        const closeBitmap = () => {
+          if (sourceClosed) return;
+          sourceClosed = true;
           if (closeSource && source && typeof source.close === 'function') {
             try { source.close(); } catch (_) {}
           }
+        };
+        if (settled) {
+          closeBitmap();
           return;
         }
+        let canvas = null;
+        const releaseCanvas = () => {
+          if (!canvas) return;
+          try { canvas.width = 0; canvas.height = 0; } catch (_) {}
+          canvas = null;
+        };
         try {
           let width = source.naturalWidth || source.width;
           let height = source.naturalHeight || source.height;
-          if (!width || !height) return fail('The selected image has invalid dimensions.');
+          if (!width || !height) { closeBitmap(); return fail('The selected image has invalid dimensions.'); }
           if (width > maxWidth) {
             height = Math.round(height * (maxWidth / width));
             width = maxWidth;
           }
 
-          const canvas = document.createElement('canvas');
+          canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
-          if (!ctx) return fail('Image preparation is unavailable in this browser.');
-
-          ctx.drawImage(source, 0, 0, width, height);
-          if (closeSource && typeof source.close === 'function') {
-            try { source.close(); } catch (_) {}
+          if (!ctx) {
+            closeBitmap();
+            releaseCanvas();
+            return fail('Image preparation is unavailable in this browser.');
           }
-          cleanup();
+
+          // Always close ImageBitmap sources, including when drawing throws.
+          try {
+            ctx.drawImage(source, 0, 0, width, height);
+          } finally {
+            closeBitmap();
+          }
+          cleanupUrl();
 
           canvas.toBlob((blob) => {
+            releaseCanvas();
             if (settled) return;
             if (blob && blob.size > 0) {
               settled = true;
@@ -384,39 +402,64 @@ function initApp() {
             }
           }, 'image/jpeg', quality);
         } catch (_) {
+          closeBitmap();
+          releaseCanvas();
           fail('The selected image could not be prepared by this browser. Please try again.');
         }
       };
 
-      // Prefer a Blob URL for the established Image-element fallback; if that
-      // decoder cannot open the provider's Blob, the direct bitmap decoder above
-      // has already had its chance.
-      const loadViaImageElement = () => {
-        const img = new Image();
-        img.onerror = () => fail(
-          'The selected image could not be opened. Please choose a JPG, PNG or WebP image and try again.'
-        );
-        img.onload = () => finishFromSource(img, false);
+      // The caller supplies a stable in-memory Blob after the Android picker
+      // read succeeds. These paths are decoder fallbacks, not remote retries.
+      let dataUrlFallbackStarted = false;
+      const loadViaDataUrl = () => {
+        if (settled || dataUrlFallbackStarted) return;
+        dataUrlFallbackStarted = true;
+        cleanupUrl();
+        try {
+          const reader = new FileReader();
+          reader.onerror = () => fail('The selected image data could not be read by this browser.');
+          reader.onload = (event) => {
+            if (settled) return;
+            const fallbackImg = new Image();
+            fallbackImg.onerror = () => fail(
+              'The selected file could not be decoded as an image. Please choose a JPG, PNG or WebP image and try again.'
+            );
+            fallbackImg.onload = () => finishFromSource(fallbackImg, false);
+            try {
+              const dataUrl = event && event.target && event.target.result;
+              if (typeof dataUrl !== 'string' || !/^data:[^,]+,/i.test(dataUrl)) {
+                return fail('The selected file did not contain readable image data.');
+              }
+              fallbackImg.src = dataUrl;
+            } catch (_) {
+              fail('The selected image could not be opened by this browser.');
+            }
+          };
+          const decodeBlob = file.type && file.type.toLowerCase().startsWith('image/')
+            ? file : new Blob([file], { type: 'image/jpeg' });
+          reader.readAsDataURL(decodeBlob);
+        } catch (_) {
+          fail('The selected image data could not be read by this browser.');
+        }
+      };
 
+      const loadViaImageElement = () => {
+        if (settled) return;
+        const img = new Image();
+        img.onerror = loadViaDataUrl;
+        img.onload = () => finishFromSource(img, false);
         try {
           if (window.URL && typeof URL.createObjectURL === 'function') {
             objectUrl = URL.createObjectURL(file);
             img.src = objectUrl;
             return;
           }
-          const reader = new FileReader();
-          reader.onerror = () => fail('The selected image could not be read from this device.');
-          reader.onload = (event) => { img.src = event.target.result; };
-          reader.readAsDataURL(file);
+          loadViaDataUrl();
         } catch (_) {
-          fail('The selected image could not be opened from this device. Please select it again.');
+          loadViaDataUrl();
         }
       };
 
-      // Some Android/iOS file providers expose a perfectly valid Blob/File
-      // that the HTMLImageElement path fails to decode. createImageBitmap()
-      // gives the browser's image decoder the Blob directly. If it cannot
-      // decode this format, keep the established Image/FileReader fallback.
       if (typeof createImageBitmap === 'function') {
         createImageBitmap(file).then((bitmap) => {
           finishFromSource(bitmap, true);
@@ -1338,16 +1381,23 @@ function handleTouchEnd() {
   // A second account must never inherit another vendor's sync result.
   let _syncRunSequence = 0;
   let _syncBlockingOverlayActive = false;
+  let _syncInProgressRunId = null;
+  let _syncBlockingOverlayRunId = null;
 
   async function syncCloudData(user, options = {}) {
     const requestedUserId = user && user.id ? String(user.id) : null;
     if (syncCloudInFlightPromise) {
       if (syncCloudInFlightUserId === requestedUserId) return syncCloudInFlightPromise;
-      return {
-        ok: false, pullOk: false, skipped: true,
-        reason: 'different-user-sync-in-progress',
-        error: 'Another account sync is still finishing.'
-      };
+      const staleAccountRun = syncCloudInFlightPromise;
+      _syncRunSequence += 1;
+      try { await staleAccountRun; } catch (_) {}
+      if (!currentUser || String(currentUser.id || '') !== String(requestedUserId || '')) {
+        return { ok: false, pullOk: false, skipped: true, reason: 'stale-account-request' };
+      }
+      if (syncCloudInFlightPromise) {
+        if (syncCloudInFlightUserId === requestedUserId) return syncCloudInFlightPromise;
+        return { ok: false, pullOk: false, skipped: true, reason: 'another-account-sync-started' };
+      }
     }
 
     const runId = ++_syncRunSequence;
@@ -1369,10 +1419,14 @@ function handleTouchEnd() {
         // checks this generation before applying any fetched state.
         if (_syncRunSequence === runId) {
           _syncRunSequence += 1;
-          isSyncInProgress = false;
-          if (_syncBlockingOverlayActive) {
+          if (_syncInProgressRunId === runId) {
+            isSyncInProgress = false;
+            _syncInProgressRunId = null;
+          }
+          if (_syncBlockingOverlayActive && _syncBlockingOverlayRunId === runId) {
             showLoading(false);
             _syncBlockingOverlayActive = false;
+            _syncBlockingOverlayRunId = null;
           }
         }
         return {
@@ -1469,10 +1523,13 @@ function handleTouchEnd() {
         error: 'A cloud sync is already in progress.' };
     }
     isSyncInProgress = true;
+    _syncInProgressRunId = options._syncRunId == null ? null : options._syncRunId;
+    const ownerSyncRunId = _syncInProgressRunId;
     const shouldBlockForInitialSync = shouldShowBlockingSyncOverlay(user, state, localStorage, document.body);
     if (shouldBlockForInitialSync) {
       showLoading(true, 'Syncing your data for the first time...');
       _syncBlockingOverlayActive = true;
+      _syncBlockingOverlayRunId = ownerSyncRunId;
     } else if (options.suppressToast !== true) {
       toast('Syncing data...', 'info', 1800);
     }
@@ -1597,13 +1654,15 @@ function handleTouchEnd() {
       syncError = e;
     }
     finally {
-      if (isCurrentSyncRun()) {
-        if (_syncBlockingOverlayActive) {
+      if (_syncInProgressRunId === ownerSyncRunId) {
+        isSyncInProgress = false;
+        _syncInProgressRunId = null;
+        if (_syncBlockingOverlayActive && _syncBlockingOverlayRunId === ownerSyncRunId) {
           showLoading(false);
           _syncBlockingOverlayActive = false;
+          _syncBlockingOverlayRunId = null;
         }
-        isSyncInProgress = false;
-        _lastSyncAt = Date.now();
+        if (isCurrentSyncRun()) _lastSyncAt = Date.now();
       }
     }
     if (!isCurrentSyncRun()) return { ok: false, pullOk: false, skipped: true, reason: 'timeout' };
@@ -2231,6 +2290,7 @@ function handleTouchEnd() {
   async function handleAuthUser(user) {
     const authTransitionToken = _authTransitionGate.begin(user && user.id);
     const previousUserId = currentUser && currentUser.id;
+    if (previousUserId && user && String(previousUserId) !== String(user.id || '')) _syncRunSequence += 1;
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
     document.body.classList.remove('qs-startup-pending');
@@ -2492,6 +2552,7 @@ function handleTouchEnd() {
 
   function handleAuthLogout(options = {}) {
     _authTransitionGate.invalidate();
+    _syncRunSequence += 1;
     const startupLoading = $('qs-startup-loading');
     if (startupLoading) startupLoading.remove();
     if (window.QSBootRecovery && typeof window.QSBootRecovery.hide === 'function') {

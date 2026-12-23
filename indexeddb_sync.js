@@ -63,6 +63,9 @@
   // first run completes.
   var syncScheduleTimer = null;
   var SYNC_SCHEDULE_DELAY_MS = 750;
+  var syncRetryTimer = null;
+  var syncRetryAttempt = 0;
+  var MAX_SYNC_RETRY_ATTEMPTS = 5;
   var pendingQueueWriteCount = 0;
   var pendingQueueWriteWaiters = [];
 
@@ -97,6 +100,11 @@
       syncScheduleTimer = null;
       syncPendingToSupabase();
     }, SYNC_SCHEDULE_DELAY_MS);
+  }
+  function schedulePendingRetry() {
+    if (!navigator.onLine || syncRetryTimer || syncRetryAttempt >= MAX_SYNC_RETRY_ATTEMPTS) return;
+    var delay = Math.min(30000, 1000 * Math.pow(2, syncRetryAttempt++));
+    syncRetryTimer = setTimeout(function () { syncRetryTimer = null; syncPendingToSupabase(); }, delay);
   }
 
   // ── IndexedDB ────────────────────────────────────────────────────────
@@ -386,6 +394,61 @@
     });
   }
 
+  // Atomically rebase queued edits away from a staged Blob before deleting it.
+  // If the transaction aborts, both the queue references and Blob are retained.
+  async function finalizePendingImageHandoff(userId, productId, imageRef, publicUrl) {
+    if (!userId || !productId || !imageRef) throw new Error('Invalid pending image handoff');
+    var db = await getDb();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction([STORE_NAME, IMAGE_STORE_NAME], 'readwrite');
+      var queue = tx.objectStore(STORE_NAME);
+      var images = tx.objectStore(IMAGE_STORE_NAME);
+      var req = queue.getAll();
+      var rewritten = 0;
+      var retained = true;
+      req.onsuccess = function () {
+        var rows = req.result || [];
+        rows.forEach(function (action) {
+          if (!action || String(action.userId || '') !== String(userId) ||
+              !action.item || String(action.item.id || '') !== String(productId) ||
+              !['addProduct', 'updateProduct'].includes(action.type)) return;
+          var item = action.item;
+          var refs = item.localImageRefs || {};
+          var nextRefs = Object.assign({}, refs);
+          var changed = false;
+          if (publicUrl && String(refs.img1 || '') === String(imageRef)) {
+            item = Object.assign({}, item, { image: publicUrl }); nextRefs.img1 = null; changed = true;
+          }
+          if (publicUrl && String(refs.img2 || '') === String(imageRef)) {
+            item = Object.assign({}, item, { image2: publicUrl }); nextRefs.img2 = null; changed = true;
+          }
+          if (changed) item.localImageRefs = nextRefs.img1 || nextRefs.img2 ? nextRefs : null;
+          if (Array.isArray(item.supersededLocalImageRefs) &&
+              item.supersededLocalImageRefs.some(function (ref) { return String(ref) === String(imageRef); })) {
+            item.supersededLocalImageRefs = item.supersededLocalImageRefs.filter(function (ref) {
+              return String(ref) !== String(imageRef);
+            });
+            changed = true;
+          }
+          if (changed) { action.item = item; queue.put(action); rewritten++; }
+        });
+        retained = rows.some(function (action) {
+          if (!action || !action.item) return false;
+          var refs = action.item.localImageRefs || {};
+          return String(refs.img1 || '') === String(imageRef) ||
+            String(refs.img2 || '') === String(imageRef) ||
+            (Array.isArray(action.item.supersededLocalImageRefs) &&
+              action.item.supersededLocalImageRefs.some(function (ref) { return String(ref) === String(imageRef); }));
+        });
+        if (!retained) images.delete(imageRef);
+      };
+      req.onerror = function (ev) { try { tx.abort(); } catch (_) {} reject(ev.target.error); };
+      tx.oncomplete = function () { resolve({ rewritten: rewritten, cleared: !retained }); };
+      tx.onerror = function (ev) { reject(ev.target.error || tx.error || new Error('Pending image handoff failed')); };
+      tx.onabort = function (ev) { reject(ev.target.error || tx.error || new Error('Pending image handoff was aborted')); };
+    });
+  }
+
   async function getAllPendingImages() {
     var db = await getDb();
     return new Promise(function (resolve, reject) {
@@ -403,6 +466,7 @@
     getPendingImage: getPendingImage,
     getAllPendingImages: getAllPendingImages,
     clearPendingImage: clearPendingImage,
+    finalizePendingImageHandoff: finalizePendingImageHandoff,
 
     // Persist a related set of mutations in one IndexedDB transaction. CSV imports
     // use this so a storage failure cannot leave a half-queued batch to be retried.
@@ -661,6 +725,67 @@
 
   };
 
+  // Only rows explicitly reported as applied may acknowledge their queue
+  // action or any older coalesced siblings. Rejected/omitted rows stay queued.
+  function collectConfirmedProductApplications(productRows, actionIds, rpcRows, supersededByProductId) {
+    var rows = [];
+    var confirmedActionIds = [];
+    var doneActionIds = [];
+    (rpcRows || []).forEach(function (result) {
+      if (!result || result.status !== 'applied') return;
+      var index = (productRows || []).findIndex(function (row) {
+        return row && String(row.id) === String(result.id);
+      });
+      if (index < 0) return;
+      rows.push(productRows[index]);
+      if (actionIds && actionIds[index] != null) {
+        confirmedActionIds.push(actionIds[index]);
+        doneActionIds.push(actionIds[index]);
+      }
+      var superseded = supersededByProductId && supersededByProductId[String(result.id)];
+      if (Array.isArray(superseded)) doneActionIds = doneActionIds.concat(superseded);
+    });
+    return { rows: rows, actionIds: confirmedActionIds, doneActionIds: doneActionIds };
+  }
+
+  // A product upsert can finish after a newer edit/delete was queued while its
+  // RPC was in flight. Rebase those follow-up actions to the returned server
+  // version so the next serial pass preserves the user's final intent.
+  async function rebaseQueuedProductActionsAfterApply(userId, productId, appliedActionId, serverMs, productDeleteActions, assertAccount) {
+    if (!serverMs || appliedActionId == null) return;
+    var remaining = await getStablePendingActions(userId);
+    assertAccount();
+    var rebasedIds = new Set();
+    for (var i = 0; i < remaining.length; i++) {
+      var action = remaining[i];
+      if (!action || !['updateProduct', 'removeProduct'].includes(action.type) ||
+          String(action.item && action.item.id) !== String(productId) ||
+          Number(action.id) <= Number(appliedActionId)) continue;
+      await window.qsdb.setPendingExpectedUpdatedAt(action.id, serverMs);
+      assertAccount();
+      rebasedIds.add(Number(action.id));
+      if (action.type === 'removeProduct') {
+        for (var di = 0; di < productDeleteActions.length; di++) {
+          if (Number(productDeleteActions[di].id) === Number(action.id)) {
+            productDeleteActions[di].item = Object.assign({}, productDeleteActions[di].item, { expectedUpdatedAt: serverMs });
+          }
+        }
+      }
+    }
+    // Deletes already present in the initial batch also execute after the
+    // upsert group, so they must use the version produced by that upsert.
+    for (var pdi = 0; pdi < productDeleteActions.length; pdi++) {
+      var deletion = productDeleteActions[pdi];
+      if (String(deletion.item && deletion.item.id) !== String(productId)) continue;
+      deletion.item = Object.assign({}, deletion.item, { expectedUpdatedAt: serverMs });
+      if (!rebasedIds.has(Number(deletion.id))) {
+        await window.qsdb.setPendingExpectedUpdatedAt(deletion.id, serverMs);
+        assertAccount();
+        rebasedIds.add(Number(deletion.id));
+      }
+    }
+  }
+
   // Coalesce manual and automatic callers onto the same in-flight push. A caller
   // must never interpret "another sync is running" as a successful upload.
   var syncInFlightPromise = null;
@@ -680,7 +805,13 @@
       return result;
     })();
     try {
-      return await syncInFlightPromise;
+      var result = await syncInFlightPromise;
+      if (result && result.ok) {
+        syncRetryAttempt = 0;
+        if (syncRetryTimer) clearTimeout(syncRetryTimer);
+        syncRetryTimer = null;
+      } else if (result && result.retryable) schedulePendingRetry();
+      return result;
     } finally {
       syncInFlightPromise = null;
       syncAgainRequested = false;
@@ -796,9 +927,22 @@
         ? window.__QS_APP.getUser()
         : sb.user;
       if (!user || !user.id) { warn('No user — deferred.'); isSyncing = false; return { ok: false, skipped: true, reason: 'no-user' }; }
-      var userId = user.id;
+      var userId = String(user.id);
       var supabase = sb.client;
+      function assertCurrentSyncAccount() {
+        var activeUser = window.__QS_APP && typeof window.__QS_APP.getUser === 'function'
+          ? window.__QS_APP.getUser() : null;
+        if (!activeUser || String(activeUser.id || '') !== userId) {
+          var accountChangedError = new Error('The signed-in account changed during sync. Pending changes were preserved for the original vendor.');
+          accountChangedError.code = 'QS_ACCOUNT_CHANGED';
+          throw accountChangedError;
+        }
+      }
+      function rethrowAccountChanged(error) {
+        if (error && error.code === 'QS_ACCOUNT_CHANGED') throw error;
+      }
       var allPending = await getStablePendingActions();
+      assertCurrentSyncAccount();
       var pending = (allPending || []).filter(function (action) {
         return action && action.userId === userId && !action.conflict;
       });
@@ -956,7 +1100,8 @@
       }
 
       var doneActIds = [];
-      var productSupersededActIds = [];
+      var productSupersededActIdsById = Object.create(null);
+      var latestProductRowById = Object.create(null);
       var noteSupersededActIds = [];
 
       // ── Product upserts ──────────────────────────────────────────
@@ -969,7 +1114,15 @@
       for (var pi = productUpsertRows.length - 1; pi >= 0; pi--) {
         var dedupeProductId = String(productUpsertRows[pi].id);
         if (seenProductIds[dedupeProductId]) {
-          productSupersededActIds.push(productUpsertActIds[pi]);
+          if (!productSupersededActIdsById[dedupeProductId]) productSupersededActIdsById[dedupeProductId] = [];
+          productSupersededActIdsById[dedupeProductId].push(productUpsertActIds[pi]);
+          var latestProductRow = latestProductRowById[dedupeProductId];
+          var olderStockDelta = productUpsertRows[pi].stock_delta;
+          if (latestProductRow && latestProductRow.expected_updated_at != null &&
+              latestProductRow.stock_delta != null && olderStockDelta != null &&
+              isFinite(Number(olderStockDelta))) {
+            latestProductRow.stock_delta = Number(latestProductRow.stock_delta) + Number(olderStockDelta);
+          }
           // Preserve cleanup references from every superseded offline edit. The
           // newest row is the only one uploaded, but older blobs must be released
           // after that newest row is confirmed.
@@ -988,6 +1141,7 @@
           productImageRefs.splice(pi, 1);
         } else {
           seenProductIds[dedupeProductId] = true;
+          latestProductRowById[dedupeProductId] = productUpsertRows[pi];
           latestProductImageEntryById[dedupeProductId] = productImageRefs[pi] || {};
         }
       }
@@ -1003,15 +1157,22 @@
           var imageRefId = refs[imageSlot];
           if (!imageRefId) continue;
           try {
+            assertCurrentSyncAccount();
             var pendingImage = await getPendingImage(imageRefId);
+            assertCurrentSyncAccount();
             if (!pendingImage || !pendingImage.blob) {
               throw new Error('Offline image data is no longer available on this device.');
             }
+            if (!pendingImage.userId || String(pendingImage.userId) !== String(userId)) {
+              throw new Error('This image was prepared under a different account. Re-select it while signed in to this vendor account.');
+            }
             var imagePath = pendingImage.path;
+            assertCurrentSyncAccount();
             var uploadResult = await supabase.storage.from('user_images').upload(
               imagePath, pendingImage.blob,
               { contentType: pendingImage.contentType || 'image/jpeg', upsert: true }
             );
+            assertCurrentSyncAccount();
             if (uploadResult.error) throw uploadResult.error;
             var publicUrlResult = supabase.storage.from('user_images').getPublicUrl(imagePath);
             var publicUrl = publicUrlResult && publicUrlResult.data && publicUrlResult.data.publicUrl;
@@ -1024,6 +1185,7 @@
               else productUpsertRows[rowIndex].image_url2 = publicUrl;
             }
           } catch (imageError) {
+            rethrowAccountChanged(imageError);
             console.error('[qsdb] Offline image upload failed:', imageError);
             recordFailedBatch('product-images', imageError);
             var failedRowIndex = productUpsertRows.findIndex(function (row) {
@@ -1044,10 +1206,31 @@
           // One DB transaction now owns both product truth and its marketplace
           // mapping. A successful sync can no longer leave one side updated
           // while the other side silently fails.
+          assertCurrentSyncAccount();
           var r1 = await supabase.rpc('qs_upsert_products_and_listings_v3', { rows: productUpsertRows });
+          assertCurrentSyncAccount();
+          var batchErrorCode = String(r1.error && r1.error.code || '').toUpperCase();
+          var isolatableBatchError = /^(23502|23503|23505|23514|22023|P0001)$/.test(batchErrorCode);
+          if (r1.error && isolatableBatchError && !isTransientSyncError(r1.error)) {
+            var isolatedRows = [];
+            for (var isolatedIndex = 0; isolatedIndex < productUpsertRows.length; isolatedIndex++) {
+              assertCurrentSyncAccount();
+              var isolatedResult = await supabase.rpc('qs_upsert_products_and_listings_v3', { rows: [productUpsertRows[isolatedIndex]] });
+              assertCurrentSyncAccount();
+              if (isolatedResult.error) {
+                recordFailedBatch('product:' + String(productUpsertRows[isolatedIndex].id), isolatedResult.error);
+                if (isTransientSyncError(isolatedResult.error)) break;
+                continue;
+              }
+              isolatedRows = isolatedRows.concat(Array.isArray(isolatedResult.data) ? isolatedResult.data : []);
+            }
+            r1 = { data: isolatedRows, error: null };
+          }
           if (r1.error) { console.error('[qsdb] Product upsert failed:', r1.error); recordFailedBatch('products', r1.error); }
           else {
             var rpcRows = Array.isArray(r1.data) ? r1.data : [];
+            var confirmedProductRows = [];
+            var confirmedProductActIds = [];
             var conflictIds = new Set(rpcRows.filter(function (row) {
               return row && row.status === 'conflict';
             }).map(function (row) { return String(row.id); }));
@@ -1063,16 +1246,16 @@
                   await window.qsdb.markPendingConflict(conflictActId, {
                     serverUpdatedAt: conflictRow && conflictRow.server_updated_at || null
                   });
+                  assertCurrentSyncAccount();
                   var conflictServerMs = conflictRow && conflictRow.server_updated_at
                     ? Date.parse(conflictRow.server_updated_at) : null;
-                  if (conflictServerMs && window.__QS_APP &&
-                      typeof window.__QS_APP.updateProduct === 'function') {
+                  if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
                     window.__QS_APP.updateProduct(productUpsertRows[cpi].id, {
-                      serverUpdatedAt: conflictServerMs,
-                      syncConflict: true
+                      serverUpdatedAt: conflictServerMs || null, syncConflict: true
                     });
                   }
                 } catch (markConflictError) {
+                  rethrowAccountChanged(markConflictError);
                   warn('Could not mark product conflict id=' + conflictActId + ':', markConflictError);
                 }
                 productUpsertActIds.splice(cpi, 1);
@@ -1099,29 +1282,35 @@
               });
               var serverMs = appliedRow.server_updated_at
                 ? Date.parse(appliedRow.server_updated_at) : null;
-              // If this same queue batch edits and then deletes a product, the
-              // delete must compare against the version created by the edit.
-              if (serverMs) {
-                for (var pdv = 0; pdv < productDeleteActions.length; pdv++) {
-                  var followupDelete = productDeleteActions[pdv];
-                  if (String(followupDelete.item.id) === String(appliedRow.id)) {
-                    followupDelete.item = Object.assign({}, followupDelete.item, { expectedUpdatedAt: serverMs });
-                    await window.qsdb.setPendingExpectedUpdatedAt(followupDelete.id, serverMs);
-                  }
-                }
-              }
+              var appliedProductIndex = productUpsertRows.findIndex(function (row) { return row && String(row.id) === String(appliedRow.id); });
+              var appliedActionId = appliedProductIndex >= 0 ? productUpsertActIds[appliedProductIndex] : null;
+              // Publish the authoritative server version to local state before
+              // awaiting queue rebases. A delete/edit queued during those IDB
+              // awaits will then capture this version via serverUpdatedAt.
               try {
                 if (window.__QS_APP && typeof window.__QS_APP.updateProduct === 'function') {
-                  window.__QS_APP.updateProduct(appliedRow.id, {
-                    serverUpdatedAt: serverMs,
-                    updatedAt: serverMs || (localProduct && Date.parse(localProduct.updated_at) || Date.now()),
+                  var currentProducts = window.__QS_APP.getState && window.__QS_APP.getState().products;
+                  var currentProduct = Array.isArray(currentProducts) ? currentProducts.find(function (p) { return String(p.id) === String(appliedRow.id); }) : null;
+                  var queuedLocalMs = localProduct && localProduct.updated_at ? Date.parse(localProduct.updated_at) : 0;
+                  var hasNewerLocalEdit = !!(currentProduct && Number(currentProduct.updatedAt || 0) > Number(queuedLocalMs || 0));
+                  var serverPatch = { serverUpdatedAt: serverMs };
+                  if (!hasNewerLocalEdit) Object.assign(serverPatch, {
+                    updatedAt: serverMs || queuedLocalMs || Date.now(),
                     image: localProduct && localProduct.image_url ? localProduct.image_url : null,
                     image2: localProduct && localProduct.image_url2 ? localProduct.image_url2 : null,
                     localImageRefs: null
                   });
+                  window.__QS_APP.updateProduct(appliedRow.id, serverPatch);
                 }
               } catch (localPatchError) {
+                rethrowAccountChanged(localPatchError);
                 warn('Could not advance local server version for product ' + appliedRow.id + ':', localPatchError);
+              }
+              if (serverMs && appliedActionId != null) {
+                await rebaseQueuedProductActionsAfterApply(
+                  userId, appliedRow.id, appliedActionId, serverMs,
+                  productDeleteActions, assertCurrentSyncAccount
+                );
               }
 
               // The Storage object is now referenced by the confirmed product
@@ -1140,21 +1329,64 @@
               }
               for (var clearRefIndex = 0; clearRefIndex < refsToClear.length; clearRefIndex++) {
                 var appliedRefId = refsToClear[clearRefIndex];
+                var durableImageUrl = appliedImageRef && appliedImageRef.refs &&
+                    (String(appliedImageRef.refs.img1 || '') === String(appliedRefId)
+                      ? (localProduct && localProduct.image_url || null)
+                      : String(appliedImageRef.refs.img2 || '') === String(appliedRefId)
+                        ? (localProduct && localProduct.image_url2 || null) : null);
+                // Update live state/form before the IndexedDB transaction. A
+                // save event arriving while the handoff transaction is queued
+                // will then capture the durable URL, never the soon-to-be-deleted
+                // Blob ref. Existing queued rows are rewritten transactionally
+                // below; if that transaction fails, their Blob remains intact.
+                if (durableImageUrl) {
+                  try {
+                    if (typeof window.__QS_REBASE_PENDING_PRODUCT_IMAGE === 'function') {
+                      window.__QS_REBASE_PENDING_PRODUCT_IMAGE(appliedRow.id, [appliedRefId], {
+                        img1: localProduct && localProduct.image_url || null,
+                        img2: localProduct && localProduct.image_url2 || null
+                      });
+                    }
+                    if (typeof window.__QS_SYNCED_PRODUCT_IMAGES === 'function') {
+                      window.__QS_SYNCED_PRODUCT_IMAGES(appliedRow.id, {
+                        img1: localProduct && localProduct.image_url || null,
+                        img2: localProduct && localProduct.image_url2 || null
+                      }, [appliedRefId]);
+                    }
+                  } catch (imageFormSyncError) { warn('Could not refresh open edit form after image sync:', imageFormSyncError); }
+                }
                 try {
-                  await clearPendingImage(appliedRefId);
-                  if (typeof window.__QS_RELEASE_PENDING_IMAGE_PREVIEW === 'function') {
-                    window.__QS_RELEASE_PENDING_IMAGE_PREVIEW(appliedRefId);
+                  if (window.qsdb && typeof window.qsdb.finalizePendingImageHandoff === 'function') {
+                    var handoff = await window.qsdb.finalizePendingImageHandoff(userId, appliedRow.id, appliedRefId, durableImageUrl);
+                    assertCurrentSyncAccount();
+                    if (handoff && handoff.cleared &&
+                        typeof window.__QS_RELEASE_PENDING_IMAGE_PREVIEW === 'function') {
+                      window.__QS_RELEASE_PENDING_IMAGE_PREVIEW(appliedRefId);
+                    }
+                  } else {
+                    warn('Pending image handoff API unavailable; retaining staged image ' + appliedRefId);
+                    continue;
                   }
                 } catch (clearImageError) {
-                  warn('Could not clear confirmed offline image ' + appliedRefId + ':', clearImageError);
+                  rethrowAccountChanged(clearImageError);
+                  warn('Could not safely finalize confirmed offline image ' + appliedRefId + ':', clearImageError);
                 }
               }
             }
-            patchCatalogSnapshotsForVendor(userId, productUpsertRows);
-            doneActIds = doneActIds.concat(productUpsertActIds, productSupersededActIds);
+            var confirmedProductApplications = collectConfirmedProductApplications(
+              productUpsertRows, productUpsertActIds, rpcRows, productSupersededActIdsById
+            );
+            confirmedProductRows = confirmedProductApplications.rows;
+            confirmedProductActIds = confirmedProductApplications.actionIds;
+            patchCatalogSnapshotsForVendor(userId, confirmedProductRows);
+            doneActIds = doneActIds.concat(confirmedProductApplications.doneActionIds);
             log('Product + marketplace upsert OK; storefront snapshots patched.');
           }
-        } catch (e) { console.error('[qsdb] Product upsert threw:', e); recordFailedBatch('products', e); }
+        } catch (e) {
+          if (e && e.code === 'QS_ACCOUNT_CHANGED') throw e;
+          console.error('[qsdb] Product upsert threw:', e);
+          recordFailedBatch('products', e);
+        }
       }
 
       // ── Version-aware product deletes ──────────────────────────────
@@ -1164,11 +1396,13 @@
           var deleteRequestId = await ensureActionRequestId(deleteAct);
           var deleteExpectedAt = deleteAct.item.expectedUpdatedAt != null
             ? new Date(Number(deleteAct.item.expectedUpdatedAt)).toISOString() : null;
+          assertCurrentSyncAccount();
           var deleteResult = await supabase.rpc('qs_delete_product_v3', {
             p_product_id: String(deleteAct.item.id),
             p_expected_updated_at: deleteExpectedAt,
             p_request_id: deleteRequestId
           });
+          assertCurrentSyncAccount();
           if (deleteResult.error) throw deleteResult.error;
           var deleteRow = Array.isArray(deleteResult.data) ? deleteResult.data[0] : deleteResult.data;
           if (!deleteRow || deleteRow.status === 'conflict') {
@@ -1177,8 +1411,10 @@
               serverUpdatedAt: deleteRow && deleteRow.server_updated_at || null
             });
             try {
+              assertCurrentSyncAccount();
               var remoteProductResult = await supabase.from('products').select('*')
                 .eq('id', String(deleteAct.item.id)).eq('user_id', userId).maybeSingle();
+              assertCurrentSyncAccount();
               var remoteProduct = remoteProductResult.data;
               if (remoteProduct && window.__QS_APP) {
                 var restoredProduct = {
@@ -1194,12 +1430,26 @@
                 if (localProductExists) window.__QS_APP.updateProduct(restoredProduct.id, restoredProduct);
                 else window.__QS_APP.addProduct(restoredProduct);
               }
-            } catch (restoreProductError) { warn('Could not restore product after delete conflict:', restoreProductError); }
+            } catch (restoreProductError) { rethrowAccountChanged(restoreProductError); warn('Could not restore product after delete conflict:', restoreProductError); }
             try { window.__QS_APP.toast('This product changed on another device, so the delete was stopped. The latest product has been restored.', 'warning', 6500); } catch (_) {}
             continue;
           }
+          var priorProductActions = pending.filter(function (candidate) {
+            return candidate && Number(candidate.id) < Number(deleteAct.id) &&
+              (candidate.type === 'addProduct' || candidate.type === 'updateProduct') &&
+              String(candidate.item && candidate.item.id) === String(deleteAct.item.id);
+          });
+          for (var priorIndex = 0; priorIndex < priorProductActions.length; priorIndex++) {
+            var priorAction = priorProductActions[priorIndex];
+            doneActIds.push(priorAction.id);
+            var priorRefs = priorAction.item && priorAction.item.localImageRefs || {};
+            for (var priorRef of [priorRefs.img1, priorRefs.img2].concat(priorAction.item && priorAction.item.supersededLocalImageRefs || []).filter(Boolean)) {
+              try { await clearPendingImage(priorRef); } catch (priorImageCleanupError) { warn('Could not clear cancelled unsynced product image:', priorImageCleanupError); }
+            }
+          }
           doneActIds.push(deleteAct.id);
         } catch (deleteError) {
+          if (deleteError && deleteError.code === 'QS_ACCOUNT_CHANGED') throw deleteError;
           console.error('[qsdb] Version-aware product delete failed:', deleteError);
           recordFailedBatch('product-delete:' + String(deleteAct.item.id), deleteError);
         }
@@ -1209,22 +1459,26 @@
       if (saleInsertRows.length > 0) {
         log('Sale insert batch:', saleInsertRows.length);
         try {
+          assertCurrentSyncAccount();
           var r3 = await supabase.from('sales')
             .upsert(saleInsertRows, { onConflict: 'id', ignoreDuplicates: true });
+          assertCurrentSyncAccount();
           if (r3.error) { console.error('[qsdb] Sale insert failed:', r3.error); recordFailedBatch('sales', r3.error); }
           else { doneActIds = doneActIds.concat(saleInsertActIds); log('Sale insert OK.'); }
-        } catch (e) { console.error('[qsdb] Sale insert threw:', e); recordFailedBatch('sales', e); }
+        } catch (e) { rethrowAccountChanged(e); console.error('[qsdb] Sale insert threw:', e); recordFailedBatch('sales', e); }
       }
 
       // ── Sale deletes ─────────────────────────────────────────────
       if (saleDeleteIds.length > 0) {
         log('Sale delete batch:', saleDeleteIds.length);
         try {
+          assertCurrentSyncAccount();
           var r4 = await supabase.from('sales').delete()
             .in('id', saleDeleteIds).eq('user_id', userId);
+          assertCurrentSyncAccount();
           if (r4.error) { console.error('[qsdb] Sale delete failed:', r4.error); recordFailedBatch('sale-deletes', r4.error); }
           else { doneActIds = doneActIds.concat(saleDeleteActIds); log('Sale delete OK.'); }
-        } catch (e) { console.error('[qsdb] Sale delete threw:', e); recordFailedBatch('sale-deletes', e); }
+        } catch (e) { rethrowAccountChanged(e); console.error('[qsdb] Sale delete threw:', e); recordFailedBatch('sale-deletes', e); }
       }
 
       // ── Version-aware note upserts ──────────────────────────────────
@@ -1245,7 +1499,9 @@
             if (!noteAction) throw new Error('Missing queued note action');
             noteUpsertRows[npi].request_id = await ensureActionRequestId(noteAction);
           }
+          assertCurrentSyncAccount();
           var rn1 = await supabase.rpc('qs_sync_notes_v3', { rows: noteUpsertRows });
+          assertCurrentSyncAccount();
           if (rn1.error) throw rn1.error;
           var noteResults = Array.isArray(rn1.data) ? rn1.data : [];
           for (var nri = 0; nri < noteResults.length; nri++) {
@@ -1282,7 +1538,7 @@
             doneActIds = doneActIds.concat(groupedIds);
           }
           doneActIds = doneActIds.concat(noteSupersededActIds);
-        } catch (e) { console.error('[qsdb] Version-aware note upsert failed:', e); recordFailedBatch('notes', e); }
+        } catch (e) { rethrowAccountChanged(e); console.error('[qsdb] Version-aware note upsert failed:', e); recordFailedBatch('notes', e); }
       }
 
       // ── Version-aware note deletes ─────────────────────────────────
@@ -1292,11 +1548,13 @@
           var noteDeleteRequestId = await ensureActionRequestId(noteDeleteAct);
           var noteDeleteExpectedAt = noteDeleteAct.item.expectedUpdatedAt != null
             ? new Date(Number(noteDeleteAct.item.expectedUpdatedAt)).toISOString() : null;
+          assertCurrentSyncAccount();
           var noteDeleteResult = await supabase.rpc('qs_delete_note_v3', {
             p_note_id: String(noteDeleteAct.item.id),
             p_expected_updated_at: noteDeleteExpectedAt,
             p_request_id: noteDeleteRequestId
           });
+          assertCurrentSyncAccount();
           if (noteDeleteResult.error) throw noteDeleteResult.error;
           var noteDeleteRow = Array.isArray(noteDeleteResult.data) ? noteDeleteResult.data[0] : noteDeleteResult.data;
           if (!noteDeleteRow || noteDeleteRow.status === 'conflict') {
@@ -1304,8 +1562,10 @@
               kind: 'note-delete', serverUpdatedAt: noteDeleteRow && noteDeleteRow.server_updated_at || null
             });
             try {
+              assertCurrentSyncAccount();
               var remoteNoteResult = await supabase.from('notes').select('*')
                 .eq('id', String(noteDeleteAct.item.id)).eq('user_id', userId).maybeSingle();
+              assertCurrentSyncAccount();
               var remoteNote = remoteNoteResult.data;
               if (remoteNote && window.__QS_APP) window.__QS_APP.restoreNote({
                 id: remoteNote.id, title: remoteNote.title, content: remoteNote.content,
@@ -1314,12 +1574,13 @@
                 serverUpdatedAt: remoteNote.updated_at ? Date.parse(remoteNote.updated_at) : null,
                 syncConflict: true
               });
-            } catch (restoreNoteError) { warn('Could not restore note after delete conflict:', restoreNoteError); }
+            } catch (restoreNoteError) { rethrowAccountChanged(restoreNoteError); warn('Could not restore note after delete conflict:', restoreNoteError); }
             try { window.__QS_APP.toast('This note changed on another device, so the delete was stopped and the latest note was restored.', 'warning', 6500); } catch (_) {}
             continue;
           }
           doneActIds.push(noteDeleteAct.id);
         } catch (noteDeleteError) {
+          rethrowAccountChanged(noteDeleteError);
           console.error('[qsdb] Version-aware note delete failed:', noteDeleteError);
           recordFailedBatch('note-delete:' + String(noteDeleteAct.item.id), noteDeleteError);
         }
@@ -1340,9 +1601,11 @@
               !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
             throw new Error('Invalid stock intent');
           }
+          assertCurrentSyncAccount();
           var stockRpc = await supabase.rpc('qs_apply_stock_delta_v3', {
             p_product_id: productId, p_delta: deltaQty, p_request_id: requestId
           });
+          assertCurrentSyncAccount();
           if (stockRpc.error) throw stockRpc.error;
           var stockResult = Array.isArray(stockRpc.data) ? stockRpc.data[0] : stockRpc.data;
           if (!stockResult || typeof stockResult.resulting_qty !== 'number') {
@@ -1358,6 +1621,7 @@
           }
           doneActIds.push(act.id);
         } catch (e) {
+          rethrowAccountChanged(e);
           warn('[qsdb] atomic stock intent failed for action ' + act.id + ':', e.message || e);
           recordFailedBatch('stock-adjustments', e);
         }
@@ -1373,6 +1637,7 @@
             await window.qsdb.setPendingRequestId(saleAct.id, saleRequestId);
           }
           var saleItem = sanitiseSale(Object.assign({}, saleAct.item, { requestId: saleRequestId }));
+          assertCurrentSyncAccount();
           var saleRpc = await supabase.rpc('qs_record_sale_v3', {
             p_sale: {
               id: saleItem.id, product_id: saleItem.productId, qty: saleItem.qty,
@@ -1385,6 +1650,7 @@
             },
             p_request_id: saleRequestId
           });
+          assertCurrentSyncAccount();
           if (saleRpc.error) throw saleRpc.error;
           var saleResult = Array.isArray(saleRpc.data) ? saleRpc.data[0] : saleRpc.data;
           if (!saleResult || typeof saleResult.resulting_qty !== 'number') {
@@ -1400,6 +1666,7 @@
           }
           doneActIds.push(saleAct.id);
         } catch (e) {
+          rethrowAccountChanged(e);
           warn('[qsdb] atomic sale failed for action ' + saleAct.id + ':', e.message || e);
           recordFailedBatch('sales', e);
         }
@@ -1415,9 +1682,11 @@
             await window.qsdb.setPendingRequestId(reverseAct.id, reverseRequestId);
           }
           var reverseItem = sanitiseSale(Object.assign({}, reverseAct.item, { requestId: reverseRequestId }));
+          assertCurrentSyncAccount();
           var reverseRpc = await supabase.rpc('qs_reverse_sale_v3', {
             p_sale_id: reverseItem.id, p_request_id: reverseRequestId
           });
+          assertCurrentSyncAccount();
           if (reverseRpc.error) throw reverseRpc.error;
           var reverseResult = Array.isArray(reverseRpc.data) ? reverseRpc.data[0] : reverseRpc.data;
           if (!reverseResult || typeof reverseResult.resulting_qty !== 'number') {
@@ -1433,6 +1702,7 @@
           }
           doneActIds.push(reverseAct.id);
         } catch (e) {
+          rethrowAccountChanged(e);
           // A second device may already have reversed this sale, or a legacy
           // product-delete queue may target a sale now removed with its product.
           // "Not found" means no sale remains to restore; never retry forever.
@@ -1447,8 +1717,16 @@
       }
 
       // ── Mark done ────────────────────────────────────────────────
+      assertCurrentSyncAccount();
       for (var di = 0; di < doneActIds.length; di++) {
-        try { await window.qsdb.clearPending(doneActIds[di]); } catch (_) {}
+        assertCurrentSyncAccount();
+        try {
+          await window.qsdb.clearPending(doneActIds[di]);
+          assertCurrentSyncAccount();
+        } catch (clearPendingError) {
+          rethrowAccountChanged(clearPendingError);
+          warn('Could not acknowledge synced queue action ' + doneActIds[di] + ':', clearPendingError);
+        }
       }
 
       var deferred = pending.length - invalidActIds.length - doneActIds.length;

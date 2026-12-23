@@ -560,9 +560,9 @@
   // ══════════════════════════════════════════════════════════════════════════
   // IMAGE UPLOAD
   // ══════════════════════════════════════════════════════════════════════════
-  function clearInvImage() {
+  function clearInvImage(preservePendingImage = false) {
     try { const el = $('invImg'); if (el) { el.removeAttribute('multiple'); el.value = ''; } } catch(e) {}
-    if (_pendingLocalImageRefs.img1 && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
+    if (_pendingLocalImageRefs.img1 && !preservePendingImage && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
       window.qsdb.clearPendingImage(_pendingLocalImageRefs.img1).catch(() => {});
       revokePendingImagePreview(_pendingLocalImageRefs.img1);
     }
@@ -575,9 +575,9 @@
     if (icon) { icon.textContent = '＋'; icon.style.display = ''; }
   }
 
-  function clearInvImage2() {
+  function clearInvImage2(preservePendingImage = false) {
     try { const el = $('invImg2'); if (el) el.value = ''; } catch(e) {}
-    if (_pendingLocalImageRefs.img2 && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
+    if (_pendingLocalImageRefs.img2 && !preservePendingImage && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
       window.qsdb.clearPendingImage(_pendingLocalImageRefs.img2).catch(() => {});
       revokePendingImagePreview(_pendingLocalImageRefs.img2);
     }
@@ -609,6 +609,49 @@
   // uploaded by indexeddb_sync.js when connectivity is available.
   const _pendingLocalImageRefs = { img1: null, img2: null };
   const _pendingImagePreviewUrls = Object.create(null);
+  let _addProductFormSession = 0;
+  const _imageSlotGeneration = { img1: 0, img2: 0 };
+  function isCurrentImageSelection(context) {
+    const activeUser = user();
+    return !!context && !!activeUser &&
+      String(activeUser.id || '') === context.userId &&
+      _addProductFormSession === context.formSession &&
+      _imageSlotGeneration[context.slot] === context.selectionGeneration &&
+      String(getEditingProductId() || '') === context.productId;
+  }
+  window.__QS_SYNCED_PRODUCT_IMAGES = function (productId, imageUrls, clearedRefs) {
+    if (String(getEditingProductId() || '') !== String(productId || '')) return;
+    const cleared = Array.isArray(clearedRefs) ? clearedRefs : [];
+    if (_pendingLocalImageRefs.img1 && cleared.includes(_pendingLocalImageRefs.img1)) {
+      _pendingLocalImageRefs.img1 = null;
+      if (imageUrls && imageUrls.img1) showImageInSlot(imageUrls.img1, 'img1');
+    }
+    if (_pendingLocalImageRefs.img2 && cleared.includes(_pendingLocalImageRefs.img2)) {
+      _pendingLocalImageRefs.img2 = null;
+      if (imageUrls && imageUrls.img2) showImageInSlot(imageUrls.img2, 'img2');
+    }
+  };
+  // A sync that finishes an older upload may only replace the exact staged
+  // reference still present in local state. A newer image selection wins.
+  window.__QS_REBASE_PENDING_PRODUCT_IMAGE = function (productId, clearedRefs, imageUrls) {
+    const product = (state().products || []).find(row => String(row.id) === String(productId || ''));
+    if (!product) return false;
+    const cleared = Array.isArray(clearedRefs) ? clearedRefs : [];
+    const refs = product.localImageRefs || {};
+    const nextRefs = Object.assign({}, refs);
+    const patch = {};
+    if (refs.img1 && cleared.includes(refs.img1) && imageUrls && imageUrls.img1) {
+      patch.image = imageUrls.img1;
+      nextRefs.img1 = null;
+    }
+    if (refs.img2 && cleared.includes(refs.img2) && imageUrls && imageUrls.img2) {
+      patch.image2 = imageUrls.img2;
+      nextRefs.img2 = null;
+    }
+    if (!Object.keys(patch).length) return false;
+    patch.localImageRefs = nextRefs.img1 || nextRefs.img2 ? nextRefs : null;
+    return app().updateProduct(productId, patch);
+  };
   function revokePendingImagePreview(ref) {
     const url = ref && _pendingImagePreviewUrls[ref];
     if (url) { try { URL.revokeObjectURL(url); } catch (_) {} delete _pendingImagePreviewUrls[ref]; }
@@ -668,104 +711,137 @@
     return _uploadInProgress.img1 || _uploadInProgress.img2;
   }
 
-  async function uploadImageToSlot(file, slot) {
-    const sb = client();
-    const u  = user();
-    if (!u) { toast('Not logged in.', 'error'); return null; }
-    // iPhone originals may exceed 5 MB before compression. Bound source memory,
-    // then enforce the existing 5 MB limit on the optimized JPEG.
-    if (file.size > 20 * 1024 * 1024) { toast('Image too large (max 20 MB before optimization).', 'error'); return null; }
+  // Android document providers can briefly report a selected image as
+  // unreadable. Retry only that specific file-read failure; never retry decode,
+  // compression, IndexedDB staging, or a remote upload.
+  async function readImageBlobWithRetry(file, context) {
+    const delays = [250, 750];
+    let lastError = null;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      if (!isCurrentImageSelection(context)) return null;
+      try {
+        const buffer = await new Promise((resolve, reject) => {
+          try {
+            const reader = new FileReader();
+            reader.onerror = () => reject(reader.error || new Error('File read failed.'));
+            reader.onload = () => {
+              if (!(reader.result instanceof ArrayBuffer)) {
+                reject(new Error('File read returned no image bytes.'));
+              } else {
+                resolve(reader.result);
+              }
+            };
+            reader.readAsArrayBuffer(file);
+          } catch (error) {
+            reject(error);
+          }
+        });
+        if (!isCurrentImageSelection(context)) return null;
+        return new Blob([buffer], { type: file.type || 'application/octet-stream' });
+      } catch (error) {
+        lastError = error;
+        const errorName = error && error.name ? String(error.name) : 'UnknownError';
+        if (errorName !== 'NotReadableError' || attempt >= delays.length) break;
+        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      }
+    }
+    if (!isCurrentImageSelection(context)) return null;
+    const errorName = lastError && lastError.name ? String(lastError.name) : 'UnknownError';
+    const readError = new Error('The selected image could not be read (QS_IMAGE_READ_' +
+      errorName.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase() +
+      '). Please select it again.');
+    readError.name = 'ImageFileReadError';
+    readError.stage = 'file-read';
+    readError.originalErrorName = errorName;
+    throw readError;
+  }
 
+  async function uploadImageToSlot(file, slot, context) {
+    const u = user();
+    if (!u) { toast('Not logged in.', 'error'); return null; }
+    if (!isCurrentImageSelection(context)) return null;
+    if (file.size > 20 * 1024 * 1024) { toast('Image too large (max 20 MB before optimization).', 'error'); return null; }
     setSlotUploading(slot, true);
+    let stagedRef = null;
     try {
-      const blob = await compressImage(file);
+      // Stabilize the picker File as an in-memory Blob before decoder fallbacks
+      // or IndexedDB staging; this keeps provider read retries separate from sync.
+      const imageBlob = await readImageBlobWithRetry(file, context);
+      if (!imageBlob || !isCurrentImageSelection(context)) return null;
+      const blob = await compressImage(imageBlob);
+      if (!isCurrentImageSelection(context)) return null;
       if (!blob || !blob.size || blob.size > 5 * 1024 * 1024) {
         throw new Error('The optimized image is still too large. Choose a smaller photo and try again.');
       }
       const prefix = slot === 'img2' ? '2_' : '';
       const fileName = u.id + '/' + prefix + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '.jpg';
-
-      // navigator.onLine is only a hint; it can say "online" while the
-      // destination is unreachable. We therefore always treat a failed
-      // Storage request as retryable/offline-capable instead of making the
-      // selected image disappear.
-      if (sb && navigator.onLine) {
-        let lastError = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            const { error } = await sb.storage.from('user_images').upload(
-              fileName, blob, { contentType: 'image/jpeg', upsert: false }
-            );
-            if (!error) {
-              const { data: urlData } = sb.storage.from('user_images').getPublicUrl(fileName);
-              if (urlData && urlData.publicUrl) {
-                if (_pendingLocalImageRefs[slot] && !getEditingProductId() && window.qsdb && window.qsdb.clearPendingImage) {
-                  await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
-                  revokePendingImagePreview(_pendingLocalImageRefs[slot]);
-                }
-                _pendingLocalImageRefs[slot] = null;
-                return { url: urlData.publicUrl, localImageRef: null };
-              }
-              lastError = new Error('Image upload succeeded but no public URL was returned.');
-            } else {
-              lastError = error;
-            }
-          } catch (e) {
-            lastError = e;
-          }
-          if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * Math.pow(2, attempt)));
-        }
-        // A transient "Failed to fetch" / connection reset must not destroy
-        // the selected image. Fall through to the durable local queue.
-        if (lastError) errlog('Image upload attempt failed (' + slot + ')', lastError);
+      if (!window.qsdb || typeof window.qsdb.putPendingImage !== 'function') {
+        throw new Error('Offline image storage is unavailable on this device.');
       }
-
-      if (window.qsdb && typeof window.qsdb.putPendingImage === 'function') {
-        const localImageRef = 'img_' + uid() + '_' + Date.now();
-        await window.qsdb.putPendingImage({
-          id: localImageRef,
-          userId: u.id,
-          slot: slot,
-          path: fileName,
-          blob: blob,
-          contentType: 'image/jpeg',
-          createdAt: Date.now()
-        });
-        if (_pendingLocalImageRefs[slot] && !getEditingProductId() && window.qsdb.clearPendingImage) {
-          await window.qsdb.clearPendingImage(_pendingLocalImageRefs[slot]).catch(() => {});
-          revokePendingImagePreview(_pendingLocalImageRefs[slot]);
-        }
-        _pendingLocalImageRefs[slot] = localImageRef;
-        const localUrl = URL.createObjectURL(blob);
-        _pendingImagePreviewUrls[localImageRef] = localUrl;
-        toast(navigator.onLine ? 'Image saved locally — it will upload automatically.' : 'Image saved offline — it will upload when you are online.', 'info');
-        return { url: localUrl, localImageRef: localImageRef };
+      stagedRef = 'img_' + uid() + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      await window.qsdb.putPendingImage({
+        id: stagedRef, userId: u.id, slot: slot, path: fileName,
+        blob: blob, contentType: 'image/jpeg', createdAt: Date.now()
+      });
+      if (!isCurrentImageSelection(context)) {
+        await window.qsdb.clearPendingImage(stagedRef).catch(() => {});
+        stagedRef = null;
+        return null;
       }
-
-      throw new Error('Offline image storage is unavailable on this device.');
+      const localUrl = URL.createObjectURL(blob);
+      _pendingImagePreviewUrls[stagedRef] = localUrl;
+      toast(navigator.onLine
+        ? 'Image prepared and saved on this device. It will sync when you save the product.'
+        : 'Image saved offline. It will sync when you save the product and reconnect.', 'info');
+      return { url: localUrl, localImageRef: stagedRef };
     } catch (err) {
-      errlog('Image preparation/upload failed (' + slot + ')', err);
-      const reason = err && typeof err.message === 'string' && err.message.trim()
-        ? err.message
-        : 'The image could not be prepared or uploaded. Choose a JPG, PNG or WebP image under 5 MB.';
-      toast('Image could not be saved: ' + reason, 'error');
+      if (stagedRef && window.qsdb && window.qsdb.clearPendingImage) {
+        await window.qsdb.clearPendingImage(stagedRef).catch(() => {});
+        revokePendingImagePreview(stagedRef);
+      }
+      if (!isCurrentImageSelection(context)) return null;
+      // Keep diagnostics deliberately non-identifying: stage, error name,
+      // MIME type and byte size only. Never send the filename or image contents.
+      errlog('Image preparation failed', {
+        stage: err && err.stage || 'decode-or-stage',
+        errorName: err && err.originalErrorName || err && err.name || 'UnknownError',
+        mimeType: String(file.type || 'unknown').slice(0, 80),
+        sizeBytes: Number(file.size) || 0
+      });
+      toast('Image could not be saved: ' + (err && err.message || 'The image could not be prepared. Please choose another image and try again.'), 'error');
       return null;
     } finally {
-      setSlotUploading(slot, false);
+      if (isCurrentImageSelection(context)) setSlotUploading(slot, false);
     }
   }
-
   function initImageUploadHandler() {
     async function handleFileForSlot(file, slot) {
       if (!file) return;
-      const result = await uploadImageToSlot(file, slot);
-      if (result && result.url) {
-        showImageInSlot(result.url, slot);
-        _pendingLocalImageRefs[slot] = result.localImageRef || null;
-        scheduleAddProductDraftSave();
+      const activeUser = user();
+      if (!activeUser || !activeUser.id) { toast('Not logged in.', 'error'); return; }
+      const context = {
+        slot: slot, userId: String(activeUser.id),
+        productId: String(getEditingProductId() || ''),
+        formSession: _addProductFormSession,
+        selectionGeneration: ++_imageSlotGeneration[slot]
+      };
+      const previousRef = _pendingLocalImageRefs[slot];
+      const result = await uploadImageToSlot(file, slot, context);
+      if (!result || !result.url) return;
+      // A failed replacement must not erase the image already attached to an edited product.
+      if (!isCurrentImageSelection(context)) {
+        if (window.qsdb && window.qsdb.clearPendingImage) await window.qsdb.clearPendingImage(result.localImageRef).catch(() => {});
+        revokePendingImagePreview(result.localImageRef);
+        return;
       }
-      // A failed replacement must not erase the image already attached to an
-      // edited product. Leave the existing preview/URL untouched on failure.
+      if (!context.productId && previousRef && previousRef !== result.localImageRef &&
+          window.qsdb && window.qsdb.clearPendingImage) {
+        await window.qsdb.clearPendingImage(previousRef).catch(() => {});
+        revokePendingImagePreview(previousRef);
+      }
+      showImageInSlot(result.url, slot);
+      _pendingLocalImageRefs[slot] = result.localImageRef;
+      scheduleAddProductDraftSave();
     }
 
     const bothBtn      = $('invPhotoBothBtn');
@@ -844,13 +920,24 @@
   // ══════════════════════════════════════════════════════════════════════════
   // Commit the durable action before exposing a product mutation in live state.
   // If IndexedDB rejects the queue write, the caller's product/form remains untouched.
-  async function queueProductMutationBeforeApply(syncType, queuedProduct, applyMutation) {
+  async function queueProductMutationBeforeApply(syncType, queuedProduct, applyMutation, expectedOwnerId) {
     if (!window.qsdb || typeof window.qsdb.addPendingChange !== 'function') {
       throw new Error('Offline sync queue is not ready.');
+    }
+    const ownerBeforeQueue = user();
+    const ownerId = ownerBeforeQueue && ownerBeforeQueue.id ? String(ownerBeforeQueue.id) : null;
+    if (!ownerId || !expectedOwnerId || ownerId !== String(expectedOwnerId)) {
+      throw new Error('The signed-in account changed. Recheck the product and try saving again.');
     }
     const queuedActionId = await window.qsdb.addPendingChange({ type: syncType, item: queuedProduct });
     if (queuedActionId == null) {
       throw new Error('Product mutation was not persisted to the offline sync queue.');
+    }
+    const ownerAfterQueue = user();
+    if (!ownerAfterQueue || String(ownerAfterQueue.id || '') !== ownerId) {
+      const accountChangedError = new Error('The account changed after the product was queued. Reload QuickShop to reconcile the saved change.');
+      accountChangedError.queueCommitted = true;
+      throw accountChangedError;
     }
     try {
       if (typeof applyMutation === 'function') applyMutation();
@@ -901,7 +988,12 @@
     return queuedActionIds;
   }
 
-  function clearAddForm() {
+  function clearAddForm(preservePendingImages = false) {
+    _addProductFormSession += 1;
+    _imageSlotGeneration.img1 += 1;
+    _imageSlotGeneration.img2 += 1;
+    setSlotUploading('img1', false);
+    setSlotUploading('img2', false);
     cancelAddProductDraftSave();
     ['invId','invName','invBarcode','invPrice','invDesc'].forEach(id => {
       const el = $(id); if (el) el.value = '';
@@ -932,8 +1024,8 @@
       invCategory.value = lastCat || state().categories[0] || 'Others';
     }
 
-    clearInvImage();
-    clearInvImage2();
+    clearInvImage(preservePendingImages);
+    clearInvImage2(preservePendingImages);
     setEditingProductId(null);
     const addProductBtn    = $('addProductBtn');
     const cancelProductBtn = $('cancelProductBtn');
@@ -1092,6 +1184,7 @@
   }
 
   function showAddForm() {
+    _addProductFormSession += 1;
     populateCategoryDropdown();
     const addForm = $('addForm');
     const workspace = $('addProductWorkspace');
@@ -1147,7 +1240,7 @@
     cancelAddProductDraftSave();
     const draftWasSaved = !getEditingProductId() && saveAddProductDraft();
     if (draftWasSaved) toast('Your progress has been saved on this device.', 'success');
-    clearAddForm();
+    clearAddForm(draftWasSaved);
 
     workspace.classList.add('closing');
     workspace.setAttribute('aria-hidden', 'true');
@@ -1257,8 +1350,8 @@
               toast('This product changed on another device. Your local changes are preserved; review the latest version before saving again.', 'warning');
               return;
             }
-            expectedUpdatedAt = _existing && (_existing.serverUpdatedAt != null
-              ? _existing.serverUpdatedAt : _existing.updatedAt);
+            expectedUpdatedAt = _existing && _existing.serverUpdatedAt != null
+              ? _existing.serverUpdatedAt : null;
             stockDelta = qty - Number(_existing && _existing.qty || 0);
             _editPatch = {
               name, barcode: barcode || null, price, cost, qty, category,
@@ -1298,6 +1391,28 @@
             img1: _pendingLocalImageRefs.img1 || null,
             img2: _pendingLocalImageRefs.img2 || null
           };
+          const _saveOwner = user();
+          const _saveOwnerId = _saveOwner && _saveOwner.id ? String(_saveOwner.id) : null;
+          for (const _imageRef of [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean)) {
+            let _pendingImage = null;
+            try {
+              _pendingImage = window.qsdb && typeof window.qsdb.getPendingImage === 'function'
+                ? await window.qsdb.getPendingImage(_imageRef) : null;
+            } catch (_imageReadError) {
+              errlog('Could not read staged product image before save', _imageReadError);
+              toast('The selected image could not be checked on this device. Your form is unchanged; please try saving again.', 'error');
+              return;
+            }
+            if (!_saveOwnerId || !_pendingImage || !_pendingImage.blob ||
+                String(_pendingImage.userId || '') !== _saveOwnerId) {
+              toast('This image is not available to the current account. Please select it again while signed in to this vendor account.', 'warning');
+              return;
+            }
+          }
+          if (!user() || String(user().id || '') !== _saveOwnerId) {
+            toast('The signed-in account changed. Please review the product and save again.', 'warning');
+            return;
+          }
           queuedProduct.localImageRefs = (_localRefsForQueue.img1 || _localRefsForQueue.img2)
             ? _localRefsForQueue : null;
           const _currentRefs = [_localRefsForQueue.img1, _localRefsForQueue.img2].filter(Boolean);
@@ -1318,7 +1433,7 @@
                 }));
                 if (!updated) throw new Error('Product not found after queue commit.');
               }
-            });
+            }, _saveOwnerId);
           } catch (queueError) {
             errlog('product mutation queue/apply failed', queueError);
             if (queueError && queueError.queueCommitted) {
@@ -1331,7 +1446,9 @@
 
           if (syncType === 'addProduct') {
             addActivityLog('Create', 'Created product: ' + name);
-            toast('Product saved successfully.', 'success');
+            toast(navigator.onLine
+              ? 'Product saved on this device. Publishing after sync completes.'
+              : 'Product saved on this device. It will publish when you reconnect.', 'success');
             _pendingLocalImageRefs.img1 = null;
             _pendingLocalImageRefs.img2 = null;
             removeAddProductDraft();
@@ -1347,7 +1464,9 @@
             });
           } else {
             addActivityLog('Edit', 'Updated product: ' + name);
-            toast('Product updated successfully.', 'success');
+            toast(navigator.onLine
+              ? 'Product updated on this device. Publishing after sync completes.'
+              : 'Product updated on this device. It will publish when you reconnect.', 'success');
             hideAddForm();
           }
 
@@ -1548,47 +1667,43 @@
   }
 
   async function removeProduct(id) {
-    const _preDelete = state().products.find(x => x.id === id);
-    if (!_preDelete) return;
-    // Snapshot the product name now — before the async confirm dialog opens.
-    // A cloud sync running during the dialog could remove this product from
-    // state, making name lookup return undefined after confirm resolves.
-    const _snapshot = Object.assign({}, _preDelete);
+    const preDelete = state().products.find(x => x.id === id);
+    if (!preDelete) return;
+    const snapshot = Object.assign({}, preDelete);
     const confirmed = await showConfirm({
-      title:    'Delete ' + _snapshot.name + '?',
-      message:  'This will permanently remove the product and all its sales history.',
-      okText:   'Delete Product',
-      okDanger: true,
+      title: 'Delete ' + snapshot.name + '?',
+      message: 'This will permanently remove the product and all its sales history.',
+      okText: 'Delete Product', okDanger: true
     });
     if (!confirmed) return;
-
-    // FIXED: re-verify the product still exists after the async dialog.
-    // A sync running during the dialog may have already removed it from state,
-    // in which case deleteProduct returns null and we must still queue the
-    // cloud delete using our snapshot — otherwise Supabase keeps a stale row.
-    const deleted = app().deleteProduct(id);
-    const productToRemove = deleted ? deleted.productCopy : _snapshot;
-
-    renderInventory(); renderProducts(); renderDashboard(); renderChips();
-    toast('Product deleted');
-    addActivityLog('Delete', 'Deleted product: ' + productToRemove.name);
-
-    if (window.qsdb && window.qsdb.addPendingChange) {
-      try {
-        const deleteExpectedUpdatedAt = _snapshot.serverUpdatedAt != null
-          ? Number(_snapshot.serverUpdatedAt) : (_snapshot.updatedAt != null ? Number(_snapshot.updatedAt) : null);
-        const deleteItem = Object.assign({}, productToRemove, {
-          expectedUpdatedAt: deleteExpectedUpdatedAt,
-          requestId: app().newRequestId()
-        });
-        await window.qsdb.addPendingChange({ type: 'removeProduct', item: deleteItem });
-      } catch (e) {
-        errlog('delete queue failed', e);
-      }
+    const owner = user();
+    const ownerId = owner && owner.id ? String(owner.id) : null;
+    if (!ownerId) { toast('Your session changed. Sign in again before deleting this product.', 'error'); return; }
+    const deleteExpectedUpdatedAt = snapshot.serverUpdatedAt != null ? Number(snapshot.serverUpdatedAt) : null;
+    const deleteItem = Object.assign({}, snapshot, {
+      expectedUpdatedAt: deleteExpectedUpdatedAt,
+      requestId: app().newRequestId()
+    });
+    let deleted = null;
+    try {
+      await queueProductMutationBeforeApply('removeProduct', deleteItem, function () {
+        deleted = app().deleteProduct(id);
+      }, ownerId);
+    } catch (e) {
+      errlog('delete queue/apply failed', e);
+      toast(e && e.queueCommitted
+        ? 'The deletion is safely queued. Refresh QuickShop to reconcile this product.'
+        : 'The product was not deleted because its removal could not be saved to the offline queue.', 'error');
+      return;
     }
+    const productToRemove = deleted ? deleted.productCopy : snapshot;
+    renderInventory(); renderProducts(); renderDashboard(); renderChips();
+    toast(navigator.onLine
+      ? 'Product deleted on this device. Removal is queued for sync.'
+      : 'Product deleted on this device. Removal will sync when you reconnect.', 'success');
+    addActivityLog('Delete', 'Deleted product: ' + productToRemove.name);
     saveState().catch(e => errlog('delete sync', e));
   }
-
   function initToggleAddFormHandler() {
     const toggleAddFormBtn = $('toggleAddFormBtn');
     if (!toggleAddFormBtn) return;

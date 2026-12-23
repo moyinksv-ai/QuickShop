@@ -19,7 +19,7 @@ function extractBetween(source, startMarker, endMarker, label) {
 const batchHelperSource = extractBetween(
   inventorySource,
   '  async function queueProductBatchMutationBeforeApply(',
-  '  function clearAddForm()',
+  '  function clearAddForm(preservePendingImages = false)',
   'CSV batch queue helper'
 );
 const validationSource = extractBetween(

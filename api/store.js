@@ -134,12 +134,17 @@ async function getPublicStore(slug) {
   });
   if (!Array.isArray(profiles) || !profiles.length) return null;
   const profile = profiles[0];
-  const expiry = profile.subscription_expires ? Date.parse(profile.subscription_expires) : NaN;
-  const expired = Number.isFinite(expiry) && expiry < Date.now();
-  if (profile.is_active !== true || (profile.is_founder !== true && expired)) return null;
+  if (profile.is_active !== true) return null;
 
+  const expiry = profile.subscription_expires ? Date.parse(profile.subscription_expires) : NaN;
+  const expired = profile.is_founder !== true && Number.isFinite(expiry) && expiry < Date.now();
+  const eligibleForProducts = !expired;
+
+  // Keep the vendor's public identity and branding in social previews after
+  // expiry, but never use a product image or query product rows for an
+  // ineligible vendor. The storefront itself remains entitlement-gated.
   let image = safeImageUrl(profile.avatar_url);
-  if (!image) {
+  if (eligibleForProducts && !image) {
     const products = await supabaseGet('public_catalog_products', {
       select: 'image_url,image_url2',
       user_id: 'eq.' + profile.id,
@@ -157,11 +162,14 @@ async function getPublicStore(slug) {
 
   const name = String(profile.business_name || profile.name || 'Store').trim().slice(0, 200) || 'Store';
   const tagline = String(profile.tagline || '').trim().slice(0, 120);
+  const description = expired
+    ? (tagline ? tagline + ' · Store on QuickShop.' : name + ' on QuickShop.')
+    : (tagline
+      ? tagline + ' · Shop ' + name + ' directly.'
+      : 'Browse ' + name + '\'s products and order directly via WhatsApp.');
   return {
     title: name,
-    description: (tagline
-      ? tagline + ' · Shop ' + name + ' directly.'
-      : 'Browse ' + name + '\'s products and order directly via WhatsApp.').slice(0, 180),
+    description: description.slice(0, 180),
     image: image || SITE_ORIGIN + '/pwa-512.png'
   };
 }
