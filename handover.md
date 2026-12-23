@@ -1975,3 +1975,19 @@ Run on a real Android device, including a cold browser tab and installed PWA whe
 - Meta description describes the online store and shareable product link; Open Graph and Twitter metadata use the same title/description and the canonical public root URL. No canonical-link tag was added because clean public store routes must retain their own route identity.
 - Hero `One link.` is now an inline display span at 1.23× the base headline size in restrained QuickShop periwinkle (`#a5b4fc`). The 1.23 ratio matches the measured Inter ExtraBold advance widths of “Your shop.” and “One link.” after the headline's -0.04em tracking (computed ratio 1.2304). It arrives with a short fade/vertical reveal on initial load, not a bounce; the effect is disabled for reduced-motion preferences.
 - Landing changes are present in the same PR #39; owner explicitly authorized merge only if all final checks pass. Recheck exact head, preview source, all required workflows and mergeability before merging.
+
+
+### PR #42 — Group 2 Android image-read reliability — 2026-12-23
+
+- Owner reported an intermittent Android image-picker failure: the first image prepared; a particular screenshot failed twice with the “selected image could not be read” toast; another photo worked; after removing that photo, reselecting the original screenshot succeeded. This is evidence of intermittent read/decoder reliability, not proof that the screenshot format is unsupported.
+- Group 2 client-side changes are on `fix/reliable-image-decoding-offline-pipeline`:
+  - Read the selected File into an in-memory Blob before decoding; retry only `NotReadableError`, with bounded 250 ms and 750 ms delays. Stop before another attempt if the slot selection/account/form generation is no longer current.
+  - Do not retry decoding, compression, IndexedDB staging, or remote upload.
+  - Log only stage, error name, MIME type and byte size; never filename or image contents.
+  - Release ImageBitmap resources on all preparation exits and reset canvas dimensions after encoding/failure.
+  - Preserve the existing staged-image, IndexedDB handoff and 20 MB source / 5 MB optimized limits.
+- Added `tests/android-image-read-retry.test.js` for transient/persistent read errors, selection changes during retry delay, and non-retryable errors. Updated regression guards for the new read path and resource cleanup.
+- This does not establish that Android picker failures are fully resolved. Owner must retest on the Vercel preview using the same screenshot and a normal local photo; record whether the source is local or cloud-backed and any displayed error code.
+- Claude independent review of the final Group 2 diff remains required. Check exact-head GitHub Actions before accepting; physical Android QA remains outstanding.
+- Latest code/test commit at this checkpoint: `e9111a7426f859a81b1dcf55ffe211bc4ab64a90`. Vercel preview deployment is READY at `https://quickshopper-ds7loa9i6-moyinks-projects-5a3815db.vercel.app/`.
+- No service-worker cache change, Supabase migration/policy/config change, merge, or production deployment is included or authorised.
