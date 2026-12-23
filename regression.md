@@ -1590,3 +1590,15 @@ Before release, verify these invariants on the exact PR head:
 - The hero must retain the full three-part promise. The “One link.” span uses 1.23× base headline size, restrained `#a5b4fc` brand accent and a brief initial fade/translate reveal (no bounce); the 1.23 ratio is based on Inter ExtraBold text advances with the existing headline letter spacing. Preserve line-width parity with “Your shop.”.
 - The emphasis animation must only run when `prefers-reduced-motion: no-preference`; users requesting reduced motion receive the static emphasized text.
 - Tests assert metadata, hero span, sizing, color, reveal and absence of legacy title/description copy.
+
+
+## 2026-12-23 — Android image-read retry and resource cleanup (PR #42 Group 2)
+
+- Image-picker file access retries only `NotReadableError`, at most twice after the initial read (250 ms, then 750 ms). No retry is permitted for decode, canvas/JPEG compression, IndexedDB staging, or network/Storage work.
+- Revalidate the image-slot selection generation, form session and active user before each read and after the retry wait. A stale selection must not proceed to decode or staging.
+- Convert the successfully read bytes into an in-memory Blob before calling the existing `compressImage` path. Preserve the existing source and optimized size limits and durable IndexedDB staging semantics.
+- Diagnostics may include only stage, error name, MIME type and byte size. Never log filenames, paths, user identifiers, or image contents.
+- `ImageBitmap.close()` must run even when dimensions are invalid, canvas/context setup fails, or drawing throws. Canvas width/height must be reset after encoding or failure.
+- `tests/android-image-read-retry.test.js` covers transient retry success, bounded persistent failure, cancellation after selection changes during the delay, and non-retryable errors. `tests/regression-guards.test.js` protects pipeline ordering, privacy-safe diagnostics, and cleanup.
+- Required manual Android acceptance: test the exact previously rejected screenshot, a normal locally stored photo, and (if relevant) a cloud-backed file. Confirm a failed replacement leaves the previous valid image and its queued Blob intact; then verify product save and offline queue behaviour.
+- Re-run all exact-head CI workflows and obtain independent Claude review before merge. Do not treat a READY Vercel preview as proof of runtime Android picker reliability.
