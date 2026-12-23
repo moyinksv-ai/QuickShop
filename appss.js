@@ -346,10 +346,13 @@ function initApp() {
       };
 
       const finishFromSource = (source, closeSource) => {
-        if (settled) {
+        const closeBitmap = () => {
           if (closeSource && source && typeof source.close === 'function') {
             try { source.close(); } catch (_) {}
           }
+        };
+        if (settled) {
+          closeBitmap();
           return;
         }
         let canvas = null;
@@ -361,7 +364,7 @@ function initApp() {
         try {
           let width = source.naturalWidth || source.width;
           let height = source.naturalHeight || source.height;
-          if (!width || !height) return fail('The selected image has invalid dimensions.');
+          if (!width || !height) { closeBitmap(); return fail('The selected image has invalid dimensions.'); }
           if (width > maxWidth) {
             height = Math.round(height * (maxWidth / width));
             width = maxWidth;
@@ -372,6 +375,7 @@ function initApp() {
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
+            closeBitmap();
             releaseCanvas();
             return fail('Image preparation is unavailable in this browser.');
           }
@@ -380,9 +384,7 @@ function initApp() {
           try {
             ctx.drawImage(source, 0, 0, width, height);
           } finally {
-            if (closeSource && source && typeof source.close === 'function') {
-              try { source.close(); } catch (_) {}
-            }
+            closeBitmap();
           }
           cleanupUrl();
 
@@ -397,6 +399,7 @@ function initApp() {
             }
           }, 'image/jpeg', quality);
         } catch (_) {
+          closeBitmap();
           releaseCanvas();
           fail('The selected image could not be prepared by this browser. Please try again.');
         }
