@@ -1,3 +1,16 @@
+## 2026-12-23 — Current PR #42 verification (head `06465cfc314342c7dfc081222374ddee4d57f1a8`)
+
+- PR #42 is open, draft and unmerged. Branch: `fix/reliable-image-decoding-offline-pipeline`; base `main` at `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
+- `06465cf` is the current PR head and is a documentation-only commit changing this file. The preceding code-bearing commit remains `09529d4cc0bee03aaed990c263bdf6d2fc3bf031`. Do not confuse the code-bearing commit with the current PR head; all statuses below were refreshed against the current PR head.
+- Regression guards run `51030647736`: success, all job steps passed; the PR verification record reports **304 tests passed, 0 failed**, and the undefined-identifier check passed.
+- Boot/navigation reliability run `51030647962`: success, including syntax checks and boot/existing regression tests.
+- Public-store migration validation run `51030647825`: success, including the isolated PostgreSQL migration checks. This workflow used a disposable PostgreSQL environment only and did not access or mutate production.
+- Vercel preview notification for this head: **Ready**. Netlify deploy-preview notification for this head: **Ready**. No new preview deployment was triggered during the refresh.
+- No submitted PR reviews or inline review threads were present at the refresh; only deployment-bot comments were returned.
+- Android/PWA owner acceptance and independent final review remain outstanding. S3 server idempotency, S12 server actor binding and conflict recovery remain release gates. Keep the PR draft/unmerged; no production changes, merge or production deployment.
+
+---
+
 ## 2026-12-22 — PR #42 Group 1 remediation (active; not merged)
 
 - PR #42 remains draft/open on `fix/reliable-image-decoding-offline-pipeline`; base main SHA: `aacaa059492a661a5c6f47c831e6118fe2a3b3e0`.
