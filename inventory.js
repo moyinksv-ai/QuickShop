@@ -711,6 +711,51 @@
     return _uploadInProgress.img1 || _uploadInProgress.img2;
   }
 
+  // Android document providers can briefly report a selected image as
+  // unreadable. Retry only that specific file-read failure; never retry decode,
+  // compression, IndexedDB staging, or a remote upload.
+  async function readImageBlobWithRetry(file, context) {
+    const delays = [250, 750];
+    let lastError = null;
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      if (!isCurrentImageSelection(context)) return null;
+      try {
+        const buffer = await new Promise((resolve, reject) => {
+          try {
+            const reader = new FileReader();
+            reader.onerror = () => reject(reader.error || new Error('File read failed.'));
+            reader.onload = () => {
+              if (!(reader.result instanceof ArrayBuffer)) {
+                reject(new Error('File read returned no image bytes.'));
+              } else {
+                resolve(reader.result);
+              }
+            };
+            reader.readAsArrayBuffer(file);
+          } catch (error) {
+            reject(error);
+          }
+        });
+        if (!isCurrentImageSelection(context)) return null;
+        return new Blob([buffer], { type: file.type || 'application/octet-stream' });
+      } catch (error) {
+        lastError = error;
+        const errorName = error && error.name ? String(error.name) : 'UnknownError';
+        if (errorName !== 'NotReadableError' || attempt >= delays.length) break;
+        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      }
+    }
+    if (!isCurrentImageSelection(context)) return null;
+    const errorName = lastError && lastError.name ? String(lastError.name) : 'UnknownError';
+    const readError = new Error('The selected image could not be read (QS_IMAGE_READ_' +
+      errorName.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase() +
+      '). Please select it again.');
+    readError.name = 'ImageFileReadError';
+    readError.stage = 'file-read';
+    readError.originalErrorName = errorName;
+    throw readError;
+  }
+
   async function uploadImageToSlot(file, slot, context) {
     const u = user();
     if (!u) { toast('Not logged in.', 'error'); return null; }
@@ -719,7 +764,9 @@
     setSlotUploading(slot, true);
     let stagedRef = null;
     try {
-      const blob = await compressImage(file);
+      const imageBlob = await readImageBlobWithRetry(file, context);
+      if (!imageBlob || !isCurrentImageSelection(context)) return null;
+      const blob = await compressImage(imageBlob);
       if (!isCurrentImageSelection(context)) return null;
       if (!blob || !blob.size || blob.size > 5 * 1024 * 1024) {
         throw new Error('The optimized image is still too large. Choose a smaller photo and try again.');
@@ -751,8 +798,15 @@
         revokePendingImagePreview(stagedRef);
       }
       if (!isCurrentImageSelection(context)) return null;
-      errlog('Image preparation/upload failed (' + slot + ')', err);
-      toast('Image could not be saved: ' + (err && err.message || 'The image could not be prepared or uploaded. Please choose another image and try again.'), 'error');
+      // Keep diagnostics deliberately non-identifying: stage, error name,
+      // MIME type and byte size only. Never send the filename or image contents.
+      errlog('Image preparation failed', {
+        stage: err && err.stage || 'decode-or-stage',
+        errorName: err && err.originalErrorName || err && err.name || 'UnknownError',
+        mimeType: String(file.type || 'unknown').slice(0, 80),
+        sizeBytes: Number(file.size) || 0
+      });
+      toast('Image could not be saved: ' + (err && err.message || 'The image could not be prepared. Please choose another image and try again.'), 'error');
       return null;
     } finally {
       if (isCurrentImageSelection(context)) setSlotUploading(slot, false);
